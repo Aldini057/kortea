@@ -1,5 +1,10 @@
 const TOKEN_KEY = 'kortea_owner_token';
+const CLIENT_TOKEN_KEY = 'kortea_client_token';
 const CLIENT_INFO_KEY = 'kortea_client_info';
+
+function emitAuthChange(): void {
+  window.dispatchEvent(new Event('kortea-auth-change'));
+}
 
 export function getAuthToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -8,6 +13,17 @@ export function getAuthToken(): string | null {
 export function setAuthToken(token: string | null): void {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
+  emitAuthChange();
+}
+
+export function getClientToken(): string | null {
+  return localStorage.getItem(CLIENT_TOKEN_KEY);
+}
+
+export function setClientToken(token: string | null): void {
+  if (token) localStorage.setItem(CLIENT_TOKEN_KEY, token);
+  else localStorage.removeItem(CLIENT_TOKEN_KEY);
+  emitAuthChange();
 }
 
 export function getSavedClientInfo(): { name: string; phone: string } {
@@ -28,14 +44,19 @@ export function saveClientInfo(name: string, phone: string): void {
 export async function apiRequest<T>(
   url: string,
   options: RequestInit = {},
-  withAuth = false
+  authRole: boolean | 'owner' | 'client' = false
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (withAuth) {
+
+  const resolvedRole = authRole === true ? 'owner' : authRole === false ? null : authRole;
+  if (resolvedRole === 'owner') {
     const token = getAuthToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  } else if (resolvedRole === 'client') {
+    const token = getClientToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
 
@@ -45,6 +66,10 @@ export async function apiRequest<T>(
     throw new Error(data.error || `Error HTTP ${res.status}`);
   }
   return data as T;
+}
+
+export function clientApiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  return apiRequest<T>(url, options, 'client');
 }
 
 export function formatTime12(hhmm: string): string {

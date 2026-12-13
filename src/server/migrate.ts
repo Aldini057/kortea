@@ -113,6 +113,32 @@ export async function runMigrationsAndSeed(): Promise<void> {
   await query(`CREATE INDEX IF NOT EXISTS idx_shops_search ON shops(is_published, municipality, neighborhood, category);`);
   await query(`CREATE INDEX IF NOT EXISTS idx_appointments_agenda ON appointments(shop_id, appointment_date, status);`);
 
+  // Idempotent schema migrations for existing PostgreSQL deployments
+  await query(`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS client_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;`);
+  await query(`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS client_ack_status TEXT NOT NULL DEFAULT 'PENDING';`);
+  await query(`ALTER TABLE shops ADD COLUMN IF NOT EXISTS loyalty_target_visits INT NOT NULL DEFAULT 9;`);
+  await query(`CREATE INDEX IF NOT EXISTS idx_appointments_client_user ON appointments(client_user_id, appointment_date DESC);`);
+
+  // Idempotent seed for Demo Client (Diego Ramírez)
+  let demoClientId: string;
+  const existingClient = await query<{ id: string }>(
+    `SELECT id FROM users WHERE email = 'cliente@kortea.mx' OR phone = '3318429910' LIMIT 1`
+  );
+  if (existingClient.rows[0]) {
+    demoClientId = existingClient.rows[0].id;
+  } else {
+    demoClientId = crypto.randomUUID();
+    await query(
+      `INSERT INTO users (id, role, full_name, phone, email, password_hash)
+       VALUES ($1, 'CLIENT', 'Diego Ramírez', '3318429910', 'cliente@kortea.mx', $2)`,
+      [demoClientId, hashPassword('kortea123')]
+    );
+  }
+  await query(
+    `UPDATE appointments SET client_user_id = $1 WHERE client_phone = '3318429910' AND client_user_id IS NULL`,
+    [demoClientId]
+  );
+
   // Pre-seed QR codes 001..020
   for (let i = 1; i <= 20; i++) {
     const code = String(i).padStart(3, '0');
@@ -190,9 +216,9 @@ export async function runMigrationsAndSeed(): Promise<void> {
 
   // Citas iniciales de demostración
   await query(
-    `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status)
-     VALUES ($1, $2, $3, $4, 'Diego Ramírez', '3318429910', 'Fade medio con navaja', $5, '17:00', '17:45', 220, 'PENDING')`,
-    [crypto.randomUUID(), shop1Id, staff1Id, svc2Id, tomorrowGdl]
+    `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_user_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status)
+     VALUES ($1, $2, $3, $4, $5, 'Diego Ramírez', '3318429910', 'Fade medio con navaja', $6, '17:00', '17:45', 220, 'PENDING')`,
+    [crypto.randomUUID(), shop1Id, staff1Id, svc2Id, demoClientId, tomorrowGdl]
   );
 
   await query(

@@ -29,6 +29,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       description: string | null;
       slot_interval_min: number;
       closed_today_override: string | null;
+      loyalty_target_visits: number;
     }>(`SELECT * FROM shops WHERE id = $1 LIMIT 1`, [auth.shopId]);
 
     const shop = shopRes.rows[0];
@@ -67,13 +68,20 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       service_duration: number;
       staff_name: string;
       created_at: string;
+      is_registered_client: boolean;
+      completed_visits_count: number;
     }>(
       `SELECT
          a.id, a.client_name, a.client_phone, a.client_notes,
          a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
          a.status, a.proposed_date, a.proposed_start_time, a.created_at,
          sv.name AS service_name, sv.duration_min AS service_duration,
-         st.display_name AS staff_name
+         st.display_name AS staff_name,
+         (a.client_user_id IS NOT NULL) AS is_registered_client,
+         (SELECT COUNT(*)::int FROM appointments prev
+          WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
+            AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
+                 OR prev.client_phone = a.client_phone)) AS completed_visits_count
        FROM appointments a
        JOIN services sv ON sv.id = a.service_id
        JOIN shop_staff st ON st.id = a.staff_id
@@ -97,13 +105,20 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       service_name: string;
       service_duration: number;
       staff_name: string;
+      is_registered_client: boolean;
+      completed_visits_count: number;
     }>(
       `SELECT
          a.id, a.client_name, a.client_phone, a.client_notes,
          a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
          a.status, a.rejection_reason,
          sv.name AS service_name, sv.duration_min AS service_duration,
-         st.display_name AS staff_name
+         st.display_name AS staff_name,
+         (a.client_user_id IS NOT NULL) AS is_registered_client,
+         (SELECT COUNT(*)::int FROM appointments prev
+          WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
+            AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
+                 OR prev.client_phone = a.client_phone)) AS completed_visits_count
        FROM appointments a
        JOIN services sv ON sv.id = a.service_id
        JOIN shop_staff st ON st.id = a.staff_id
@@ -129,7 +144,8 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         phoneWhatsapp: shop.phone_whatsapp,
         description: shop.description,
         slotIntervalMin: shop.slot_interval_min,
-        isClosedRestOfToday: shop.closed_today_override === nowGdl.date
+        isClosedRestOfToday: shop.closed_today_override === nowGdl.date,
+        loyaltyTargetVisits: shop.loyalty_target_visits || 9
       },
       qr: {
         code: qrRow?.code || null,
@@ -153,7 +169,9 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         serviceName: r.service_name,
         serviceDuration: r.service_duration,
         staffName: r.staff_name,
-        createdAt: r.created_at
+        createdAt: r.created_at,
+        isRegisteredClient: Boolean(r.is_registered_client),
+        completedVisitsCount: Number(r.completed_visits_count) || 0
       })),
       dayAppointments: dayRes.rows.map((r) => ({
         id: r.id,
@@ -168,7 +186,9 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         rejectionReason: r.rejection_reason,
         serviceName: r.service_name,
         serviceDuration: r.service_duration,
-        staffName: r.staff_name
+        staffName: r.staff_name,
+        isRegisteredClient: Boolean(r.is_registered_client),
+        completedVisitsCount: Number(r.completed_visits_count) || 0
       }))
     };
   });
@@ -179,7 +199,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
 
     const { id } = request.params as { id: string };
     const body = request.body as {
-      action?: 'ACCEPT' | 'REJECT' | 'COUNTER' | 'CANCEL' | 'NO_SHOW';
+      action?: 'ACCEPT' | 'REJECT' | 'COUNTER' | 'CANCEL' | 'NO_SHOW' | 'COMPLETE';
       reason?: string;
       closeRestOfToday?: boolean;
       proposedDate?: string;
@@ -242,12 +262,13 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       return { status: 'COUNTER_PROPOSED', proposedDate, proposedStartTime: proposedStart };
     }
 
-    if (body.action === 'CANCEL' || body.action === 'NO_SHOW') {
+    if (body.action === 'CANCEL' || body.action === 'NO_SHOW' || body.action === 'COMPLETE') {
+      const nextStatus = body.action === 'COMPLETE' ? 'COMPLETED' : body.action;
       await query(`UPDATE appointments SET status = $1, responded_at = NOW() WHERE id = $2`, [
-        body.action,
+        nextStatus,
         id
       ]);
-      return { status: body.action };
+      return { status: nextStatus };
     }
 
     return reply.code(400).send({ error: 'Acción no válida.' });

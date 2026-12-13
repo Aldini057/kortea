@@ -8,6 +8,7 @@ import { getDb, query } from './db.js';
 import { runMigrationsAndSeed } from './migrate.js';
 import { getGdlNow } from './slots.js';
 import { registerAuthRoutes } from './routes/authRoutes.js';
+import { registerClientRoutes } from './routes/clientRoutes.js';
 import { registerPublicRoutes } from './routes/publicRoutes.js';
 import { registerPanelRoutes } from './routes/panelRoutes.js';
 
@@ -64,6 +65,7 @@ async function start(): Promise<void> {
   });
 
   await registerAuthRoutes(app);
+  await registerClientRoutes(app);
   await registerPublicRoutes(app);
   await registerPanelRoutes(app);
 

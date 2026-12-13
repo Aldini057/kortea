@@ -1,22 +1,92 @@
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
-import { Scissors, UserCheck } from 'lucide-react';
+import { Scissors, UserCheck, Bell, User } from 'lucide-react';
 import { HomeSearchPage } from './pages/HomeSearchPage.js';
 import { ShopProfilePage } from './pages/ShopProfilePage.js';
 import { AppointmentTrackPage } from './pages/AppointmentTrackPage.js';
 import { AuthPage } from './pages/AuthPage.js';
 import { OwnerPanelPage } from './pages/OwnerPanelPage.js';
-import { getAuthToken } from './api.js';
+import { ClientAuthPage } from './pages/ClientAuthPage.js';
+import { ClientDashboardPage } from './pages/ClientDashboardPage.js';
+import {
+  clientApiRequest,
+  formatDateFriendly,
+  formatTime12,
+  getAuthToken,
+  getClientToken,
+  setClientToken
+} from './api.js';
+
+interface ClientAlert {
+  id: string;
+  status: string;
+  date: string;
+  startTime: string;
+  proposedDate: string | null;
+  proposedStartTime: string | null;
+  shopName: string;
+  serviceName: string;
+}
 
 export function App() {
-  const loggedIn = Boolean(getAuthToken());
+  const [ownerLoggedIn, setOwnerLoggedIn] = useState(() => Boolean(getAuthToken()));
+  const [clientLoggedIn, setClientLoggedIn] = useState(() => Boolean(getClientToken()));
+  const [alerts, setAlerts] = useState<ClientAlert[]>([]);
+
+  async function syncSessions() {
+    setOwnerLoggedIn(Boolean(getAuthToken()));
+    const hasClient = Boolean(getClientToken());
+    setClientLoggedIn(hasClient);
+
+    if (!hasClient) {
+      setAlerts([]);
+      return;
+    }
+
+    try {
+      const res = await clientApiRequest<{ alerts: ClientAlert[] }>('/api/client/me');
+      setAlerts(res.alerts || []);
+    } catch {
+      setClientToken(null);
+      setClientLoggedIn(false);
+      setAlerts([]);
+    }
+  }
+
+  useEffect(() => {
+    void syncSessions();
+    const onAuthChange = () => void syncSessions();
+    window.addEventListener('kortea-auth-change', onAuthChange);
+    const poll = setInterval(() => {
+      if (getClientToken()) void syncSessions();
+    }, 8000);
+    return () => {
+      window.removeEventListener('kortea-auth-change', onAuthChange);
+      clearInterval(poll);
+    };
+  }, []);
+
+  async function dismissAlert(id: string) {
+    try {
+      await clientApiRequest('/api/client/notifications/ack', {
+        method: 'POST',
+        body: JSON.stringify({ appointmentId: id })
+      });
+      await syncSessions();
+    } catch {
+      // ignore
+    }
+  }
+
+  const topAlert = alerts[0] || null;
 
   return (
     <BrowserRouter>
       <div className="min-h-screen flex flex-col bg-stone-50">
         {/* Header */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200">
-          <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-            <Link to="/" className="flex items-center gap-2 font-extrabold text-stone-900 tracking-tight">
+          <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+            <Link to="/" className="flex items-center gap-2 font-extrabold text-stone-900 tracking-tight shrink-0">
               <span className="w-7 h-7 rounded-lg bg-stone-900 text-amber-400 flex items-center justify-center">
                 <Scissors className="w-4 h-4" />
               </span>
@@ -26,28 +96,95 @@ export function App() {
               </span>
             </Link>
 
-            <nav className="flex items-center gap-2">
+            <nav className="flex items-center gap-1.5 sm:gap-2">
               <Link
                 to="/"
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+                className="hidden sm:inline-block px-3 py-1.5 rounded-lg text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100"
               >
-                Buscar Barberías
+                Buscar
               </Link>
+
               <Link
-                to={loggedIn ? '/panel' : '/acceso'}
+                to={clientLoggedIn ? '/mis-citas' : '/cliente'}
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:border-stone-900 text-stone-800 text-xs font-semibold transition"
+              >
+                {clientLoggedIn ? <Bell className="w-3.5 h-3.5 text-amber-600" /> : <User className="w-3.5 h-3.5" />}
+                <span>{clientLoggedIn ? 'Mis Citas' : 'Soy Cliente'}</span>
+                {alerts.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                    {alerts.length}
+                  </span>
+                )}
+              </Link>
+
+              <Link
+                to={ownerLoggedIn ? '/panel' : '/acceso'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition"
               >
                 <UserCheck className="w-3.5 h-3.5 text-amber-400" />
-                {loggedIn ? 'Mi Panel' : 'Soy Barbería'}
+                <span>{ownerLoggedIn ? 'Mi Panel' : 'Soy Barbería'}</span>
               </Link>
             </nav>
           </div>
         </header>
 
+        {/* Live Notification Banner for Logged-in Client */}
+        {topAlert && (
+          <div
+            className={`border-b px-4 py-2.5 text-xs ${
+              topAlert.status === 'CONFIRMED'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                : topAlert.status === 'COUNTER_PROPOSED'
+                  ? 'bg-blue-50 border-blue-200 text-blue-950'
+                  : 'bg-red-50 border-red-200 text-red-950'
+            }`}
+          >
+            <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="font-medium">
+                {topAlert.status === 'CONFIRMED' && (
+                  <>
+                    <strong>✓ ¡Cita confirmada!</strong> {topAlert.shopName} aceptó tu cita ({formatDateFriendly(topAlert.date)} {formatTime12(topAlert.startTime)}).
+                  </>
+                )}
+                {topAlert.status === 'COUNTER_PROPOSED' && (
+                  <>
+                    <strong>⚡ Nuevo horario sugerido:</strong> {topAlert.shopName} te ofrece {formatDateFriendly(topAlert.proposedDate || '')} a las {formatTime12(topAlert.proposedStartTime || '')}.
+                  </>
+                )}
+                {topAlert.status === 'REJECTED' && (
+                  <>
+                    <strong>✕ Solicitud rechazada:</strong> {topAlert.shopName} no pudo confirmar el horario elegido.
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/mis-citas"
+                  className="px-2.5 py-1 rounded-lg bg-stone-900 text-white font-semibold"
+                >
+                  Ver en Mis Citas
+                </Link>
+                {topAlert.status !== 'COUNTER_PROPOSED' && (
+                  <button
+                    type="button"
+                    onClick={() => dismissAlert(topAlert.id)}
+                    className="underline font-semibold"
+                  >
+                    Entendido
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Main Content */}
         <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5 sm:py-7">
           <Routes>
             <Route path="/" element={<HomeSearchPage />} />
+            <Route path="/cliente" element={<ClientAuthPage />} />
+            <Route path="/mis-citas" element={<ClientDashboardPage />} />
             <Route path="/acceso" element={<AuthPage mode="login" />} />
             <Route path="/registro" element={<AuthPage mode="register" />} />
             <Route path="/panel" element={<OwnerPanelPage />} />
@@ -57,7 +194,7 @@ export function App() {
         </main>
 
         <footer className="border-t border-stone-200 py-5 text-center text-xs text-stone-400">
-          Kortea Guadalajara • Fase 1 MVP (Buscador, QR y Citas con Aprobación Manual)
+          Kortea Guadalajara • Fase 1 MVP (Buscador, Cuentas de Cliente/Barbero, QR y Citas)
         </footer>
       </div>
     </BrowserRouter>

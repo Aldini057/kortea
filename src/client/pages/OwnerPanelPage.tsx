@@ -33,6 +33,8 @@ interface ApptRow {
   serviceName: string;
   serviceDuration: number;
   staffName: string;
+  isRegisteredClient?: boolean;
+  completedVisitsCount?: number;
 }
 
 interface OverviewData {
@@ -52,6 +54,7 @@ interface OverviewData {
     description: string | null;
     slotIntervalMin: number;
     isClosedRestOfToday: boolean;
+    loyaltyTargetVisits: number;
   };
   qr: {
     code: string | null;
@@ -386,6 +389,10 @@ export function OwnerPanelPage() {
                         <div className="text-xs text-stone-600">
                           {a.serviceName} ({a.serviceDuration} min) • Tel: {a.clientPhone}
                         </div>
+                        <div className="text-[11px] font-semibold text-amber-800 mt-0.5">
+                          {a.isRegisteredClient ? 'Cuenta verificada' : 'Sin cuenta'} •{' '}
+                          {a.completedVisitsCount || 0} / {overview.shop.loyaltyTargetVisits} cortes completados aquí
+                        </div>
                         {a.clientNotes && (
                           <div className="text-xs text-stone-700 mt-1 italic">"{a.clientNotes}"</div>
                         )}
@@ -521,32 +528,72 @@ export function OwnerPanelPage() {
             ) : (
               <div className="space-y-2.5">
                 {overview.dayAppointments.map((a) => (
-                  <div key={a.id} className="p-3.5 rounded-xl border border-stone-200 flex items-center justify-between gap-3 text-xs">
-                    <div>
-                      <div className="font-bold text-sm text-stone-900">
-                        {formatTime12(a.startTime)} — {a.clientName}
+                  <div key={a.id} className="p-3.5 rounded-xl border border-stone-200 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-bold text-sm text-stone-900">
+                          {formatTime12(a.startTime)} — {a.clientName}
+                        </div>
+                        <div className="text-stone-500">
+                          {a.serviceName} • ${a.quotedTotalMxn} • Tel: {a.clientPhone}
+                        </div>
+                        <div className="text-[11px] font-medium text-stone-600 mt-0.5">
+                          Historial en local: {a.completedVisitsCount || 0} / {overview.shop.loyaltyTargetVisits} cortes
+                        </div>
                       </div>
-                      <div className="text-stone-500">
-                        {a.serviceName} • ${a.quotedTotalMxn} • Tel: {a.clientPhone}
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full font-semibold ${
-                        a.status === 'CONFIRMED'
-                          ? 'bg-emerald-50 text-emerald-700'
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-semibold ${
+                          a.status === 'CONFIRMED'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : a.status === 'PENDING'
+                              ? 'bg-amber-50 text-amber-700'
+                              : a.status === 'COMPLETED'
+                                ? 'bg-stone-900 text-amber-300'
+                                : a.status === 'COUNTER_PROPOSED'
+                                  ? 'bg-blue-50 text-blue-700'
+                                  : 'bg-stone-100 text-stone-600'
+                        }`}
+                      >
+                        {a.status === 'CONFIRMED'
+                          ? 'Confirmada'
                           : a.status === 'PENDING'
-                            ? 'bg-amber-50 text-amber-700'
-                            : 'bg-stone-100 text-stone-600'
-                      }`}
-                    >
-                      {a.status === 'CONFIRMED'
-                        ? 'Confirmada'
-                        : a.status === 'PENDING'
-                          ? 'Pendiente'
-                          : a.status === 'COUNTER_PROPOSED'
-                            ? 'Propuesta'
-                            : a.status}
-                    </span>
+                            ? 'Pendiente'
+                            : a.status === 'COMPLETED'
+                              ? 'Completada ✓'
+                              : a.status === 'COUNTER_PROPOSED'
+                                ? 'Propuesta'
+                                : a.status === 'NO_SHOW'
+                                  ? 'No asistió'
+                                  : a.status}
+                      </span>
+                    </div>
+
+                    {a.status === 'CONFIRMED' && (
+                      <div className="flex flex-wrap gap-2 pt-1 border-t border-stone-100">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            decide(
+                              a.id,
+                              { action: 'COMPLETE' },
+                              `✓ Corte de ${a.clientName} completado y sumado a su historial.`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white font-semibold"
+                        >
+                          ✓ Asistió (Sumar corte)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            decide(a.id, { action: 'NO_SHOW' }, `${a.clientName} marcado como No Asistió.`)
+                          }
+                          className="px-3 py-1.5 rounded-lg border border-stone-200 text-stone-600 hover:text-red-600 font-medium"
+                        >
+                          No asistió
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

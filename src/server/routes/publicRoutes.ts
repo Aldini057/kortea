@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db.js';
+import { requireClientAuth } from '../auth.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 import {
   calculateAvailableSlots,
@@ -309,6 +310,18 @@ export async function registerPublicRoutes(app: FastifyInstance): Promise<void> 
   });
 
   app.post('/api/public/appointments', async (request, reply) => {
+    const auth = await requireClientAuth(request, reply);
+    if (!auth) return;
+
+    const userRes = await query<{ id: string; full_name: string; phone: string | null }>(
+      `SELECT id, full_name, phone FROM users WHERE id = $1 LIMIT 1`,
+      [auth.userId]
+    );
+    const clientUser = userRes.rows[0];
+    if (!clientUser) {
+      return reply.code(401).send({ error: 'Tu sesión de cliente no es válida.' });
+    }
+
     const body = request.body as {
       slug?: string;
       serviceId?: string;
@@ -324,13 +337,13 @@ export async function registerPublicRoutes(app: FastifyInstance): Promise<void> 
     const serviceId = body.serviceId?.trim();
     const date = body.date?.trim();
     const startTime = body.startTime?.trim();
-    const clientName = body.clientName?.trim();
-    const clientPhone = normalizePhone(body.clientPhone || '');
+    const clientName = clientUser.full_name || body.clientName?.trim() || 'Cliente';
+    const clientPhone = normalizePhone(clientUser.phone || body.clientPhone || '');
     const clientNotes = body.clientNotes?.trim().slice(0, 240) || null;
 
     if (!slug || !serviceId || !date || !startTime || !clientName || clientPhone.length !== 10) {
       return reply.code(400).send({
-        error: 'Completa servicio, fecha, horario, tu nombre y celular a 10 dígitos.'
+        error: 'Completa servicio, fecha, horario y verifica que tu cuenta tenga celular de 10 dígitos.'
       });
     }
 
@@ -404,13 +417,14 @@ export async function registerPublicRoutes(app: FastifyInstance): Promise<void> 
 
     const apptId = crypto.randomUUID();
     await query(
-      `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PENDING')`,
+      `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_user_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status, client_ack_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PENDING', 'PENDING')`,
       [
         apptId,
         shop.id,
         staffId,
         service.id,
+        clientUser.id,
         clientName,
         clientPhone,
         clientNotes,
@@ -535,7 +549,8 @@ export async function registerPublicRoutes(app: FastifyInstance): Promise<void> 
       await query(
         `UPDATE appointments
          SET appointment_date = $1, start_time = $2, end_time = $3,
-             status = 'CONFIRMED', proposed_date = NULL, proposed_start_time = NULL, proposed_end_time = NULL,
+             status = 'CONFIRMED', client_ack_status = 'CONFIRMED',
+             proposed_date = NULL, proposed_start_time = NULL, proposed_end_time = NULL,
              responded_at = NOW()
          WHERE id = $4`,
         [appt.proposed_date, appt.proposed_start_time, appt.proposed_end_time, id]
@@ -544,7 +559,7 @@ export async function registerPublicRoutes(app: FastifyInstance): Promise<void> 
     }
 
     await query(
-      `UPDATE appointments SET status = 'CANCELLED', responded_at = NOW() WHERE id = $1`,
+      `UPDATE appointments SET status = 'CANCELLED', client_ack_status = 'CANCELLED', responded_at = NOW() WHERE id = $1`,
       [id]
     );
     return { status: 'CANCELLED' };
@@ -559,7 +574,10 @@ export async function registerPublicRoutes(app: FastifyInstance): Promise<void> 
       return reply.code(400).send({ error: 'Esta cita ya fue cerrada anteriormente.' });
     }
 
-    await query(`UPDATE appointments SET status = 'CANCELLED', responded_at = NOW() WHERE id = $1`, [id]);
+    await query(
+      `UPDATE appointments SET status = 'CANCELLED', client_ack_status = 'CANCELLED', responded_at = NOW() WHERE id = $1`,
+      [id]
+    );
     return { status: 'CANCELLED' };
   });
 }

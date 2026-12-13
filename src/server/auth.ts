@@ -7,7 +7,7 @@ const JWT_SECRET =
 export interface AuthPayload {
   userId: string;
   role: string;
-  shopId: string;
+  shopId?: string | null;
   exp: number;
 }
 
@@ -68,7 +68,7 @@ export function verifyToken(token: string): AuthPayload | null {
       return null;
     }
     const parsed = JSON.parse(base64UrlDecode(body).toString('utf8')) as AuthPayload;
-    if (!parsed.userId || !parsed.shopId || parsed.exp < Math.floor(Date.now() / 1000)) {
+    if (!parsed.userId || !parsed.role || parsed.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
     return parsed;
@@ -90,6 +90,28 @@ export async function requireOwnerAuth(
   const payload = verifyToken(token);
   if (!payload) {
     reply.code(401).send({ error: 'Tu sesión expiró o es inválida. Inicia sesión de nuevo.' });
+    return null;
+  }
+  if (!payload.shopId) {
+    reply.code(403).send({ error: 'Acceso exclusivo para cuentas de barbería/estética.' });
+    return null;
+  }
+  return payload;
+}
+
+export async function requireClientAuth(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<AuthPayload | null> {
+  const authHeader = request.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    reply.code(401).send({ error: 'Inicia sesión con tu cuenta de cliente para continuar.' });
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = verifyToken(token);
+  if (!payload) {
+    reply.code(401).send({ error: 'Inicia sesión con tu cuenta de cliente para continuar.' });
     return null;
   }
   return payload;

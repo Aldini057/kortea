@@ -1,12 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { MapPin, Clock, CheckCircle2, ArrowLeft, ExternalLink, Scissors, Calendar } from 'lucide-react';
+import {
+  MapPin,
+  Clock,
+  CheckCircle2,
+  ArrowLeft,
+  ExternalLink,
+  Scissors,
+  Calendar,
+  UserCheck
+} from 'lucide-react';
 import {
   apiRequest,
+  clientApiRequest,
   formatTime12,
-  getSavedClientInfo,
+  getClientToken,
   getUpcomingDates,
-  saveClientInfo
+  setClientToken
 } from '../api.js';
 import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
 
@@ -54,6 +64,12 @@ interface SlotItem {
   label: string;
 }
 
+interface ClientMe {
+  id: string;
+  fullName: string;
+  phone: string | null;
+}
+
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
@@ -73,14 +89,41 @@ export function ShopProfilePage() {
   const [closedReason, setClosedReason] = useState('NONE');
   const [slotsLoading, setSlotsLoading] = useState(false);
 
-  const savedClient = getSavedClientInfo();
-  const [clientName, setClientName] = useState(savedClient.name);
-  const [clientPhone, setClientPhone] = useState(savedClient.phone);
+  // Client session state
+  const [clientMe, setClientMe] = useState<ClientMe | null>(null);
+  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
+  const [clientPassword, setClientPassword] = useState('');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [clientNotes, setClientNotes] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  async function refreshClientSession() {
+    if (!getClientToken()) {
+      setClientMe(null);
+      return;
+    }
+    try {
+      const res = await clientApiRequest<{ client: ClientMe }>('/api/client/me');
+      setClientMe(res.client);
+    } catch {
+      setClientToken(null);
+      setClientMe(null);
+    }
+  }
+
+  useEffect(() => {
+    void refreshClientSession();
+    const handler = () => void refreshClientSession();
+    window.addEventListener('kortea-auth-change', handler);
+    return () => window.removeEventListener('kortea-auth-change', handler);
+  }, []);
 
   useEffect(() => {
     if (!slug) return;
@@ -135,14 +178,55 @@ export function ShopProfilePage() {
   const selectedService = services.find((s) => s.id === selectedServiceId);
   const dateChips = todayGdl ? getUpcomingDates(todayGdl, 14) : [];
 
+  async function loginDemoClientInline() {
+    setError('');
+    try {
+      const res = await apiRequest<{ token: string; client: ClientMe }>('/api/client/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: 'cliente@kortea.mx', password: 'kortea123' })
+      });
+      setClientToken(res.token);
+      setClientMe(res.client);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo entrar al cliente demo.');
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
     setSubmitting(true);
     setError('');
+
     try {
-      saveClientInfo(clientName.trim(), clientPhone.trim());
-      const res = await apiRequest<{ id: string }>('/api/public/appointments', {
+      // Ensure the client has a valid session before sending the appointment
+      if (!clientMe) {
+        if (authTab === 'register') {
+          const reg = await apiRequest<{ token: string; client: ClientMe }>('/api/client/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              fullName: clientName.trim(),
+              phone: clientPhone.trim(),
+              email: clientEmail.trim() || undefined,
+              password: clientPassword
+            })
+          });
+          setClientToken(reg.token);
+          setClientMe(reg.client);
+        } else {
+          const log = await apiRequest<{ token: string; client: ClientMe }>('/api/client/login', {
+            method: 'POST',
+            body: JSON.stringify({
+              identifier: loginIdentifier.trim(),
+              password: loginPassword
+            })
+          });
+          setClientToken(log.token);
+          setClientMe(log.client);
+        }
+      }
+
+      const res = await clientApiRequest<{ id: string }>('/api/public/appointments', {
         method: 'POST',
         body: JSON.stringify({
           slug,
@@ -150,8 +234,6 @@ export function ShopProfilePage() {
           staffId: selectedStaffId,
           date: selectedDate,
           startTime: selectedTime,
-          clientName: clientName.trim(),
-          clientPhone: clientPhone.trim(),
           clientNotes: clientNotes.trim()
         })
       });
@@ -360,33 +442,141 @@ export function ShopProfilePage() {
           )}
         </div>
 
-        {/* Step 4: Client Info */}
-        <div className="space-y-3 pt-2 border-t border-stone-100">
-          <h2 className="text-sm font-bold text-stone-900">4. Tus datos (Sin crear cuenta ni pagar en línea)</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Tu nombre</label>
-              <input
-                type="text"
-                required
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="Ej. Carlos Pérez"
-                className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Celular (10 dígitos)</label>
-              <input
-                type="tel"
-                required
-                value={clientPhone}
-                onChange={(e) => setClientPhone(e.target.value)}
-                placeholder="Ej. 33 1234 5678"
-                className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
-              />
-            </div>
+        {/* Step 4: Client Account Session */}
+        <div className="space-y-3 pt-3 border-t border-stone-100">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="text-sm font-bold text-stone-900">
+              4. Tu cuenta de cliente (para recibir confirmaciones y sumar visitas)
+            </h2>
           </div>
+
+          {clientMe ? (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-emerald-900">
+                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Agendando como <strong>{clientMe.fullName}</strong> ({clientMe.phone})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setClientToken(null);
+                  setClientMe(null);
+                }}
+                className="font-semibold text-emerald-800 underline shrink-0"
+              >
+                Cambiar cuenta
+              </button>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg bg-stone-200/70 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setAuthTab('register')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                      authTab === 'register' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600'
+                    }`}
+                  >
+                    Soy nuevo (Cuenta rápida)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthTab('login')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                      authTab === 'login' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600'
+                    }`}
+                  >
+                    Ya tengo cuenta
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={loginDemoClientInline}
+                  className="text-xs font-bold text-amber-700 hover:underline"
+                >
+                  Usar Cliente Demo (Diego) en 1 clic
+                </button>
+              </div>
+
+              {authTab === 'register' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">Tu nombre</label>
+                    <input
+                      type="text"
+                      required
+                      value={clientName}
+                      onChange={(e) => setClientName(e.target.value)}
+                      placeholder="Ej. Carlos Pérez"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">Celular (10 dígitos)</label>
+                    <input
+                      type="tel"
+                      required
+                      value={clientPhone}
+                      onChange={(e) => setClientPhone(e.target.value)}
+                      placeholder="33 1234 5678"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">Crea una contraseña (mín. 6)</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={clientPassword}
+                      onChange={(e) => setClientPassword(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">Correo (opcional)</label>
+                    <input
+                      type="email"
+                      value={clientEmail}
+                      onChange={(e) => setClientEmail(e.target.value)}
+                      placeholder="tu@correo.com"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">Celular o Correo</label>
+                    <input
+                      type="text"
+                      required
+                      value={loginIdentifier}
+                      onChange={(e) => setLoginIdentifier(e.target.value)}
+                      placeholder="3318429910 o cliente@kortea.mx"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">Contraseña</label>
+                    <input
+                      type="password"
+                      required
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-stone-700 mb-1">
