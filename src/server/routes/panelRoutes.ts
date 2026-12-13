@@ -1,0 +1,479 @@
+import crypto from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import QRCode from 'qrcode';
+import { query } from '../db.js';
+import { requireOwnerAuth } from '../auth.js';
+import { getGdlNow, minutesToTime, parseTimeToMinutes } from '../slots.js';
+
+export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/panel/overview', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const q = request.query as { date?: string };
+    const nowGdl = getGdlNow();
+    const targetDate = q.date?.trim() || nowGdl.date;
+
+    const shopRes = await query<{
+      id: string;
+      slug: string;
+      name: string;
+      category: string;
+      plan_tier: string;
+      is_verified: boolean;
+      municipality: string;
+      neighborhood: string;
+      address_line: string;
+      maps_url: string | null;
+      phone_whatsapp: string;
+      description: string | null;
+      slot_interval_min: number;
+      closed_today_override: string | null;
+    }>(`SELECT * FROM shops WHERE id = $1 LIMIT 1`, [auth.shopId]);
+
+    const shop = shopRes.rows[0];
+    if (!shop) return reply.code(404).send({ error: 'Negocio no encontrado.' });
+
+    const qrRes = await query<{ code: string; scans_count: number }>(
+      `SELECT code, scans_count FROM qr_codes WHERE shop_id = $1 LIMIT 1`,
+      [shop.id]
+    );
+    const qrRow = qrRes.rows[0] || null;
+
+    const protocol = (request.headers['x-forwarded-proto'] as string) || request.protocol || 'https';
+    const host = request.headers.host || 'localhost:3000';
+    const baseUrl = `${protocol}://${host}`;
+    const publicUrl = `${baseUrl}/${shop.slug}`;
+    const qrTargetUrl = qrRow ? `${baseUrl}/q/${qrRow.code}` : publicUrl;
+    const qrDataUrl = await QRCode.toDataURL(qrTargetUrl, {
+      width: 420,
+      margin: 2,
+      color: { dark: '#1c1917', light: '#ffffff' }
+    });
+
+    const pendingRes = await query<{
+      id: string;
+      client_name: string;
+      client_phone: string;
+      client_notes: string | null;
+      appointment_date: string;
+      start_time: string;
+      end_time: string;
+      quoted_total_mxn: string;
+      status: string;
+      proposed_date: string | null;
+      proposed_start_time: string | null;
+      service_name: string;
+      service_duration: number;
+      staff_name: string;
+      created_at: string;
+    }>(
+      `SELECT
+         a.id, a.client_name, a.client_phone, a.client_notes,
+         a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
+         a.status, a.proposed_date, a.proposed_start_time, a.created_at,
+         sv.name AS service_name, sv.duration_min AS service_duration,
+         st.display_name AS staff_name
+       FROM appointments a
+       JOIN services sv ON sv.id = a.service_id
+       JOIN shop_staff st ON st.id = a.staff_id
+       WHERE a.shop_id = $1 AND a.status IN ('PENDING', 'COUNTER_PROPOSED')
+         AND a.appointment_date >= $2
+       ORDER BY a.appointment_date ASC, a.start_time ASC`,
+      [shop.id, nowGdl.date]
+    );
+
+    const dayRes = await query<{
+      id: string;
+      client_name: string;
+      client_phone: string;
+      client_notes: string | null;
+      appointment_date: string;
+      start_time: string;
+      end_time: string;
+      quoted_total_mxn: string;
+      status: string;
+      rejection_reason: string | null;
+      service_name: string;
+      service_duration: number;
+      staff_name: string;
+    }>(
+      `SELECT
+         a.id, a.client_name, a.client_phone, a.client_notes,
+         a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
+         a.status, a.rejection_reason,
+         sv.name AS service_name, sv.duration_min AS service_duration,
+         st.display_name AS staff_name
+       FROM appointments a
+       JOIN services sv ON sv.id = a.service_id
+       JOIN shop_staff st ON st.id = a.staff_id
+       WHERE a.shop_id = $1 AND a.appointment_date = $2
+       ORDER BY a.start_time ASC`,
+      [shop.id, targetDate]
+    );
+
+    return {
+      todayGdl: nowGdl.date,
+      selectedDate: targetDate,
+      shop: {
+        id: shop.id,
+        slug: shop.slug,
+        name: shop.name,
+        category: shop.category,
+        planTier: shop.plan_tier,
+        isVerified: shop.is_verified,
+        municipality: shop.municipality,
+        neighborhood: shop.neighborhood,
+        addressLine: shop.address_line,
+        mapsUrl: shop.maps_url,
+        phoneWhatsapp: shop.phone_whatsapp,
+        description: shop.description,
+        slotIntervalMin: shop.slot_interval_min,
+        isClosedRestOfToday: shop.closed_today_override === nowGdl.date
+      },
+      qr: {
+        code: qrRow?.code || null,
+        scansCount: qrRow?.scans_count || 0,
+        publicUrl,
+        qrTargetUrl,
+        qrDataUrl
+      },
+      pendingAppointments: pendingRes.rows.map((r) => ({
+        id: r.id,
+        clientName: r.client_name,
+        clientPhone: r.client_phone,
+        clientNotes: r.client_notes,
+        date: r.appointment_date,
+        startTime: r.start_time,
+        endTime: r.end_time,
+        quotedTotalMxn: Number(r.quoted_total_mxn),
+        status: r.status,
+        proposedDate: r.proposed_date,
+        proposedStartTime: r.proposed_start_time,
+        serviceName: r.service_name,
+        serviceDuration: r.service_duration,
+        staffName: r.staff_name,
+        createdAt: r.created_at
+      })),
+      dayAppointments: dayRes.rows.map((r) => ({
+        id: r.id,
+        clientName: r.client_name,
+        clientPhone: r.client_phone,
+        clientNotes: r.client_notes,
+        date: r.appointment_date,
+        startTime: r.start_time,
+        endTime: r.end_time,
+        quotedTotalMxn: Number(r.quoted_total_mxn),
+        status: r.status,
+        rejectionReason: r.rejection_reason,
+        serviceName: r.service_name,
+        serviceDuration: r.service_duration,
+        staffName: r.staff_name
+      }))
+    };
+  });
+
+  app.patch('/api/panel/appointments/:id/decision', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const { id } = request.params as { id: string };
+    const body = request.body as {
+      action?: 'ACCEPT' | 'REJECT' | 'COUNTER' | 'CANCEL' | 'NO_SHOW';
+      reason?: string;
+      closeRestOfToday?: boolean;
+      proposedDate?: string;
+      proposedStartTime?: string;
+    };
+
+    const apptRes = await query<{
+      id: string;
+      appointment_date: string;
+      duration_min: number;
+    }>(
+      `SELECT a.id, a.appointment_date, sv.duration_min
+       FROM appointments a
+       JOIN services sv ON sv.id = a.service_id
+       WHERE a.id = $1 AND a.shop_id = $2
+       LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const appt = apptRes.rows[0];
+    if (!appt) return reply.code(404).send({ error: 'Cita no encontrada en tu negocio.' });
+
+    const nowGdl = getGdlNow();
+
+    if (body.action === 'ACCEPT') {
+      await query(
+        `UPDATE appointments SET status = 'CONFIRMED', responded_at = NOW() WHERE id = $1`,
+        [id]
+      );
+      return { status: 'CONFIRMED' };
+    }
+
+    if (body.action === 'REJECT') {
+      const reason = body.reason?.trim() || 'Horario no disponible por el momento.';
+      await query(
+        `UPDATE appointments SET status = 'REJECTED', rejection_reason = $1, responded_at = NOW() WHERE id = $2`,
+        [reason, id]
+      );
+      if (body.closeRestOfToday) {
+        await query(`UPDATE shops SET closed_today_override = $1 WHERE id = $2`, [
+          nowGdl.date,
+          auth.shopId
+        ]);
+      }
+      return { status: 'REJECTED', closedRestOfToday: Boolean(body.closeRestOfToday) };
+    }
+
+    if (body.action === 'COUNTER') {
+      const proposedDate = body.proposedDate?.trim() || appt.appointment_date;
+      const proposedStart = body.proposedStartTime?.trim();
+      if (!proposedStart) {
+        return reply.code(400).send({ error: 'Indica la nueva hora sugerida (HH:MM).' });
+      }
+      const proposedEnd = minutesToTime(parseTimeToMinutes(proposedStart) + appt.duration_min);
+      await query(
+        `UPDATE appointments
+         SET status = 'COUNTER_PROPOSED', proposed_date = $1, proposed_start_time = $2, proposed_end_time = $3, responded_at = NOW()
+         WHERE id = $4`,
+        [proposedDate, proposedStart, proposedEnd, id]
+      );
+      return { status: 'COUNTER_PROPOSED', proposedDate, proposedStartTime: proposedStart };
+    }
+
+    if (body.action === 'CANCEL' || body.action === 'NO_SHOW') {
+      await query(`UPDATE appointments SET status = $1, responded_at = NOW() WHERE id = $2`, [
+        body.action,
+        id
+      ]);
+      return { status: body.action };
+    }
+
+    return reply.code(400).send({ error: 'Acción no válida.' });
+  });
+
+  app.post('/api/panel/toggle-close-today', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const nowGdl = getGdlNow();
+    const shopRes = await query<{ closed_today_override: string | null }>(
+      `SELECT closed_today_override FROM shops WHERE id = $1`,
+      [auth.shopId]
+    );
+    const currentlyClosed = shopRes.rows[0]?.closed_today_override === nowGdl.date;
+    const nextValue = currentlyClosed ? null : nowGdl.date;
+
+    await query(`UPDATE shops SET closed_today_override = $1 WHERE id = $2`, [nextValue, auth.shopId]);
+    return { isClosedRestOfToday: !currentlyClosed };
+  });
+
+  app.put('/api/panel/profile', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const body = request.body as {
+      name?: string;
+      category?: string;
+      municipality?: string;
+      neighborhood?: string;
+      addressLine?: string;
+      mapsUrl?: string;
+      phoneWhatsapp?: string;
+      description?: string;
+      slotIntervalMin?: number;
+    };
+
+    const name = body.name?.trim();
+    if (!name) return reply.code(400).send({ error: 'El nombre del negocio es obligatorio.' });
+
+    await query(
+      `UPDATE shops
+       SET name = $1, category = $2, municipality = $3, neighborhood = $4,
+           address_line = $5, maps_url = $6, phone_whatsapp = $7, description = $8,
+           slot_interval_min = $9
+       WHERE id = $10`,
+      [
+        name,
+        body.category || 'BARBERSHOP',
+        body.municipality || 'Guadalajara',
+        body.neighborhood || 'Chapultepec / Americana',
+        body.addressLine?.trim() || '',
+        body.mapsUrl?.trim() || null,
+        (body.phoneWhatsapp || '').replace(/\D/g, '').slice(-10),
+        body.description?.trim() || null,
+        Number(body.slotIntervalMin) === 15 ? 15 : Number(body.slotIntervalMin) === 60 ? 60 : 30,
+        auth.shopId
+      ]
+    );
+
+    return { ok: true };
+  });
+
+  app.get('/api/panel/services', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const res = await query<{
+      id: string;
+      name: string;
+      description: string | null;
+      duration_min: number;
+      price_mxn: string;
+      is_active: boolean;
+    }>(
+      `SELECT id, name, description, duration_min, price_mxn, is_active
+       FROM services WHERE shop_id = $1 ORDER BY sort_order ASC, price_mxn ASC`,
+      [auth.shopId]
+    );
+
+    return {
+      services: res.rows.map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        durationMin: s.duration_min,
+        priceMxn: Number(s.price_mxn),
+        isActive: s.is_active
+      }))
+    };
+  });
+
+  app.post('/api/panel/services', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const body = request.body as {
+      name?: string;
+      description?: string;
+      durationMin?: number;
+      priceMxn?: number;
+    };
+
+    const name = body.name?.trim();
+    const durationMin = Math.max(15, Math.min(180, Number(body.durationMin) || 30));
+    const priceMxn = Math.max(0, Number(body.priceMxn) || 0);
+    if (!name) return reply.code(400).send({ error: 'Escribe el nombre del servicio.' });
+
+    const id = crypto.randomUUID();
+    await query(
+      `INSERT INTO services (id, shop_id, name, description, duration_min, price_mxn, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6, 10)`,
+      [id, auth.shopId, name, body.description?.trim() || null, durationMin, priceMxn]
+    );
+    return reply.code(201).send({ id });
+  });
+
+  app.put('/api/panel/services/:id', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const { id } = request.params as { id: string };
+    const body = request.body as {
+      name?: string;
+      description?: string;
+      durationMin?: number;
+      priceMxn?: number;
+      isActive?: boolean;
+    };
+
+    await query(
+      `UPDATE services
+       SET name = COALESCE($1, name),
+           description = $2,
+           duration_min = COALESCE($3, duration_min),
+           price_mxn = COALESCE($4, price_mxn),
+           is_active = COALESCE($5, is_active)
+       WHERE id = $6 AND shop_id = $7`,
+      [
+        body.name?.trim() || null,
+        body.description?.trim() || null,
+        body.durationMin ? Number(body.durationMin) : null,
+        body.priceMxn !== undefined ? Number(body.priceMxn) : null,
+        body.isActive !== undefined ? Boolean(body.isActive) : null,
+        id,
+        auth.shopId
+      ]
+    );
+    return { ok: true };
+  });
+
+  app.delete('/api/panel/services/:id', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const { id } = request.params as { id: string };
+    const usedRes = await query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM appointments WHERE service_id = $1`,
+      [id]
+    );
+    if (Number(usedRes.rows[0]?.count || '0') > 0) {
+      await query(`UPDATE services SET is_active = FALSE WHERE id = $1 AND shop_id = $2`, [
+        id,
+        auth.shopId
+      ]);
+      return { ok: true, archived: true };
+    }
+
+    await query(`DELETE FROM services WHERE id = $1 AND shop_id = $2`, [id, auth.shopId]);
+    return { ok: true, archived: false };
+  });
+
+  app.get('/api/panel/schedules', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const res = await query(
+      `SELECT day_of_week, open_time, close_time, break_start, break_end, is_closed
+       FROM shop_schedules WHERE shop_id = $1 ORDER BY day_of_week ASC`,
+      [auth.shopId]
+    );
+    return { schedules: res.rows };
+  });
+
+  app.put('/api/panel/schedules', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const body = request.body as {
+      schedules?: Array<{
+        day_of_week: number;
+        open_time: string;
+        close_time: string;
+        break_start?: string | null;
+        break_end?: string | null;
+        is_closed: boolean;
+      }>;
+    };
+
+    if (!Array.isArray(body.schedules)) {
+      return reply.code(400).send({ error: 'Formato de horarios inválido.' });
+    }
+
+    for (const s of body.schedules) {
+      if (s.day_of_week < 0 || s.day_of_week > 6) continue;
+      await query(
+        `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (shop_id, day_of_week)
+         DO UPDATE SET open_time = EXCLUDED.open_time,
+                       close_time = EXCLUDED.close_time,
+                       break_start = EXCLUDED.break_start,
+                       break_end = EXCLUDED.break_end,
+                       is_closed = EXCLUDED.is_closed`,
+        [
+          auth.shopId,
+          s.day_of_week,
+          s.open_time || '10:00',
+          s.close_time || '20:00',
+          s.break_start || null,
+          s.break_end || null,
+          Boolean(s.is_closed)
+        ]
+      );
+    }
+
+    return { ok: true };
+  });
+}

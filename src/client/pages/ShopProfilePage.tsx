@@ -1,0 +1,455 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useParams, Link } from 'react-router-dom';
+import { MapPin, Clock, CheckCircle2, ArrowLeft, ExternalLink, Scissors, Calendar } from 'lucide-react';
+import {
+  apiRequest,
+  formatTime12,
+  getSavedClientInfo,
+  getUpcomingDates,
+  saveClientInfo
+} from '../api.js';
+import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
+
+interface ShopDetail {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  planTier: string;
+  isVerified: boolean;
+  municipality: string;
+  neighborhood: string;
+  addressLine: string;
+  mapsUrl: string | null;
+  phoneWhatsapp: string;
+  description: string | null;
+  isClosedRestOfToday: boolean;
+}
+
+interface ServiceItem {
+  id: string;
+  name: string;
+  description: string | null;
+  durationMin: number;
+  priceMxn: number;
+}
+
+interface StaffItem {
+  id: string;
+  displayName: string;
+}
+
+interface ScheduleItem {
+  day_of_week: number;
+  open_time: string;
+  close_time: string;
+  break_start: string | null;
+  break_end: string | null;
+  is_closed: boolean;
+}
+
+interface SlotItem {
+  startTime: string;
+  endTime: string;
+  label: string;
+}
+
+export function ShopProfilePage() {
+  const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+
+  const [shop, setShop] = useState<ShopDetail | null>(null);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [staff, setStaff] = useState<StaffItem[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [todayGdl, setTodayGdl] = useState('');
+
+  const [selectedServiceId, setSelectedServiceId] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedTime, setSelectedTime] = useState('');
+
+  const [slots, setSlots] = useState<SlotItem[]>([]);
+  const [closedReason, setClosedReason] = useState('NONE');
+  const [slotsLoading, setSlotsLoading] = useState(false);
+
+  const savedClient = getSavedClientInfo();
+  const [clientName, setClientName] = useState(savedClient.name);
+  const [clientPhone, setClientPhone] = useState(savedClient.phone);
+  const [clientNotes, setClientNotes] = useState('');
+
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    setError('');
+    apiRequest<{
+      shop: ShopDetail;
+      services: ServiceItem[];
+      staff: StaffItem[];
+      schedules: ScheduleItem[];
+      todayGdl: string;
+    }>(`/api/public/shops/${encodeURIComponent(slug)}`)
+      .then((res) => {
+        setShop(res.shop);
+        setServices(res.services);
+        setStaff(res.staff);
+        setSchedules(res.schedules);
+        setTodayGdl(res.todayGdl);
+        if (res.services[0]) setSelectedServiceId(res.services[0].id);
+        if (res.staff[0]) setSelectedStaffId(res.staff[0].id);
+        setSelectedDate(res.todayGdl);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'No pudimos abrir este perfil.');
+      })
+      .finally(() => setLoading(false));
+  }, [slug]);
+
+  useEffect(() => {
+    if (!slug || !selectedDate || !selectedServiceId) return;
+    setSlotsLoading(true);
+    setSelectedTime('');
+    const params = new URLSearchParams({
+      date: selectedDate,
+      serviceId: selectedServiceId
+    });
+    if (selectedStaffId) params.set('staffId', selectedStaffId);
+
+    apiRequest<{ slots: SlotItem[]; closedReason: string }>(
+      `/api/public/shops/${encodeURIComponent(slug)}/slots?${params.toString()}`
+    )
+      .then((res) => {
+        setSlots(res.slots);
+        setClosedReason(res.closedReason);
+      })
+      .catch(() => {
+        setSlots([]);
+      })
+      .finally(() => setSlotsLoading(false));
+  }, [slug, selectedDate, selectedServiceId, selectedStaffId]);
+
+  const selectedService = services.find((s) => s.id === selectedServiceId);
+  const dateChips = todayGdl ? getUpcomingDates(todayGdl, 14) : [];
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      saveClientInfo(clientName.trim(), clientPhone.trim());
+      const res = await apiRequest<{ id: string }>('/api/public/appointments', {
+        method: 'POST',
+        body: JSON.stringify({
+          slug,
+          serviceId: selectedServiceId,
+          staffId: selectedStaffId,
+          date: selectedDate,
+          startTime: selectedTime,
+          clientName: clientName.trim(),
+          clientPhone: clientPhone.trim(),
+          clientNotes: clientNotes.trim()
+        })
+      });
+      navigate(`/c/${res.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo enviar la solicitud.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return <div className="py-12 text-center text-sm text-stone-500">Cargando horarios de la barbería...</div>;
+  }
+
+  if (!shop) {
+    return (
+      <div className="max-w-md mx-auto bg-white border border-stone-200 rounded-2xl p-6 text-center space-y-3">
+        <div className="font-bold text-lg text-stone-900">Negocio no encontrado</div>
+        <p className="text-sm text-stone-500">{error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}</p>
+        <Link to="/" className="inline-block px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold">
+          Ir al buscador
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-5">
+      <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900">
+        <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
+      </Link>
+
+      {/* Shop Header */}
+      <div className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-3">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+                {CATEGORY_LABELS[shop.category] || 'Barbería'}
+              </span>
+              {shop.isVerified && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
+                </span>
+              )}
+            </div>
+            <h1 className="text-2xl font-bold text-stone-900 mt-1">{shop.name}</h1>
+          </div>
+
+          <span
+            className={`text-xs font-semibold px-3 py-1 rounded-full border ${
+              shop.isClosedRestOfToday
+                ? 'bg-red-50 text-red-700 border-red-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
+            {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : '● Recibiendo solicitudes'}
+          </span>
+        </div>
+
+        {shop.description && <p className="text-sm text-stone-600">{shop.description}</p>}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-600 pt-1">
+          <span className="inline-flex items-center gap-1">
+            <MapPin className="w-3.5 h-3.5 text-stone-400" />
+            {shop.addressLine} ({shop.neighborhood})
+          </span>
+          {shop.mapsUrl && (
+            <a
+              href={shop.mapsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
+            >
+              Abrir mapa <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* Booking Form */}
+      <form onSubmit={handleSubmit} className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
+        {/* Step 1: Service */}
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+            <Scissors className="w-4 h-4 text-amber-600" /> 1. Elige el servicio
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {services.map((svc) => {
+              const active = svc.id === selectedServiceId;
+              return (
+                <button
+                  key={svc.id}
+                  type="button"
+                  onClick={() => setSelectedServiceId(svc.id)}
+                  className={`p-3.5 rounded-xl border text-left transition ${
+                    active
+                      ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
+                      : 'border-stone-200 hover:border-stone-400 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-semibold text-sm">{svc.name}</span>
+                    <span className={`font-bold text-sm ${active ? 'text-amber-400' : 'text-stone-900'}`}>
+                      ${svc.priceMxn}
+                    </span>
+                  </div>
+                  {svc.description && (
+                    <p className={`text-xs mt-1 ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                      {svc.description}
+                    </p>
+                  )}
+                  <div className={`text-xs mt-2 flex items-center gap-1 ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                    <Clock className="w-3 h-3" /> {svc.durationMin} min
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Staff selector if > 1 */}
+        {staff.length > 1 && (
+          <div className="space-y-2">
+            <h2 className="text-sm font-bold text-stone-900">Con quién te atiendes</h2>
+            <div className="flex flex-wrap gap-2">
+              {staff.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setSelectedStaffId(st.id)}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
+                    selectedStaffId === st.id
+                      ? 'border-stone-900 bg-stone-900 text-white'
+                      : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                  }`}
+                >
+                  {st.displayName}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Step 2: Date */}
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-amber-600" /> 2. Elige el día
+          </h2>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {dateChips.map((dc) => {
+              const active = dc.date === selectedDate;
+              return (
+                <button
+                  key={dc.date}
+                  type="button"
+                  onClick={() => setSelectedDate(dc.date)}
+                  className={`shrink-0 px-3.5 py-2 rounded-xl border text-center min-w-[78px] transition ${
+                    active
+                      ? 'border-stone-900 bg-stone-900 text-white'
+                      : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{dc.label}</div>
+                  <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>{dc.sub}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Step 3: Time Slots */}
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-bold text-stone-900">3. Horarios disponibles</h2>
+          {slotsLoading ? (
+            <div className="text-xs text-stone-500 py-3">Calculando espacios libres...</div>
+          ) : slots.length === 0 ? (
+            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-600">
+              {closedReason === 'CLOSED_TODAY_OVERRIDE'
+                ? 'El barbero cerró agenda por el resto del día de hoy. Prueba seleccionando mañana.'
+                : closedReason === 'SCHEDULE_CLOSED'
+                  ? 'Este negocio no abre este día de la semana. Elige otro día arriba.'
+                  : 'Ya no quedan horarios disponibles este día. Selecciona otro día en el calendario.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+              {slots.map((sl) => {
+                const active = sl.startTime === selectedTime;
+                return (
+                  <button
+                    key={sl.startTime}
+                    type="button"
+                    onClick={() => setSelectedTime(sl.startTime)}
+                    className={`py-2.5 px-2 rounded-xl border text-xs font-semibold transition ${
+                      active
+                        ? 'border-amber-600 bg-amber-500 text-stone-950 shadow-sm'
+                        : 'border-stone-200 hover:border-stone-900 text-stone-800'
+                    }`}
+                  >
+                    {sl.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Step 4: Client Info */}
+        <div className="space-y-3 pt-2 border-t border-stone-100">
+          <h2 className="text-sm font-bold text-stone-900">4. Tus datos (Sin crear cuenta ni pagar en línea)</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-stone-700 mb-1">Tu nombre</label>
+              <input
+                type="text"
+                required
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Ej. Carlos Pérez"
+                className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-stone-700 mb-1">Celular (10 dígitos)</label>
+              <input
+                type="tel"
+                required
+                value={clientPhone}
+                onChange={(e) => setClientPhone(e.target.value)}
+                placeholder="Ej. 33 1234 5678"
+                className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-700 mb-1">
+              Nota opcional para el barbero
+            </label>
+            <input
+              type="text"
+              value={clientNotes}
+              onChange={(e) => setClientNotes(e.target.value)}
+              placeholder="Ej. Fade medio con navaja, o llego 5 min antes"
+              className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
+            />
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+            {error}
+          </div>
+        )}
+
+        <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-stone-100">
+          <div className="text-xs text-stone-600">
+            {selectedService ? (
+              <>
+                Pagas directo en el local: <strong className="text-stone-900 text-sm">${selectedService.priceMxn} MXN</strong>
+                {selectedTime && <> • {formatTime12(selectedTime)}</>}
+              </>
+            ) : (
+              'Selecciona un servicio'
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting || !selectedTime}
+            className="px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-sm font-semibold transition"
+          >
+            {submitting
+              ? 'Enviando solicitud...'
+              : selectedTime
+                ? `Solicitar cita (${formatTime12(selectedTime)})`
+                : 'Elige un horario arriba'}
+          </button>
+        </div>
+      </form>
+
+      {/* Weekly Hours Summary */}
+      <div className="bg-white border border-stone-200 rounded-2xl p-5 text-xs space-y-2">
+        <h3 className="font-bold text-stone-900">Horario habitual</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-stone-600">
+          {schedules.map((sc) => (
+            <div key={sc.day_of_week} className="flex justify-between py-1 border-b border-stone-100">
+              <span className="font-medium text-stone-800">{DAY_NAMES_ES[sc.day_of_week]}</span>
+              <span>
+                {sc.is_closed
+                  ? 'Cerrado'
+                  : `${formatTime12(sc.open_time)} – ${formatTime12(sc.close_time)}`}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
