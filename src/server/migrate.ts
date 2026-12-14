@@ -167,6 +167,17 @@ export async function runMigrationsAndSeed(): Promise<void> {
     );
   }
 
+  // Ensure demo shop barberia-imperial keeps active services if all were archived during tests
+  await query(`
+    UPDATE services
+    SET is_active = TRUE
+    WHERE shop_id IN (SELECT id FROM shops WHERE slug = 'barberia-imperial')
+      AND NOT EXISTS (
+        SELECT 1 FROM services s2
+        WHERE s2.shop_id = services.shop_id AND s2.is_active = TRUE
+      );
+  `);
+
   const existingShops = await query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM shops`);
   if (Number(existingShops.rows[0]?.count || '0') > 0) {
     return;

@@ -194,7 +194,7 @@ export function App() {
         </main>
 
         <footer className="border-t border-stone-200 py-5 text-center text-xs text-stone-400">
-          Kortea Guadalajara • Fase 1 MVP (Buscador, Cuentas de Cliente/Barbero, QR y Citas)
+          Kortea Guadalajara • Buscador ZMG, Citas Manuales, QR y Caja Diaria
         </footer>
       </div>
     </BrowserRouter>

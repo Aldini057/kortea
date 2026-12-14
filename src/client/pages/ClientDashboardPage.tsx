@@ -325,11 +325,11 @@ export function ClientDashboardPage() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-9 gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {stamps.map((filled, idx) => (
                       <div
                         key={idx}
-                        className={`h-7 rounded-lg flex items-center justify-center text-[11px] font-bold border ${
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-bold border ${
                           filled
                             ? 'bg-stone-900 text-amber-400 border-stone-900'
                             : 'bg-stone-50 text-stone-400 border-stone-200'
