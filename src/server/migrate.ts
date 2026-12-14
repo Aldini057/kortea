@@ -117,7 +117,26 @@ export async function runMigrationsAndSeed(): Promise<void> {
   await query(`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS client_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;`);
   await query(`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS client_ack_status TEXT NOT NULL DEFAULT 'PENDING';`);
   await query(`ALTER TABLE shops ADD COLUMN IF NOT EXISTS loyalty_target_visits INT NOT NULL DEFAULT 9;`);
+  await query(`ALTER TABLE shops ADD COLUMN IF NOT EXISTS loyalty_enabled BOOLEAN NOT NULL DEFAULT FALSE;`);
+  await query(`ALTER TABLE shops ADD COLUMN IF NOT EXISTS loyalty_reward_text TEXT NOT NULL DEFAULT '10° corte gratis';`);
   await query(`CREATE INDEX IF NOT EXISTS idx_appointments_client_user ON appointments(client_user_id, appointment_date DESC);`);
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS cash_movements (
+      id TEXT PRIMARY KEY,
+      shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+      staff_id TEXT REFERENCES shop_staff(id) ON DELETE SET NULL,
+      appointment_id TEXT UNIQUE REFERENCES appointments(id) ON DELETE SET NULL,
+      movement_type TEXT NOT NULL CHECK (movement_type IN ('IN', 'OUT')),
+      source_category TEXT NOT NULL,
+      concept TEXT NOT NULL,
+      amount_mxn NUMERIC(10,2) NOT NULL CHECK (amount_mxn > 0),
+      payment_method TEXT NOT NULL DEFAULT 'CASH',
+      occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      local_date TEXT NOT NULL
+    );
+  `);
+  await query(`CREATE INDEX IF NOT EXISTS idx_cash_shop_date ON cash_movements(shop_id, local_date);`);
 
   // Idempotent seed for Demo Client (Diego Ramírez)
   let demoClientId: string;

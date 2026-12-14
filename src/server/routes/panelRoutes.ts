@@ -30,6 +30,8 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       slot_interval_min: number;
       closed_today_override: string | null;
       loyalty_target_visits: number;
+      loyalty_enabled: boolean;
+      loyalty_reward_text: string | null;
     }>(`SELECT * FROM shops WHERE id = $1 LIMIT 1`, [auth.shopId]);
 
     const shop = shopRes.rows[0];
@@ -145,7 +147,9 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         description: shop.description,
         slotIntervalMin: shop.slot_interval_min,
         isClosedRestOfToday: shop.closed_today_override === nowGdl.date,
-        loyaltyTargetVisits: shop.loyalty_target_visits || 9
+        loyaltyTargetVisits: shop.loyalty_target_visits || 9,
+        loyaltyEnabled: Boolean(shop.loyalty_enabled),
+        loyaltyRewardText: shop.loyalty_reward_text || '10° corte gratis'
       },
       qr: {
         code: qrRow?.code || null,
@@ -204,14 +208,21 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       closeRestOfToday?: boolean;
       proposedDate?: string;
       proposedStartTime?: string;
+      finalAmountMxn?: number;
+      paymentMethod?: 'CASH' | 'TRANSFER' | 'CARD';
     };
 
     const apptRes = await query<{
       id: string;
       appointment_date: string;
       duration_min: number;
+      quoted_total_mxn: string;
+      client_name: string;
+      staff_id: string;
+      service_name: string;
     }>(
-      `SELECT a.id, a.appointment_date, sv.duration_min
+      `SELECT a.id, a.appointment_date, a.quoted_total_mxn, a.client_name, a.staff_id,
+              sv.duration_min, sv.name AS service_name
        FROM appointments a
        JOIN services sv ON sv.id = a.service_id
        WHERE a.id = $1 AND a.shop_id = $2
@@ -262,13 +273,47 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       return { status: 'COUNTER_PROPOSED', proposedDate, proposedStartTime: proposedStart };
     }
 
-    if (body.action === 'CANCEL' || body.action === 'NO_SHOW' || body.action === 'COMPLETE') {
-      const nextStatus = body.action === 'COMPLETE' ? 'COMPLETED' : body.action;
+    if (body.action === 'COMPLETE') {
+      const parsedAmount =
+        body.finalAmountMxn !== undefined && Number(body.finalAmountMxn) > 0
+          ? Number(body.finalAmountMxn)
+          : Number(appt.quoted_total_mxn);
+      const method = ['CASH', 'TRANSFER', 'CARD'].includes(body.paymentMethod || '')
+        ? body.paymentMethod!
+        : 'CASH';
+
+      await query(
+        `UPDATE appointments SET status = 'COMPLETED', quoted_total_mxn = $1, responded_at = NOW() WHERE id = $2`,
+        [parsedAmount, id]
+      );
+
+      if (parsedAmount > 0) {
+        await query(
+          `INSERT INTO cash_movements (id, shop_id, staff_id, appointment_id, movement_type, source_category, concept, amount_mxn, payment_method, local_date)
+           VALUES ($1, $2, $3, $4, 'IN', 'APPOINTMENT', $5, $6, $7, $8)
+           ON CONFLICT (appointment_id) DO NOTHING`,
+          [
+            crypto.randomUUID(),
+            auth.shopId,
+            appt.staff_id,
+            appt.id,
+            `Cita: ${appt.client_name} (${appt.service_name})`,
+            parsedAmount,
+            method,
+            nowGdl.date
+          ]
+        );
+      }
+
+      return { status: 'COMPLETED', amountMxn: parsedAmount, paymentMethod: method };
+    }
+
+    if (body.action === 'CANCEL' || body.action === 'NO_SHOW') {
       await query(`UPDATE appointments SET status = $1, responded_at = NOW() WHERE id = $2`, [
-        nextStatus,
+        body.action,
         id
       ]);
-      return { status: nextStatus };
+      return { status: body.action };
     }
 
     return reply.code(400).send({ error: 'Acción no válida.' });
@@ -304,17 +349,28 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       phoneWhatsapp?: string;
       description?: string;
       slotIntervalMin?: number;
+      loyaltyEnabled?: boolean;
+      loyaltyTargetVisits?: number;
+      loyaltyRewardText?: string;
     };
 
     const name = body.name?.trim();
     if (!name) return reply.code(400).send({ error: 'El nombre del negocio es obligatorio.' });
 
+    const loyaltyTarget =
+      body.loyaltyTargetVisits !== undefined
+        ? Math.max(2, Math.min(30, Math.round(Number(body.loyaltyTargetVisits) || 9)))
+        : undefined;
+
     await query(
       `UPDATE shops
        SET name = $1, category = $2, municipality = $3, neighborhood = $4,
            address_line = $5, maps_url = $6, phone_whatsapp = $7, description = $8,
-           slot_interval_min = $9
-       WHERE id = $10`,
+           slot_interval_min = $9,
+           loyalty_enabled = COALESCE($10, loyalty_enabled),
+           loyalty_target_visits = COALESCE($11, loyalty_target_visits),
+           loyalty_reward_text = COALESCE($12, loyalty_reward_text)
+       WHERE id = $13`,
       [
         name,
         body.category || 'BARBERSHOP',
@@ -325,6 +381,9 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         (body.phoneWhatsapp || '').replace(/\D/g, '').slice(-10),
         body.description?.trim() || null,
         Number(body.slotIntervalMin) === 15 ? 15 : Number(body.slotIntervalMin) === 60 ? 60 : 30,
+        body.loyaltyEnabled !== undefined ? Boolean(body.loyaltyEnabled) : null,
+        loyaltyTarget ?? null,
+        body.loyaltyRewardText?.trim().slice(0, 80) || null,
         auth.shopId
       ]
     );
@@ -493,6 +552,162 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
           Boolean(s.is_closed)
         ]
       );
+    }
+
+    return { ok: true };
+  });
+
+  // --- CAJA REGISTRADORA DIARIA (Disponible desde Plan Gratis) ---
+  app.get('/api/panel/cash/summary', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const todayGdl = getGdlNow().date;
+    const rowsRes = await query<{
+      id: string;
+      movement_type: 'IN' | 'OUT';
+      source_category: string;
+      concept: string;
+      amount_mxn: string;
+      payment_method: string;
+      occurred_at: string;
+      local_date: string;
+    }>(
+      `SELECT id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date
+       FROM cash_movements
+       WHERE shop_id = $1 AND local_date = $2
+       ORDER BY occurred_at DESC`,
+      [auth.shopId, todayGdl]
+    );
+
+    let totalIn = 0;
+    let totalOut = 0;
+    let clientsCount = 0;
+    const byMethod: Record<'CASH' | 'TRANSFER' | 'CARD', number> = {
+      CASH: 0,
+      TRANSFER: 0,
+      CARD: 0
+    };
+
+    const movements = rowsRes.rows.map((r) => {
+      const amount = Number(r.amount_mxn);
+      if (r.movement_type === 'IN') {
+        totalIn += amount;
+        if (r.source_category === 'APPOINTMENT' || r.source_category === 'WALK_IN_SERVICE') {
+          clientsCount += 1;
+        }
+        if (r.payment_method === 'TRANSFER') byMethod.TRANSFER += amount;
+        else if (r.payment_method === 'CARD') byMethod.CARD += amount;
+        else byMethod.CASH += amount;
+      } else {
+        totalOut += amount;
+      }
+
+      return {
+        id: r.id,
+        type: r.movement_type,
+        category: r.source_category,
+        concept: r.concept,
+        amountMxn: amount,
+        paymentMethod: r.payment_method,
+        occurredAt: r.occurred_at,
+        localDate: r.local_date
+      };
+    });
+
+    return {
+      date: todayGdl,
+      totalIn,
+      totalOut,
+      netCash: totalIn - totalOut,
+      clientsCount,
+      byMethod,
+      movements
+    };
+  });
+
+  app.post('/api/panel/cash/walk-in', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const body = request.body as {
+      concept?: string;
+      amountMxn?: number;
+      paymentMethod?: string;
+      category?: string;
+    };
+
+    const concept = body.concept?.trim();
+    const amountMxn = Number(body.amountMxn);
+    if (!concept || !Number.isFinite(amountMxn) || amountMxn <= 0) {
+      return reply.code(400).send({ error: 'Indica el servicio o producto y un monto mayor a 0.' });
+    }
+
+    const method = ['CASH', 'TRANSFER', 'CARD'].includes(body.paymentMethod || '')
+      ? body.paymentMethod!
+      : 'CASH';
+    const category = body.category === 'PRODUCT_SALE' ? 'PRODUCT_SALE' : 'WALK_IN_SERVICE';
+    const todayGdl = getGdlNow().date;
+    const id = crypto.randomUUID();
+
+    await query(
+      `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, local_date)
+       VALUES ($1, $2, 'IN', $3, $4, $5, $6, $7)`,
+      [id, auth.shopId, category, concept.slice(0, 140), amountMxn, method, todayGdl]
+    );
+
+    return reply.code(201).send({ id, localDate: todayGdl });
+  });
+
+  app.post('/api/panel/cash/expense', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const body = request.body as {
+      concept?: string;
+      amountMxn?: number;
+      category?: string;
+      paymentMethod?: string;
+    };
+
+    const concept = body.concept?.trim();
+    const amountMxn = Number(body.amountMxn);
+    if (!concept || !Number.isFinite(amountMxn) || amountMxn <= 0) {
+      return reply.code(400).send({ error: 'Indica en qué fue el gasto y un monto mayor a 0.' });
+    }
+
+    const allowedCats = ['SUPPLIES', 'RENT_UTILITIES', 'STAFF_PAY', 'OTHER_EXPENSE'];
+    const category = allowedCats.includes(body.category || '') ? body.category! : 'SUPPLIES';
+    const method = ['CASH', 'TRANSFER', 'CARD'].includes(body.paymentMethod || '')
+      ? body.paymentMethod!
+      : 'CASH';
+    const todayGdl = getGdlNow().date;
+    const id = crypto.randomUUID();
+
+    await query(
+      `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, local_date)
+       VALUES ($1, $2, 'OUT', $3, $4, $5, $6, $7)`,
+      [id, auth.shopId, category, concept.slice(0, 140), amountMxn, method, todayGdl]
+    );
+
+    return reply.code(201).send({ id, localDate: todayGdl });
+  });
+
+  app.delete('/api/panel/cash/:id', async (request, reply) => {
+    const auth = await requireOwnerAuth(request, reply);
+    if (!auth) return;
+
+    const { id } = request.params as { id: string };
+    const todayGdl = getGdlNow().date;
+
+    const res = await query<{ id: string }>(
+      `DELETE FROM cash_movements WHERE id = $1 AND shop_id = $2 AND local_date = $3 RETURNING id`,
+      [id, auth.shopId, todayGdl]
+    );
+    if (res.rows.length === 0) {
+      return reply.code(404).send({
+        error: 'Movimiento no encontrado o no pertenece al día de hoy.'
+      });
     }
 
     return { ok: true };

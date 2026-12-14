@@ -12,7 +12,10 @@ import {
   LogOut,
   Trash2,
   Plus,
-  Download
+  Download,
+  Wallet,
+  MessageCircle,
+  FileText
 } from 'lucide-react';
 import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
@@ -55,6 +58,8 @@ interface OverviewData {
     slotIntervalMin: number;
     isClosedRestOfToday: boolean;
     loyaltyTargetVisits: number;
+    loyaltyEnabled: boolean;
+    loyaltyRewardText: string;
   };
   qr: {
     code: string | null;
@@ -85,23 +90,56 @@ interface ScheduleRow {
   is_closed: boolean;
 }
 
+interface CashMovementRow {
+  id: string;
+  type: 'IN' | 'OUT';
+  category: string;
+  concept: string;
+  amountMxn: number;
+  paymentMethod: string;
+  occurredAt: string;
+  localDate: string;
+}
+
+interface CashSummary {
+  date: string;
+  totalIn: number;
+  totalOut: number;
+  netCash: number;
+  clientsCount: number;
+  byMethod: { CASH: number; TRANSFER: number; CARD: number };
+  movements: CashMovementRow[];
+}
+
 export function OwnerPanelPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'AGENDA' | 'SERVICES' | 'SCHEDULES' | 'QR'>('AGENDA');
+  const [tab, setTab] = useState<'AGENDA' | 'CASH' | 'SERVICES' | 'SCHEDULES' | 'QR'>('AGENDA');
   const [selectedDate, setSelectedDate] = useState('');
   const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [cashSummary, setCashSummary] = useState<CashSummary | null>(null);
   const [services, setServices] = useState<ServiceRow[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
-  // Quick reject / counter-propose controls per appointment id
+  // Quick reject / counter-propose / charge controls per appointment id
   const [counterId, setCounterId] = useState<string | null>(null);
   const [counterTime, setCounterTime] = useState('18:00');
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('Hoy cerramos temprano');
   const [rejectCloseToday, setRejectCloseToday] = useState(false);
+  const [chargeId, setChargeId] = useState<string | null>(null);
+  const [chargeAmount, setChargeAmount] = useState<number>(150);
+  const [chargeMethod, setChargeMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
+
+  // Cash register quick forms
+  const [walkInConcept, setWalkInConcept] = useState('Corte sin cita');
+  const [walkInAmount, setWalkInAmount] = useState<number>(150);
+  const [walkInMethod, setWalkInMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
+  const [expConcept, setExpConcept] = useState('');
+  const [expAmount, setExpAmount] = useState<number>(0);
+  const [expCategory, setExpCategory] = useState<'SUPPLIES' | 'RENT_UTILITIES' | 'STAFF_PAY' | 'OTHER_EXPENSE'>('SUPPLIES');
 
   // New service form
   const [newSvcName, setNewSvcName] = useState('');
@@ -115,6 +153,9 @@ export function OwnerPanelPage() {
   const [profAddress, setProfAddress] = useState('');
   const [profPhone, setProfPhone] = useState('');
   const [profDesc, setProfDesc] = useState('');
+  const [profLoyaltyEnabled, setProfLoyaltyEnabled] = useState(false);
+  const [profLoyaltyTarget, setProfLoyaltyTarget] = useState(9);
+  const [profLoyaltyReward, setProfLoyaltyReward] = useState('10° corte gratis');
 
   async function loadAll(dateOverride?: string) {
     if (!getAuthToken()) {
@@ -137,13 +178,18 @@ export function OwnerPanelPage() {
       setProfAddress(ov.shop.addressLine);
       setProfPhone(ov.shop.phoneWhatsapp);
       setProfDesc(ov.shop.description || '');
+      setProfLoyaltyEnabled(ov.shop.loyaltyEnabled);
+      setProfLoyaltyTarget(ov.shop.loyaltyTargetVisits || 9);
+      setProfLoyaltyReward(ov.shop.loyaltyRewardText || '10° corte gratis');
 
-      const [svRes, scRes] = await Promise.all([
+      const [svRes, scRes, cashRes] = await Promise.all([
         apiRequest<{ services: ServiceRow[] }>('/api/panel/services', {}, true),
-        apiRequest<{ schedules: ScheduleRow[] }>('/api/panel/schedules', {}, true)
+        apiRequest<{ schedules: ScheduleRow[] }>('/api/panel/schedules', {}, true),
+        apiRequest<CashSummary>('/api/panel/cash/summary', {}, true)
       ]);
       setServices(svRes.services);
       setSchedules(scRes.schedules);
+      setCashSummary(cashRes);
       setError('');
     } catch (err) {
       const m = err instanceof Error ? err.message : 'Sesión inválida';
@@ -170,6 +216,7 @@ export function OwnerPanelPage() {
       }, true);
       setCounterId(null);
       setRejectId(null);
+      setChargeId(null);
       setMsg(toast);
       await loadAll();
     } catch (err) {
@@ -254,16 +301,144 @@ export function OwnerPanelPage() {
             neighborhood: profNeighborhood,
             addressLine: profAddress,
             phoneWhatsapp: profPhone,
-            description: profDesc
+            description: profDesc,
+            loyaltyEnabled: profLoyaltyEnabled,
+            loyaltyTargetVisits: Number(profLoyaltyTarget),
+            loyaltyRewardText: profLoyaltyReward
           })
         },
         true
       );
-      setMsg('Perfil actualizado.');
+      setMsg('Perfil y preferencias actualizadas.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo actualizar.');
     }
+  }
+
+  async function addWalkIn(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/cash/walk-in',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            concept: walkInConcept,
+            amountMxn: Number(walkInAmount),
+            paymentMethod: walkInMethod
+          })
+        },
+        true
+      );
+      setMsg(`+$${walkInAmount} MXN registrados en Caja del Día.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo registrar la venta.');
+    }
+  }
+
+  async function addExpense(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/cash/expense',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            concept: expConcept,
+            amountMxn: Number(expAmount),
+            category: expCategory,
+            paymentMethod: 'CASH'
+          })
+        },
+        true
+      );
+      setExpConcept('');
+      setExpAmount(0);
+      setMsg('Gasto descontado de la Caja del Día.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo registrar el gasto.');
+    }
+  }
+
+  async function deleteCashMovement(id: string) {
+    try {
+      await apiRequest(`/api/panel/cash/${id}`, { method: 'DELETE' }, true);
+      setMsg('Movimiento eliminado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar el movimiento.');
+    }
+  }
+
+  function openWhatsAppClose() {
+    if (!overview || !cashSummary) return;
+    const phone = overview.shop.phoneWhatsapp.replace(/\D/g, '').slice(-10);
+    const lines = [
+      `*CIERRE DE CAJA - ${overview.shop.name.toUpperCase()}*`,
+      `Fecha: ${cashSummary.date} (GDL)`,
+      `------------------------`,
+      `Entradas: +$${cashSummary.totalIn} MXN`,
+      `  • Efectivo: $${cashSummary.byMethod.CASH}`,
+      `  • Transferencia: $${cashSummary.byMethod.TRANSFER}`,
+      `  • Tarjeta: $${cashSummary.byMethod.CARD}`,
+      `Salidas / Gastos: -$${cashSummary.totalOut} MXN`,
+      `*DINERO LIBRE HOY: $${cashSummary.netCash} MXN*`,
+      `Clientes atendidos: ${cashSummary.clientsCount}`,
+      `------------------------`,
+      `Registrado con Kortea`
+    ].join('\n');
+    const target = phone.length === 10 ? `521${phone}` : '';
+    window.open(`https://wa.me/${target}?text=${encodeURIComponent(lines)}`, '_blank', 'noopener');
+  }
+
+  function printDailyPdf() {
+    if (!overview || !cashSummary) return;
+    const win = window.open('', '_blank', 'width=800,height=900');
+    if (!win) {
+      setError('Tu navegador bloqueó la ventana emergente del PDF. Permite pop-ups para descargarlo.');
+      return;
+    }
+    const rowsHtml = cashSummary.movements
+      .map(
+        (m) => `
+        <tr>
+          <td>${m.type === 'IN' ? 'Entrada' : 'Salida'}</td>
+          <td>${m.concept.replace(/</g, '&lt;')}</td>
+          <td>${m.paymentMethod === 'TRANSFER' ? 'SPEI' : m.paymentMethod === 'CARD' ? 'Tarjeta' : 'Efectivo'}</td>
+          <td style="text-align:right;font-weight:bold;color:${m.type === 'IN' ? '#047857' : '#b91c1c'}">
+            ${m.type === 'IN' ? '+' : '-'}$${m.amountMxn}
+          </td>
+        </tr>`
+      )
+      .join('');
+
+    win.document.write(`<!doctype html><html><head><title>Cierre ${cashSummary.date} - ${overview.shop.name}</title>
+      <style>
+        body{font-family:system-ui,-apple-system,sans-serif;padding:28px;color:#1c1917;max-width:720px;margin:auto}
+        h1{margin:0 0 4px;font-size:20px} .sub{color:#57534e;font-size:13px;margin-bottom:18px}
+        .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+        .box{border:1px solid #d6d3d1;border-radius:8px;padding:10px}
+        .lbl{font-size:11px;color:#57534e} .val{font-size:16px;font-weight:700;margin-top:4px}
+        table{width:100%;border-collapse:collapse;font-size:12px}
+        th,td{border-bottom:1px solid #e7e5e4;padding:8px 6px;text-align:left}
+        th{background:#f5f5f4}
+      </style></head><body>
+      <h1>${overview.shop.name.replace(/</g, '&lt;')}</h1>
+      <div class="sub">Cierre Diario de Caja • Fecha: ${cashSummary.date} (Guadalajara)</div>
+      <div class="grid">
+        <div class="box"><div class="lbl">Entradas</div><div class="val">+$${cashSummary.totalIn}</div></div>
+        <div class="box"><div class="lbl">Salidas</div><div class="val">-$${cashSummary.totalOut}</div></div>
+        <div class="box"><div class="lbl">Libre Hoy</div><div class="val">$${cashSummary.netCash}</div></div>
+        <div class="box"><div class="lbl">Clientes</div><div class="val">${cashSummary.clientsCount}</div></div>
+      </div>
+      <div class="sub">Efectivo: $${cashSummary.byMethod.CASH} • Transferencia SPEI: $${cashSummary.byMethod.TRANSFER} • Tarjeta: $${cashSummary.byMethod.CARD}</div>
+      <table><thead><tr><th>Tipo</th><th>Concepto</th><th>Método</th><th style="text-align:right">Monto</th></tr></thead>
+      <tbody>${rowsHtml || '<tr><td colspan="4">Sin movimientos registrados hoy.</td></tr>'}</tbody></table>
+      <script>window.onload=function(){window.print();}</script></body></html>`);
+    win.document.close();
   }
 
   function logout() {
@@ -340,6 +515,7 @@ export function OwnerPanelPage() {
       <div className="flex gap-2 overflow-x-auto pb-1">
         {[
           { id: 'AGENDA', label: `Agenda (${overview.pendingAppointments.length} por aprobar)`, icon: Calendar },
+          { id: 'CASH', label: `Caja Hoy ($${cashSummary?.netCash ?? 0})`, icon: Wallet },
           { id: 'SERVICES', label: 'Mis Servicios', icon: Scissors },
           { id: 'SCHEDULES', label: 'Horarios', icon: Clock },
           { id: 'QR', label: 'Mi Perfil y Código QR', icon: QrCode }
@@ -569,29 +745,73 @@ export function OwnerPanelPage() {
                     </div>
 
                     {a.status === 'CONFIRMED' && (
-                      <div className="flex flex-wrap gap-2 pt-1 border-t border-stone-100">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            decide(
-                              a.id,
-                              { action: 'COMPLETE' },
-                              `✓ Corte de ${a.clientName} completado y sumado a su historial.`
-                            )
-                          }
-                          className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white font-semibold"
-                        >
-                          ✓ Asistió (Sumar corte)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            decide(a.id, { action: 'NO_SHOW' }, `${a.clientName} marcado como No Asistió.`)
-                          }
-                          className="px-3 py-1.5 rounded-lg border border-stone-200 text-stone-600 hover:text-red-600 font-medium"
-                        >
-                          No asistió
-                        </button>
+                      <div className="space-y-2 pt-1 border-t border-stone-100">
+                        {chargeId === a.id ? (
+                          <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                            <div className="font-semibold text-stone-800">Confirmar cobro a la Caja de Hoy:</div>
+                            <div className="flex flex-wrap gap-2 items-center">
+                              <input
+                                type="number"
+                                min={1}
+                                value={chargeAmount}
+                                onChange={(e) => setChargeAmount(Number(e.target.value))}
+                                className="w-24 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                              />
+                              <select
+                                value={chargeMethod}
+                                onChange={(e) => setChargeMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')}
+                                className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
+                              >
+                                <option value="CASH">Efectivo</option>
+                                <option value="TRANSFER">Transferencia SPEI</option>
+                                <option value="CARD">Tarjeta</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  decide(
+                                    a.id,
+                                    { action: 'COMPLETE', finalAmountMxn: chargeAmount, paymentMethod: chargeMethod },
+                                    `+$${chargeAmount} MXN cobrados y sumados a la Caja del Día.`
+                                  )
+                                }
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                              >
+                                Confirmar $${chargeAmount}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setChargeId(null)}
+                                className="px-2 py-1.5 text-stone-500 underline"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChargeId(a.id);
+                                setChargeAmount(a.quotedTotalMxn);
+                                setChargeMethod('CASH');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white font-semibold"
+                            >
+                              ✓ Cobrar y completar (${a.quotedTotalMxn})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                decide(a.id, { action: 'NO_SHOW' }, `${a.clientName} marcado como No Asistió.`)
+                              }
+                              className="px-3 py-1.5 rounded-lg border border-stone-200 text-stone-600 hover:text-red-600 font-medium"
+                            >
+                              No asistió
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -602,7 +822,187 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* TAB 2: SERVICES */}
+      {/* TAB 2: DAILY CASH REGISTER */}
+      {tab === 'CASH' && cashSummary && (
+        <div className="space-y-5">
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Tu Caja Diaria (Gratis siempre):</strong> registra clientes sin cita y gastos de insumos cada día. Al cerrar la cortina guarda tu respaldo por WhatsApp o PDF.
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={openWhatsAppClose}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+              >
+                <MessageCircle className="w-3.5 h-3.5" /> Enviar cierre a WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={printDailyPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold"
+              >
+                <FileText className="w-3.5 h-3.5" /> Descargar PDF del día
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Live Summary Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-stone-200 rounded-2xl p-4">
+              <div className="text-xs text-stone-500">Entradas Hoy</div>
+              <div className="text-xl font-extrabold text-emerald-700 mt-1">+${cashSummary.totalIn}</div>
+              <div className="text-[11px] text-stone-500 mt-1">
+                Efec: ${cashSummary.byMethod.CASH} • SPEI: ${cashSummary.byMethod.TRANSFER} • Tarj: ${cashSummary.byMethod.CARD}
+              </div>
+            </div>
+            <div className="bg-white border border-stone-200 rounded-2xl p-4">
+              <div className="text-xs text-stone-500">Salidas / Gastos</div>
+              <div className="text-xl font-extrabold text-red-600 mt-1">-${cashSummary.totalOut}</div>
+              <div className="text-[11px] text-stone-500 mt-1">Insumos y gastos del día</div>
+            </div>
+            <div className="bg-stone-900 text-white rounded-2xl p-4">
+              <div className="text-xs text-stone-300">Dinero Libre Hoy</div>
+              <div className="text-xl font-extrabold text-amber-400 mt-1">${cashSummary.netCash} MXN</div>
+              <div className="text-[11px] text-stone-300 mt-1">Fecha: {cashSummary.date}</div>
+            </div>
+            <div className="bg-white border border-stone-200 rounded-2xl p-4">
+              <div className="text-xs text-stone-500">Clientes Atendidos</div>
+              <div className="text-xl font-extrabold text-stone-900 mt-1">{cashSummary.clientsCount}</div>
+              <div className="text-[11px] text-stone-500 mt-1">Citas + sin cita hoy</div>
+            </div>
+          </div>
+
+          {/* Quick Walk-In & Expense Forms */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <form onSubmit={addWalkIn} className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+              <div className="text-sm font-bold text-stone-900">+ Venta Rápida (Cliente sin cita)</div>
+              <div className="flex flex-wrap gap-1.5">
+                {services.filter((s) => s.isActive).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setWalkInConcept(`${s.name} (Sin cita)`);
+                      setWalkInAmount(s.priceMxn);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:border-stone-900 text-[11px] font-semibold"
+                  >
+                    {s.name} (${s.priceMxn})
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={walkInConcept}
+                  onChange={(e) => setWalkInConcept(e.target.value)}
+                  placeholder="Concepto"
+                  className="sm:col-span-3 px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                />
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={walkInAmount}
+                  onChange={(e) => setWalkInAmount(Number(e.target.value))}
+                  placeholder="Monto"
+                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
+                />
+                <select
+                  value={walkInMethod}
+                  onChange={(e) => setWalkInMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')}
+                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                >
+                  <option value="CASH">Efectivo</option>
+                  <option value="TRANSFER">SPEI</option>
+                  <option value="CARD">Tarjeta</option>
+                </select>
+                <button type="submit" className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                  + Registrar
+                </button>
+              </div>
+            </form>
+
+            <form onSubmit={addExpense} className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+              <div className="text-sm font-bold text-stone-900">- Registrar Gasto / Salida</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value as typeof expCategory)}
+                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                >
+                  <option value="SUPPLIES">Insumos (navajas, alcohol, papel)</option>
+                  <option value="RENT_UTILITIES">Renta / Luz / Agua</option>
+                  <option value="STAFF_PAY">Pago / Adelanto barbero</option>
+                  <option value="OTHER_EXPENSE">Otros gastos</option>
+                </select>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={expAmount || ''}
+                  onChange={(e) => setExpAmount(Number(e.target.value))}
+                  placeholder="Monto ($ MXN)"
+                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  value={expConcept}
+                  onChange={(e) => setExpConcept(e.target.value)}
+                  placeholder="Ej. Caja de navajas y garrafón"
+                  className="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                />
+                <button type="submit" className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold">
+                  - Descontar
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Today Movements List */}
+          <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
+            <div className="text-sm font-bold text-stone-900">Movimientos de Hoy ({cashSummary.movements.length})</div>
+            {cashSummary.movements.length === 0 ? (
+              <div className="text-xs text-stone-500 py-4 text-center">
+                Aún no hay movimientos hoy. Cobra una cita confirmada o usa "+ Venta Rápida".
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-100">
+                {cashSummary.movements.map((m) => (
+                  <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="font-semibold text-stone-900">{m.concept}</div>
+                      <div className="text-stone-500">
+                        {m.paymentMethod === 'TRANSFER' ? 'SPEI' : m.paymentMethod === 'CARD' ? 'Tarjeta' : 'Efectivo'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className={`font-bold text-sm ${m.type === 'IN' ? 'text-emerald-700' : 'text-red-600'}`}>
+                        {m.type === 'IN' ? '+' : '-'}${m.amountMxn}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => deleteCashMovement(m.id)}
+                        className="p-1.5 text-stone-400 hover:text-red-600"
+                        title="Borrar movimiento de hoy"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: SERVICES */}
       {tab === 'SERVICES' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
           <form onSubmit={addService} className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit">
@@ -840,6 +1240,47 @@ export function OwnerPanelPage() {
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
               />
             </div>
+
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5 text-xs">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="font-bold text-stone-900">Tarjeta de Lealtad para clientes (Opcional)</span>
+                <input
+                  type="checkbox"
+                  checked={profLoyaltyEnabled}
+                  onChange={(e) => setProfLoyaltyEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-stone-900"
+                />
+              </label>
+              <p className="text-stone-500">
+                Si la activas, tus clientes verán una tarjeta de sellos en "Mis Citas". Si la dejas apagada, solo tú verás cuántas veces han venido.
+              </p>
+              {profLoyaltyEnabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">Cortes para premio</label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={30}
+                      value={profLoyaltyTarget}
+                      onChange={(e) => setProfLoyaltyTarget(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">Beneficio / Premio</label>
+                    <input
+                      type="text"
+                      value={profLoyaltyReward}
+                      onChange={(e) => setProfLoyaltyReward(e.target.value)}
+                      placeholder="Ej. 10° corte gratis"
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold">
               Guardar perfil
             </button>

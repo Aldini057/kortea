@@ -261,6 +261,7 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
       shop_slug: string;
       neighborhood: string;
       target_visits: number;
+      reward_text: string | null;
       completed_visits: number;
       confirmed_upcoming: number;
     }>(
@@ -270,12 +271,13 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
          s.slug AS shop_slug,
          s.neighborhood,
          s.loyalty_target_visits AS target_visits,
+         s.loyalty_reward_text AS reward_text,
          COUNT(*) FILTER (WHERE a.status = 'COMPLETED')::int AS completed_visits,
          COUNT(*) FILTER (WHERE a.status = 'CONFIRMED')::int AS confirmed_upcoming
        FROM appointments a
        JOIN shops s ON s.id = a.shop_id
-       WHERE a.client_user_id = $1
-       GROUP BY s.id, s.name, s.slug, s.neighborhood, s.loyalty_target_visits
+       WHERE a.client_user_id = $1 AND s.loyalty_enabled = TRUE
+       GROUP BY s.id, s.name, s.slug, s.neighborhood, s.loyalty_target_visits, s.loyalty_reward_text
        ORDER BY completed_visits DESC, confirmed_upcoming DESC, s.name ASC`,
       [auth.userId]
     );
@@ -314,6 +316,7 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
           shopSlug: l.shop_slug,
           neighborhood: l.neighborhood,
           targetVisits: target,
+          rewardText: l.reward_text || '10° corte gratis',
           completedVisits: completed,
           confirmedUpcoming: Number(l.confirmed_upcoming) || 0,
           progressInCycle: completed % target,

@@ -56,6 +56,7 @@ interface LoyaltyCard {
   shopSlug: string;
   neighborhood: string;
   targetVisits: number;
+  rewardText: string;
   completedVisits: number;
   confirmedUpcoming: number;
   progressInCycle: number;
@@ -304,7 +305,7 @@ export function ClientDashboardPage() {
 
         {loyalty.length === 0 ? (
           <div className="p-5 rounded-2xl bg-white border border-stone-200 text-xs text-stone-500">
-            Cuando completes tu primer corte, aquí verás tu progreso acumulado por cada barbería (meta de 9 cortes para beneficio frecuente).
+            Aquí aparecerán tus tarjetas de sellos únicamente en las barberías que tengan activada una promoción de visitas frecuentes.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -339,13 +340,13 @@ export function ClientDashboardPage() {
                     ))}
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-stone-600">
+                  <div className="flex items-center justify-between text-xs text-stone-600 flex-wrap gap-1">
                     <span>
-                      Progreso actual: <strong>{l.progressInCycle} / {l.targetVisits}</strong> cortes
+                      Progreso: <strong>{l.progressInCycle} / {l.targetVisits}</strong> • Premio: <strong className="text-stone-900">{l.rewardText}</strong>
                     </span>
                     {l.rewardsEarned > 0 && (
                       <span className="font-bold text-emerald-700">
-                        ★ {l.rewardsEarned} ciclo{l.rewardsEarned === 1 ? '' : 's'} completado{l.rewardsEarned === 1 ? '' : 's'}
+                        ★ {l.rewardsEarned} premio{l.rewardsEarned === 1 ? '' : 's'} desbloqueado{l.rewardsEarned === 1 ? '' : 's'}
                       </span>
                     )}
                   </div>
