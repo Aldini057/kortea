@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Clock, CheckCircle2, XCircle, AlertTriangle, Copy, MapPin, RefreshCw } from 'lucide-react';
-import { apiRequest, formatDateFriendly, formatTime12 } from '../api.js';
+import { apiRequest, emitAppointmentChange, formatDateFriendly, formatTime12 } from '../api.js';
 
 interface AppointmentDetail {
   id: string;
@@ -54,13 +54,31 @@ export function AppointmentTrackPage() {
     }
   }
 
+  const shouldPoll =
+    !appt || appt.status === 'PENDING' || appt.status === 'COUNTER_PROPOSED';
+
   useEffect(() => {
     void fetchAppt();
-    const timer = setInterval(() => {
-      void fetchAppt();
-    }, 5000);
-    return () => clearInterval(timer);
   }, [id]);
+
+  useEffect(() => {
+    if (!shouldPoll) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        void fetchAppt();
+      }
+    }, 45_000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        void fetchAppt();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [id, shouldPoll]);
 
   async function respondCounter(accept: boolean) {
     if (!id) return;
@@ -71,6 +89,7 @@ export function AppointmentTrackPage() {
         body: JSON.stringify({ accept })
       });
       await fetchAppt();
+      emitAppointmentChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al responder.');
     } finally {
@@ -86,6 +105,7 @@ export function AppointmentTrackPage() {
         method: 'POST'
       });
       await fetchAppt();
+      emitAppointmentChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cancelar.');
     } finally {

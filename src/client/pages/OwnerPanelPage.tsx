@@ -144,6 +144,7 @@ export function OwnerPanelPage() {
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [pngQrDataUrl, setPngQrDataUrl] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -244,6 +245,31 @@ export function OwnerPanelPage() {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useEffect(() => {
+    const targetUrl = overview?.qr.qrTargetUrl;
+    if (!targetUrl) {
+      setPngQrDataUrl('');
+      return;
+    }
+    let cancelled = false;
+    import('qrcode')
+      .then((mod) => {
+        const QRCode = (mod.default || mod) as typeof import('qrcode');
+        return QRCode.toDataURL(targetUrl, {
+          width: 520,
+          margin: 2,
+          color: { dark: '#1c1917', light: '#ffffff' }
+        });
+      })
+      .then((url) => {
+        if (!cancelled) setPngQrDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [overview?.qr.qrTargetUrl]);
 
   async function decide(id: string, body: Record<string, unknown>, toast: string) {
     try {
@@ -1561,7 +1587,7 @@ export function OwnerPanelPage() {
           <div className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-4 text-center">
             <h2 className="text-sm font-bold text-stone-900">Tu Código QR para el Espejo</h2>
             <img
-              src={overview.qr.qrDataUrl}
+              src={pngQrDataUrl || overview.qr.qrDataUrl}
               alt="Código QR Kortea"
               className="w-48 h-48 mx-auto rounded-xl border border-stone-200 p-2 bg-white"
             />
@@ -1576,8 +1602,8 @@ export function OwnerPanelPage() {
               </div>
             </div>
             <a
-              href={overview.qr.qrDataUrl}
-              download={`kortea-qr-${overview.shop.slug}.png`}
+              href={pngQrDataUrl || overview.qr.qrDataUrl}
+              download={`kortea-qr-${overview.shop.slug}.${pngQrDataUrl ? 'png' : 'svg'}`}
               className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold"
             >
               <Download className="w-3.5 h-3.5" /> Descargar imagen QR para imprimir

@@ -32,6 +32,7 @@ export function App() {
   const [ownerLoggedIn, setOwnerLoggedIn] = useState(() => Boolean(getAuthToken()));
   const [clientLoggedIn, setClientLoggedIn] = useState(() => Boolean(getClientToken()));
   const [alerts, setAlerts] = useState<ClientAlert[]>([]);
+  const [hasActiveAppointments, setHasActiveAppointments] = useState(false);
 
   async function syncSessions() {
     setOwnerLoggedIn(Boolean(getAuthToken()));
@@ -40,31 +41,59 @@ export function App() {
 
     if (!hasClient) {
       setAlerts([]);
+      setHasActiveAppointments(false);
       return;
     }
 
     try {
-      const res = await clientApiRequest<{ alerts: ClientAlert[] }>('/api/client/me');
+      const res = await clientApiRequest<{
+        alerts: ClientAlert[];
+        hasActivePendingAppointments?: boolean;
+      }>('/api/client/me');
       setAlerts(res.alerts || []);
+      setHasActiveAppointments(Boolean(res.hasActivePendingAppointments));
     } catch {
       setClientToken(null);
       setClientLoggedIn(false);
       setAlerts([]);
+      setHasActiveAppointments(false);
     }
   }
 
   useEffect(() => {
     void syncSessions();
-    const onAuthChange = () => void syncSessions();
-    window.addEventListener('kortea-auth-change', onAuthChange);
-    const poll = setInterval(() => {
-      if (getClientToken()) void syncSessions();
-    }, 8000);
+    const onSync = () => void syncSessions();
+    window.addEventListener('kortea-auth-change', onSync);
+    window.addEventListener('kortea-appointment-change', onSync);
     return () => {
-      window.removeEventListener('kortea-auth-change', onAuthChange);
-      clearInterval(poll);
+      window.removeEventListener('kortea-auth-change', onSync);
+      window.removeEventListener('kortea-appointment-change', onSync);
     };
   }, []);
+
+  useEffect(() => {
+    if (!clientLoggedIn || !hasActiveAppointments) {
+      return;
+    }
+
+    const poll = setInterval(() => {
+      if (!document.hidden && getClientToken()) {
+        void syncSessions();
+      }
+    }, 50_000);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && getClientToken()) {
+        void syncSessions();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [clientLoggedIn, hasActiveAppointments]);
 
   async function dismissAlert(id: string) {
     try {

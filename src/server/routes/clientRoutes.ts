@@ -1,7 +1,12 @@
-import crypto from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
-import { query } from '../db.js';
-import { hashPassword, verifyPassword, signToken, requireClientAuth } from '../auth.js';
+import type { Hono } from 'hono';
+import { query, type Env } from '../db.js';
+import {
+  getJwtSecret,
+  hashPassword,
+  requireClientAuth,
+  signToken,
+  verifyPassword
+} from '../auth.js';
 
 function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -10,9 +15,9 @@ function normalizePhone(raw: string): string {
   return digits.slice(-10);
 }
 
-export async function registerClientRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/client/register', async (request, reply) => {
-    const body = request.body as {
+export function registerClientRoutes(app: Hono<{ Bindings: Env }>): void {
+  app.post('/api/client/register', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
       fullName?: string;
       phone?: string;
       email?: string;
@@ -25,57 +30,68 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
     const password = body.password || '';
 
     if (!fullName || phone.length !== 10 || password.length < 6) {
-      return reply.code(400).send({
-        error: 'Ingresa tu nombre, celular a 10 dígitos y contraseña (mín. 6 caracteres).'
-      });
+      return c.json(
+        { error: 'Ingresa tu nombre, celular a 10 dígitos y contraseña (mín. 6 caracteres).' },
+        400
+      );
     }
 
     const existing = email
       ? await query<{ id: string }>(
-          `SELECT id FROM users WHERE phone = $1 OR LOWER(email) = $2 LIMIT 1`,
+          c.env.DB,
+          `SELECT id FROM users WHERE phone = ? OR LOWER(email) = ? LIMIT 1`,
           [phone, email]
         )
-      : await query<{ id: string }>(`SELECT id FROM users WHERE phone = $1 LIMIT 1`, [phone]);
+      : await query<{ id: string }>(c.env.DB, `SELECT id FROM users WHERE phone = ? LIMIT 1`, [
+          phone
+        ]);
 
     if (existing.rows.length > 0) {
-      return reply.code(409).send({
-        error: 'Ese celular o correo ya está registrado. Inicia sesión.'
-      });
+      return c.json({ error: 'Ese celular o correo ya está registrado. Inicia sesión.' }, 409);
     }
 
     const userId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
     await query(
+      c.env.DB,
       `INSERT INTO users (id, role, full_name, phone, email, password_hash)
-       VALUES ($1, 'CLIENT', $2, $3, $4, $5)`,
-      [userId, fullName, phone, email, hashPassword(password)]
+       VALUES (?, 'CLIENT', ?, ?, ?, ?)`,
+      [userId, fullName, phone, email, passwordHash]
     );
 
     // Link any previous appointments created with this phone number
     await query(
-      `UPDATE appointments SET client_user_id = $1 WHERE client_phone = $2 AND client_user_id IS NULL`,
+      c.env.DB,
+      `UPDATE appointments SET client_user_id = ? WHERE client_phone = ? AND client_user_id IS NULL`,
       [userId, phone]
     );
 
-    const token = signToken({ userId, role: 'CLIENT', shopId: null });
-    return reply.code(201).send({
-      token,
-      client: {
-        id: userId,
-        fullName,
-        phone,
-        email,
-        role: 'CLIENT'
-      }
-    });
+    const token = await signToken({ userId, role: 'CLIENT', shopId: null }, getJwtSecret(c.env));
+    return c.json(
+      {
+        token,
+        client: {
+          id: userId,
+          fullName,
+          phone,
+          email,
+          role: 'CLIENT'
+        }
+      },
+      201
+    );
   });
 
-  app.post('/api/client/login', async (request, reply) => {
-    const body = request.body as { identifier?: string; password?: string };
+  app.post('/api/client/login', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      identifier?: string;
+      password?: string;
+    };
     const identifier = body.identifier?.trim().toLowerCase() || '';
     const password = body.password || '';
 
     if (!identifier || !password) {
-      return reply.code(400).send({ error: 'Ingresa tu celular o correo y contraseña.' });
+      return c.json({ error: 'Ingresa tu celular o correo y contraseña.' }, 400);
     }
 
     const phoneCandidate = normalizePhone(identifier);
@@ -87,21 +103,25 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
       email: string | null;
       password_hash: string;
     }>(
+      c.env.DB,
       `SELECT id, role, full_name, phone, email, password_hash
        FROM users
-       WHERE LOWER(email) = $1 OR phone = $2
+       WHERE LOWER(email) = ? OR phone = ?
        ORDER BY CASE WHEN role = 'CLIENT' THEN 0 ELSE 1 END ASC
        LIMIT 1`,
       [identifier, phoneCandidate]
     );
 
     const user = userRes.rows[0];
-    if (!user || !verifyPassword(password, user.password_hash)) {
-      return reply.code(401).send({ error: 'Celular/correo o contraseña incorrectos.' });
+    if (!user || !(await verifyPassword(password, user.password_hash))) {
+      return c.json({ error: 'Celular/correo o contraseña incorrectos.' }, 401);
     }
 
-    const token = signToken({ userId: user.id, role: user.role, shopId: null });
-    return {
+    const token = await signToken(
+      { userId: user.id, role: user.role, shopId: null },
+      getJwtSecret(c.env)
+    );
+    return c.json({
       token,
       client: {
         id: user.id,
@@ -110,12 +130,13 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
         email: user.email,
         role: user.role
       }
-    };
+    });
   });
 
-  app.get('/api/client/me', async (request, reply) => {
-    const auth = await requireClientAuth(request, reply);
-    if (!auth) return;
+  app.get('/api/client/me', async (c) => {
+    const authRes = await requireClientAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
     const userRes = await query<{
       id: string;
@@ -123,38 +144,51 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
       phone: string | null;
       email: string | null;
       role: string;
-    }>(`SELECT id, full_name, phone, email, role FROM users WHERE id = $1 LIMIT 1`, [auth.userId]);
+    }>(c.env.DB, `SELECT id, full_name, phone, email, role FROM users WHERE id = ? LIMIT 1`, [
+      auth.userId
+    ]);
 
     const user = userRes.rows[0];
     if (!user) {
-      return reply.code(404).send({ error: 'Cuenta de cliente no encontrada.' });
+      return c.json({ error: 'Cuenta de cliente no encontrada.' }, 404);
     }
 
-    const alertsRes = await query<{
-      id: string;
-      status: string;
-      appointment_date: string;
-      start_time: string;
-      proposed_date: string | null;
-      proposed_start_time: string | null;
-      rejection_reason: string | null;
-      shop_name: string;
-      shop_slug: string;
-      service_name: string;
-    }>(
-      `SELECT
-         a.id, a.status, a.appointment_date, a.start_time,
-         a.proposed_date, a.proposed_start_time, a.rejection_reason,
-         s.name AS shop_name, s.slug AS shop_slug, sv.name AS service_name
-       FROM appointments a
-       JOIN shops s ON s.id = a.shop_id
-       JOIN services sv ON sv.id = a.service_id
-       WHERE a.client_user_id = $1
-         AND a.status IN ('CONFIRMED', 'COUNTER_PROPOSED', 'REJECTED')
-         AND a.client_ack_status <> a.status
-       ORDER BY a.responded_at DESC NULLS LAST, a.created_at DESC`,
-      [auth.userId]
-    );
+    const [alertsRes, pendingCountRes] = await Promise.all([
+      query<{
+        id: string;
+        status: string;
+        appointment_date: string;
+        start_time: string;
+        proposed_date: string | null;
+        proposed_start_time: string | null;
+        rejection_reason: string | null;
+        shop_name: string;
+        shop_slug: string;
+        service_name: string;
+      }>(
+        c.env.DB,
+        `SELECT
+           a.id, a.status, a.appointment_date, a.start_time,
+           a.proposed_date, a.proposed_start_time, a.rejection_reason,
+           s.name AS shop_name, s.slug AS shop_slug, sv.name AS service_name
+         FROM appointments a
+         JOIN shops s ON s.id = a.shop_id
+         JOIN services sv ON sv.id = a.service_id
+         WHERE a.client_user_id = ?
+           AND a.status IN ('CONFIRMED', 'COUNTER_PROPOSED', 'REJECTED')
+           AND a.client_ack_status <> a.status
+         ORDER BY CASE WHEN a.responded_at IS NULL THEN 1 ELSE 0 END ASC, a.responded_at DESC, a.created_at DESC`,
+        [auth.userId]
+      ),
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count
+         FROM appointments
+         WHERE client_user_id = ?
+           AND status IN ('PENDING', 'COUNTER_PROPOSED')`,
+        [auth.userId]
+      )
+    ]);
 
     const alerts = alertsRes.rows.map((r) => ({
       id: r.id,
@@ -169,7 +203,9 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
       serviceName: r.service_name
     }));
 
-    return {
+    const activePendingCount = Number(pendingCountRes.rows[0]?.count || 0);
+
+    return c.json({
       client: {
         id: user.id,
         fullName: user.full_name,
@@ -178,111 +214,120 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
         role: user.role
       },
       alerts,
-      unreadCount: alerts.length
-    };
+      unreadCount: alerts.length,
+      activePendingCount,
+      hasActivePendingAppointments: activePendingCount > 0
+    });
   });
 
-  app.post('/api/client/notifications/ack', async (request, reply) => {
-    const auth = await requireClientAuth(request, reply);
-    if (!auth) return;
+  app.post('/api/client/notifications/ack', async (c) => {
+    const authRes = await requireClientAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const body = (request.body || {}) as { appointmentId?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { appointmentId?: string };
     if (body.appointmentId?.trim()) {
       await query(
-        `UPDATE appointments SET client_ack_status = status WHERE id = $1 AND client_user_id = $2`,
+        c.env.DB,
+        `UPDATE appointments SET client_ack_status = status WHERE id = ? AND client_user_id = ?`,
         [body.appointmentId.trim(), auth.userId]
       );
     } else {
       await query(
+        c.env.DB,
         `UPDATE appointments
          SET client_ack_status = status
-         WHERE client_user_id = $1 AND status IN ('CONFIRMED', 'REJECTED')`,
+         WHERE client_user_id = ? AND status IN ('CONFIRMED', 'REJECTED')`,
         [auth.userId]
       );
     }
-    return { ok: true };
+    return c.json({ ok: true });
   });
 
-  app.get('/api/client/appointments', async (request, reply) => {
-    const auth = await requireClientAuth(request, reply);
-    if (!auth) return;
+  app.get('/api/client/appointments', async (c) => {
+    const authRes = await requireClientAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const apptsRes = await query<{
-      id: string;
-      status: string;
-      client_ack_status: string;
-      appointment_date: string;
-      start_time: string;
-      end_time: string;
-      quoted_total_mxn: string;
-      client_notes: string | null;
-      rejection_reason: string | null;
-      proposed_date: string | null;
-      proposed_start_time: string | null;
-      proposed_end_time: string | null;
-      shop_id: string;
-      shop_name: string;
-      shop_slug: string;
-      shop_address: string;
-      shop_neighborhood: string;
-      service_name: string;
-      service_duration: number;
-      staff_name: string;
-    }>(
-      `SELECT
-         a.id, a.status, a.client_ack_status,
-         a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
-         a.client_notes, a.rejection_reason,
-         a.proposed_date, a.proposed_start_time, a.proposed_end_time,
-         s.id AS shop_id, s.name AS shop_name, s.slug AS shop_slug,
-         s.address_line AS shop_address, s.neighborhood AS shop_neighborhood,
-         sv.name AS service_name, sv.duration_min AS service_duration,
-         st.display_name AS staff_name
-       FROM appointments a
-       JOIN shops s ON s.id = a.shop_id
-       JOIN services sv ON sv.id = a.service_id
-       JOIN shop_staff st ON st.id = a.staff_id
-       WHERE a.client_user_id = $1
-       ORDER BY
-         CASE a.status
-           WHEN 'COUNTER_PROPOSED' THEN 1
-           WHEN 'PENDING' THEN 2
-           WHEN 'CONFIRMED' THEN 3
-           ELSE 4
-         END ASC,
-         a.appointment_date DESC,
-         a.start_time DESC`,
-      [auth.userId]
-    );
+    const [apptsRes, loyaltyRes] = await Promise.all([
+      query<{
+        id: string;
+        status: string;
+        client_ack_status: string;
+        appointment_date: string;
+        start_time: string;
+        end_time: string;
+        quoted_total_mxn: number;
+        client_notes: string | null;
+        rejection_reason: string | null;
+        proposed_date: string | null;
+        proposed_start_time: string | null;
+        proposed_end_time: string | null;
+        shop_id: string;
+        shop_name: string;
+        shop_slug: string;
+        shop_address: string;
+        shop_neighborhood: string;
+        service_name: string;
+        service_duration: number;
+        staff_name: string;
+      }>(
+        c.env.DB,
+        `SELECT
+           a.id, a.status, a.client_ack_status,
+           a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
+           a.client_notes, a.rejection_reason,
+           a.proposed_date, a.proposed_start_time, a.proposed_end_time,
+           s.id AS shop_id, s.name AS shop_name, s.slug AS shop_slug,
+           s.address_line AS shop_address, s.neighborhood AS shop_neighborhood,
+           sv.name AS service_name, sv.duration_min AS service_duration,
+           st.display_name AS staff_name
+         FROM appointments a
+         JOIN shops s ON s.id = a.shop_id
+         JOIN services sv ON sv.id = a.service_id
+         JOIN shop_staff st ON st.id = a.staff_id
+         WHERE a.client_user_id = ?
+         ORDER BY
+           CASE a.status
+             WHEN 'COUNTER_PROPOSED' THEN 1
+             WHEN 'PENDING' THEN 2
+             WHEN 'CONFIRMED' THEN 3
+             ELSE 4
+           END ASC,
+           a.appointment_date DESC,
+           a.start_time DESC`,
+        [auth.userId]
+      ),
+      query<{
+        shop_id: string;
+        shop_name: string;
+        shop_slug: string;
+        neighborhood: string;
+        target_visits: number;
+        reward_text: string | null;
+        completed_visits: number;
+        confirmed_upcoming: number;
+      }>(
+        c.env.DB,
+        `SELECT
+           s.id AS shop_id,
+           s.name AS shop_name,
+           s.slug AS shop_slug,
+           s.neighborhood,
+           s.loyalty_target_visits AS target_visits,
+           s.loyalty_reward_text AS reward_text,
+           SUM(CASE WHEN a.status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_visits,
+           SUM(CASE WHEN a.status = 'CONFIRMED' THEN 1 ELSE 0 END) AS confirmed_upcoming
+         FROM appointments a
+         JOIN shops s ON s.id = a.shop_id
+         WHERE a.client_user_id = ? AND s.loyalty_enabled = 1
+         GROUP BY s.id, s.name, s.slug, s.neighborhood, s.loyalty_target_visits, s.loyalty_reward_text
+         ORDER BY completed_visits DESC, confirmed_upcoming DESC, s.name ASC`,
+        [auth.userId]
+      )
+    ]);
 
-    const loyaltyRes = await query<{
-      shop_id: string;
-      shop_name: string;
-      shop_slug: string;
-      neighborhood: string;
-      target_visits: number;
-      reward_text: string | null;
-      completed_visits: number;
-      confirmed_upcoming: number;
-    }>(
-      `SELECT
-         s.id AS shop_id,
-         s.name AS shop_name,
-         s.slug AS shop_slug,
-         s.neighborhood,
-         s.loyalty_target_visits AS target_visits,
-         s.loyalty_reward_text AS reward_text,
-         COUNT(*) FILTER (WHERE a.status = 'COMPLETED')::int AS completed_visits,
-         COUNT(*) FILTER (WHERE a.status = 'CONFIRMED')::int AS confirmed_upcoming
-       FROM appointments a
-       JOIN shops s ON s.id = a.shop_id
-       WHERE a.client_user_id = $1 AND s.loyalty_enabled = TRUE
-       GROUP BY s.id, s.name, s.slug, s.neighborhood, s.loyalty_target_visits, s.loyalty_reward_text
-       ORDER BY completed_visits DESC, confirmed_upcoming DESC, s.name ASC`,
-      [auth.userId]
-    );
-
-    return {
+    return c.json({
       appointments: apptsRes.rows.map((r) => ({
         id: r.id,
         status: r.status,
@@ -308,7 +353,7 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
         staffName: r.staff_name
       })),
       loyalty: loyaltyRes.rows.map((l) => {
-        const target = Math.max(1, l.target_visits || 9);
+        const target = Math.max(1, Number(l.target_visits) || 9);
         const completed = Number(l.completed_visits) || 0;
         return {
           shopId: l.shop_id,
@@ -323,6 +368,6 @@ export async function registerClientRoutes(app: FastifyInstance): Promise<void> 
           rewardsEarned: Math.floor(completed / target)
         };
       })
-    };
+    });
   });
 }

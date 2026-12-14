@@ -15,6 +15,7 @@ import {
 import {
   apiRequest,
   clientApiRequest,
+  emitAppointmentChange,
   formatDateFriendly,
   formatTime12,
   getClientToken,
@@ -101,13 +102,32 @@ export function ClientDashboardPage() {
     }
   }
 
+  const hasActivePending = appointments.some(
+    (a) => a.status === 'PENDING' || a.status === 'COUNTER_PROPOSED'
+  );
+
   useEffect(() => {
     void loadDashboard();
-    const timer = setInterval(() => {
-      void loadDashboard();
-    }, 8000);
-    return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!hasActivePending) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && getClientToken()) {
+        void loadDashboard();
+      }
+    }, 50_000);
+    const onVisibilityChange = () => {
+      if (!document.hidden && getClientToken()) {
+        void loadDashboard();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [hasActivePending]);
 
   async function acknowledgeUpdate(appointmentId?: string) {
     try {
@@ -116,6 +136,7 @@ export function ClientDashboardPage() {
         body: JSON.stringify(appointmentId ? { appointmentId } : {})
       });
       await loadDashboard();
+      emitAppointmentChange();
     } catch {
       // ignore transient error
     }
@@ -129,6 +150,7 @@ export function ClientDashboardPage() {
         body: JSON.stringify({ accept })
       });
       await loadDashboard();
+      emitAppointmentChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo responder la propuesta.');
     } finally {
@@ -143,6 +165,7 @@ export function ClientDashboardPage() {
         method: 'POST'
       });
       await loadDashboard();
+      emitAppointmentChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cancelar la cita.');
     } finally {

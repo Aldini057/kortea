@@ -1,7 +1,6 @@
-import crypto from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
-import QRCode from 'qrcode';
-import { query, withTransaction } from '../db.js';
+import type { Hono } from 'hono';
+import QRCode from 'qrcode/lib/browser.js';
+import { batch, nowIso, query, type Env } from '../db.js';
 import { requireOwnerAuth } from '../auth.js';
 import { addDaysToDateStr, getGdlNow, minutesToTime, parseTimeToMinutes } from '../slots.js';
 
@@ -32,6 +31,7 @@ function formatTimestampTimeGdl(isoOrDate: string | Date): string {
 }
 
 async function completeAppointmentTx(params: {
+  db: D1Database;
   shopId: string;
   appointmentId: string;
   finalAmountMxn?: number;
@@ -41,16 +41,17 @@ async function completeAppointmentTx(params: {
   const apptRes = await query<{
     id: string;
     status: string;
-    quoted_total_mxn: string;
+    quoted_total_mxn: number;
     client_name: string;
     staff_id: string;
     service_name: string;
   }>(
+    params.db,
     `SELECT a.id, a.status, a.quoted_total_mxn, a.client_name, a.staff_id,
             sv.name AS service_name
      FROM appointments a
      JOIN services sv ON sv.id = a.service_id
-     WHERE a.id = $1 AND a.shop_id = $2
+     WHERE a.id = ? AND a.shop_id = ?
      LIMIT 1`,
     [params.appointmentId, params.shopId]
   );
@@ -78,50 +79,54 @@ async function completeAppointmentTx(params: {
       0,
       140
     );
+  const now = nowIso();
   const todayGdl = getGdlNow().date;
 
-  await withTransaction(async (txQuery) => {
-    await txQuery(
-      `UPDATE appointments
-       SET status = 'COMPLETED', quoted_total_mxn = $1, responded_at = NOW()
-       WHERE id = $2 AND shop_id = $3`,
-      [parsedAmount, params.appointmentId, params.shopId]
-    );
-
-    if (parsedAmount > 0) {
-      await txQuery(
-        `INSERT INTO cash_movements (id, shop_id, staff_id, appointment_id, movement_type, source_category, concept, amount_mxn, payment_method, local_date)
-         VALUES ($1, $2, $3, $4, 'IN', 'APPOINTMENT', $5, $6, $7, $8)
-         ON CONFLICT (appointment_id) DO UPDATE
-           SET amount_mxn = EXCLUDED.amount_mxn,
-               payment_method = EXCLUDED.payment_method,
-               concept = EXCLUDED.concept,
-               local_date = EXCLUDED.local_date`,
-        [
-          crypto.randomUUID(),
-          params.shopId,
-          appt.staff_id,
-          appt.id,
-          concept,
-          parsedAmount,
-          method,
-          todayGdl
-        ]
-      );
+  const statements: Array<{ sql: string; params: unknown[] }> = [
+    {
+      sql: `UPDATE appointments
+            SET status = 'COMPLETED', quoted_total_mxn = ?, responded_at = ?
+            WHERE id = ? AND shop_id = ?`,
+      params: [parsedAmount, now, params.appointmentId, params.shopId]
     }
-  });
+  ];
 
+  if (parsedAmount > 0) {
+    statements.push({
+      sql: `INSERT INTO cash_movements (id, shop_id, staff_id, appointment_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
+            VALUES (?, ?, ?, ?, 'IN', 'APPOINTMENT', ?, ?, ?, ?, ?)
+            ON CONFLICT (appointment_id) DO UPDATE
+              SET amount_mxn = excluded.amount_mxn,
+                  payment_method = excluded.payment_method,
+                  concept = excluded.concept,
+                  occurred_at = excluded.occurred_at,
+                  local_date = excluded.local_date`,
+      params: [
+        crypto.randomUUID(),
+        params.shopId,
+        appt.staff_id,
+        appt.id,
+        concept,
+        parsedAmount,
+        method,
+        now,
+        todayGdl
+      ]
+    });
+  }
+
+  await batch(params.db, statements);
   return { status: 'COMPLETED', amountMxn: parsedAmount, paymentMethod: method };
 }
 
-export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/panel/overview', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
+  app.get('/api/panel/overview', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const q = request.query as { date?: string };
+    const targetDate = c.req.query('date')?.trim() || getGdlNow().date;
     const nowGdl = getGdlNow();
-    const targetDate = q.date?.trim() || nowGdl.date;
 
     const shopRes = await query<{
       id: string;
@@ -129,7 +134,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       name: string;
       category: string;
       plan_tier: string;
-      is_verified: boolean;
+      is_verified: number;
       municipality: string;
       neighborhood: string;
       address_line: string;
@@ -139,106 +144,113 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       slot_interval_min: number;
       closed_today_override: string | null;
       loyalty_target_visits: number;
-      loyalty_enabled: boolean;
+      loyalty_enabled: number;
       loyalty_reward_text: string | null;
-    }>(`SELECT * FROM shops WHERE id = $1 LIMIT 1`, [auth.shopId]);
+    }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const shop = shopRes.rows[0];
-    if (!shop) return reply.code(404).send({ error: 'Negocio no encontrado.' });
+    if (!shop) return c.json({ error: 'Negocio no encontrado.' }, 404);
 
-    const qrRes = await query<{ code: string; scans_count: number }>(
-      `SELECT code, scans_count FROM qr_codes WHERE shop_id = $1 LIMIT 1`,
-      [shop.id]
-    );
+    const [qrRes, pendingRes, dayRes] = await Promise.all([
+      query<{ code: string; scans_count: number }>(
+        c.env.DB,
+        `SELECT code, scans_count FROM qr_codes WHERE shop_id = ? LIMIT 1`,
+        [shop.id]
+      ),
+      query<{
+        id: string;
+        client_name: string;
+        client_phone: string;
+        client_notes: string | null;
+        appointment_date: string;
+        start_time: string;
+        end_time: string;
+        quoted_total_mxn: number;
+        status: string;
+        proposed_date: string | null;
+        proposed_start_time: string | null;
+        service_name: string;
+        service_duration: number;
+        staff_name: string;
+        created_at: string;
+        is_registered_client: number;
+        completed_visits_count: number;
+      }>(
+        c.env.DB,
+        `SELECT
+           a.id, a.client_name, a.client_phone, a.client_notes,
+           a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
+           a.status, a.proposed_date, a.proposed_start_time, a.created_at,
+           sv.name AS service_name, sv.duration_min AS service_duration,
+           st.display_name AS staff_name,
+           (a.client_user_id IS NOT NULL) AS is_registered_client,
+           (SELECT COUNT(*) FROM appointments prev
+            WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
+              AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
+                   OR prev.client_phone = a.client_phone)) AS completed_visits_count
+         FROM appointments a
+         JOIN services sv ON sv.id = a.service_id
+         JOIN shop_staff st ON st.id = a.staff_id
+         WHERE a.shop_id = ? AND a.status IN ('PENDING', 'COUNTER_PROPOSED')
+           AND a.appointment_date >= ?
+         ORDER BY a.appointment_date ASC, a.start_time ASC`,
+        [shop.id, nowGdl.date]
+      ),
+      query<{
+        id: string;
+        client_name: string;
+        client_phone: string;
+        client_notes: string | null;
+        appointment_date: string;
+        start_time: string;
+        end_time: string;
+        quoted_total_mxn: number;
+        status: string;
+        rejection_reason: string | null;
+        service_name: string;
+        service_duration: number;
+        staff_name: string;
+        is_registered_client: number;
+        completed_visits_count: number;
+      }>(
+        c.env.DB,
+        `SELECT
+           a.id, a.client_name, a.client_phone, a.client_notes,
+           a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
+           a.status, a.rejection_reason,
+           sv.name AS service_name, sv.duration_min AS service_duration,
+           st.display_name AS staff_name,
+           (a.client_user_id IS NOT NULL) AS is_registered_client,
+           (SELECT COUNT(*) FROM appointments prev
+            WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
+              AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
+                   OR prev.client_phone = a.client_phone)) AS completed_visits_count
+         FROM appointments a
+         JOIN services sv ON sv.id = a.service_id
+         JOIN shop_staff st ON st.id = a.staff_id
+         WHERE a.shop_id = ? AND a.appointment_date = ?
+         ORDER BY a.start_time ASC`,
+        [shop.id, targetDate]
+      )
+    ]);
+
     const qrRow = qrRes.rows[0] || null;
-
-    const protocol = (request.headers['x-forwarded-proto'] as string) || request.protocol || 'https';
-    const host = request.headers.host || 'localhost:3000';
+    const reqUrl = new URL(c.req.url);
+    const protocol = c.req.header('x-forwarded-proto') || reqUrl.protocol.replace(':', '');
+    const host = c.req.header('x-forwarded-host') || c.req.header('host') || reqUrl.host;
     const baseUrl = `${protocol}://${host}`;
     const publicUrl = `${baseUrl}/${shop.slug}`;
     const qrTargetUrl = qrRow ? `${baseUrl}/q/${qrRow.code}` : publicUrl;
-    const qrDataUrl = await QRCode.toDataURL(qrTargetUrl, {
+
+    const qrSvg = await QRCode.toString(qrTargetUrl, {
+      type: 'svg',
       width: 420,
       margin: 2,
       color: { dark: '#1c1917', light: '#ffffff' }
     });
+    const qrDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`;
 
-    const pendingRes = await query<{
-      id: string;
-      client_name: string;
-      client_phone: string;
-      client_notes: string | null;
-      appointment_date: string;
-      start_time: string;
-      end_time: string;
-      quoted_total_mxn: string;
-      status: string;
-      proposed_date: string | null;
-      proposed_start_time: string | null;
-      service_name: string;
-      service_duration: number;
-      staff_name: string;
-      created_at: string;
-      is_registered_client: boolean;
-      completed_visits_count: number;
-    }>(
-      `SELECT
-         a.id, a.client_name, a.client_phone, a.client_notes,
-         a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
-         a.status, a.proposed_date, a.proposed_start_time, a.created_at,
-         sv.name AS service_name, sv.duration_min AS service_duration,
-         st.display_name AS staff_name,
-         (a.client_user_id IS NOT NULL) AS is_registered_client,
-         (SELECT COUNT(*)::int FROM appointments prev
-          WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
-            AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
-                 OR prev.client_phone = a.client_phone)) AS completed_visits_count
-       FROM appointments a
-       JOIN services sv ON sv.id = a.service_id
-       JOIN shop_staff st ON st.id = a.staff_id
-       WHERE a.shop_id = $1 AND a.status IN ('PENDING', 'COUNTER_PROPOSED')
-         AND a.appointment_date >= $2
-       ORDER BY a.appointment_date ASC, a.start_time ASC`,
-      [shop.id, nowGdl.date]
-    );
-
-    const dayRes = await query<{
-      id: string;
-      client_name: string;
-      client_phone: string;
-      client_notes: string | null;
-      appointment_date: string;
-      start_time: string;
-      end_time: string;
-      quoted_total_mxn: string;
-      status: string;
-      rejection_reason: string | null;
-      service_name: string;
-      service_duration: number;
-      staff_name: string;
-      is_registered_client: boolean;
-      completed_visits_count: number;
-    }>(
-      `SELECT
-         a.id, a.client_name, a.client_phone, a.client_notes,
-         a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
-         a.status, a.rejection_reason,
-         sv.name AS service_name, sv.duration_min AS service_duration,
-         st.display_name AS staff_name,
-         (a.client_user_id IS NOT NULL) AS is_registered_client,
-         (SELECT COUNT(*)::int FROM appointments prev
-          WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
-            AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
-                 OR prev.client_phone = a.client_phone)) AS completed_visits_count
-       FROM appointments a
-       JOIN services sv ON sv.id = a.service_id
-       JOIN shop_staff st ON st.id = a.staff_id
-       WHERE a.shop_id = $1 AND a.appointment_date = $2
-       ORDER BY a.start_time ASC`,
-      [shop.id, targetDate]
-    );
-
-    return {
+    return c.json({
       todayGdl: nowGdl.date,
       selectedDate: targetDate,
       shop: {
@@ -247,7 +259,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         name: shop.name,
         category: shop.category,
         planTier: shop.plan_tier,
-        isVerified: shop.is_verified,
+        isVerified: Boolean(shop.is_verified),
         municipality: shop.municipality,
         neighborhood: shop.neighborhood,
         addressLine: shop.address_line,
@@ -303,15 +315,16 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         isRegisteredClient: Boolean(r.is_registered_client),
         completedVisitsCount: Number(r.completed_visits_count) || 0
       }))
-    };
+    });
   });
 
-  app.patch('/api/panel/appointments/:id/decision', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.patch('/api/panel/appointments/:id/decision', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const { id } = request.params as { id: string };
-    const body = request.body as {
+    const id = c.req.param('id');
+    const body = (await c.req.json().catch(() => ({}))) as {
       action?: 'ACCEPT' | 'REJECT' | 'COUNTER' | 'CANCEL' | 'NO_SHOW' | 'COMPLETE';
       reason?: string;
       closeRestOfToday?: boolean;
@@ -324,16 +337,18 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
 
     if (body.action === 'COMPLETE') {
       try {
-        return await completeAppointmentTx({
+        const result = await completeAppointmentTx({
+          db: c.env.DB,
           shopId: auth.shopId!,
           appointmentId: id,
           finalAmountMxn: body.finalAmountMxn,
           paymentMethod: body.paymentMethod,
           extraNote: body.extraNote
         });
+        return c.json(result);
       } catch (err) {
         if (err instanceof HttpError) {
-          return reply.code(err.statusCode).send({ error: err.message });
+          return c.json({ error: err.message }, err.statusCode as 400 | 404);
         }
         throw err;
       }
@@ -344,114 +359,128 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       appointment_date: string;
       duration_min: number;
     }>(
+      c.env.DB,
       `SELECT a.id, a.appointment_date, sv.duration_min
        FROM appointments a
        JOIN services sv ON sv.id = a.service_id
-       WHERE a.id = $1 AND a.shop_id = $2
+       WHERE a.id = ? AND a.shop_id = ?
        LIMIT 1`,
       [id, auth.shopId]
     );
     const appt = apptRes.rows[0];
-    if (!appt) return reply.code(404).send({ error: 'Cita no encontrada en tu negocio.' });
+    if (!appt) return c.json({ error: 'Cita no encontrada en tu negocio.' }, 404);
 
     const nowGdl = getGdlNow();
+    const respondedAt = nowIso();
 
     if (body.action === 'ACCEPT') {
-      await query(
-        `UPDATE appointments SET status = 'CONFIRMED', responded_at = NOW() WHERE id = $1`,
-        [id]
-      );
-      return { status: 'CONFIRMED' };
+      await query(c.env.DB, `UPDATE appointments SET status = 'CONFIRMED', responded_at = ? WHERE id = ?`, [
+        respondedAt,
+        id
+      ]);
+      return c.json({ status: 'CONFIRMED' });
     }
 
     if (body.action === 'REJECT') {
       const reason = body.reason?.trim() || 'Horario no disponible por el momento.';
       await query(
-        `UPDATE appointments SET status = 'REJECTED', rejection_reason = $1, responded_at = NOW() WHERE id = $2`,
-        [reason, id]
+        c.env.DB,
+        `UPDATE appointments SET status = 'REJECTED', rejection_reason = ?, responded_at = ? WHERE id = ?`,
+        [reason, respondedAt, id]
       );
       if (body.closeRestOfToday) {
-        await query(`UPDATE shops SET closed_today_override = $1 WHERE id = $2`, [
+        await query(c.env.DB, `UPDATE shops SET closed_today_override = ? WHERE id = ?`, [
           nowGdl.date,
           auth.shopId
         ]);
       }
-      return { status: 'REJECTED', closedRestOfToday: Boolean(body.closeRestOfToday) };
+      return c.json({ status: 'REJECTED', closedRestOfToday: Boolean(body.closeRestOfToday) });
     }
 
     if (body.action === 'COUNTER') {
       const proposedDate = body.proposedDate?.trim() || appt.appointment_date;
       const proposedStart = body.proposedStartTime?.trim();
       if (!proposedStart) {
-        return reply.code(400).send({ error: 'Indica la nueva hora sugerida (HH:MM).' });
+        return c.json({ error: 'Indica la nueva hora sugerida (HH:MM).' }, 400);
       }
       const proposedEnd = minutesToTime(parseTimeToMinutes(proposedStart) + appt.duration_min);
       await query(
+        c.env.DB,
         `UPDATE appointments
-         SET status = 'COUNTER_PROPOSED', proposed_date = $1, proposed_start_time = $2, proposed_end_time = $3, responded_at = NOW()
-         WHERE id = $4`,
-        [proposedDate, proposedStart, proposedEnd, id]
+         SET status = 'COUNTER_PROPOSED', proposed_date = ?, proposed_start_time = ?, proposed_end_time = ?, responded_at = ?
+         WHERE id = ?`,
+        [proposedDate, proposedStart, proposedEnd, respondedAt, id]
       );
-      return { status: 'COUNTER_PROPOSED', proposedDate, proposedStartTime: proposedStart };
+      return c.json({ status: 'COUNTER_PROPOSED', proposedDate, proposedStartTime: proposedStart });
     }
 
     if (body.action === 'CANCEL' || body.action === 'NO_SHOW') {
-      await query(`UPDATE appointments SET status = $1, responded_at = NOW() WHERE id = $2`, [
+      await query(c.env.DB, `UPDATE appointments SET status = ?, responded_at = ? WHERE id = ?`, [
         body.action,
+        respondedAt,
         id
       ]);
-      return { status: body.action };
+      return c.json({ status: body.action });
     }
 
-    return reply.code(400).send({ error: 'Acción no válida.' });
+    return c.json({ error: 'Acción no válida.' }, 400);
   });
 
-  app.post('/api/panel/appointments/:id/complete', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.post('/api/panel/appointments/:id/complete', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const { id } = request.params as { id: string };
-    const body = (request.body || {}) as {
+    const id = c.req.param('id');
+    const body = (await c.req.json().catch(() => ({}))) as {
       finalAmountMxn?: number;
       paymentMethod?: 'CASH' | 'TRANSFER' | 'CARD';
       extraNote?: string;
     };
 
     try {
-      return await completeAppointmentTx({
+      const result = await completeAppointmentTx({
+        db: c.env.DB,
         shopId: auth.shopId!,
         appointmentId: id,
         finalAmountMxn: body.finalAmountMxn,
         paymentMethod: body.paymentMethod,
         extraNote: body.extraNote
       });
+      return c.json(result);
     } catch (err) {
       if (err instanceof HttpError) {
-        return reply.code(err.statusCode).send({ error: err.message });
+        return c.json({ error: err.message }, err.statusCode as 400 | 404);
       }
       throw err;
     }
   });
 
-  app.post('/api/panel/toggle-close-today', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.post('/api/panel/toggle-close-today', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
     const nowGdl = getGdlNow();
     const shopRes = await query<{ closed_today_override: string | null }>(
-      `SELECT closed_today_override FROM shops WHERE id = $1`,
+      c.env.DB,
+      `SELECT closed_today_override FROM shops WHERE id = ?`,
       [auth.shopId]
     );
     const currentlyClosed = shopRes.rows[0]?.closed_today_override === nowGdl.date;
     const nextValue = currentlyClosed ? null : nowGdl.date;
 
-    await query(`UPDATE shops SET closed_today_override = $1 WHERE id = $2`, [nextValue, auth.shopId]);
-    return { isClosedRestOfToday: !currentlyClosed };
+    await query(c.env.DB, `UPDATE shops SET closed_today_override = ? WHERE id = ?`, [
+      nextValue,
+      auth.shopId
+    ]);
+    return c.json({ isClosedRestOfToday: !currentlyClosed });
   });
 
-  app.put('/api/panel/profile', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.put('/api/panel/profile', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
     const currentRes = await query<{
       id: string;
@@ -464,17 +493,17 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       phone_whatsapp: string;
       description: string | null;
       slot_interval_min: number;
-      loyalty_enabled: boolean;
+      loyalty_enabled: number;
       loyalty_target_visits: number;
       loyalty_reward_text: string | null;
-    }>(`SELECT * FROM shops WHERE id = $1 LIMIT 1`, [auth.shopId]);
+    }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const current = currentRes.rows[0];
     if (!current) {
-      return reply.code(404).send({ error: 'Negocio no encontrado.' });
+      return c.json({ error: 'Negocio no encontrado.' }, 404);
     }
 
-    const body = (request.body || {}) as {
+    const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       category?: string;
       municipality?: string;
@@ -490,7 +519,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     };
 
     const name = body.name !== undefined ? body.name.trim() : current.name;
-    if (!name) return reply.code(400).send({ error: 'El nombre del negocio es obligatorio.' });
+    if (!name) return c.json({ error: 'El nombre del negocio es obligatorio.' }, 400);
 
     const category =
       body.category && ['BARBERSHOP', 'SALON', 'UNISEX'].includes(body.category)
@@ -526,12 +555,13 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         : current.loyalty_reward_text || '10° corte gratis';
 
     await query(
+      c.env.DB,
       `UPDATE shops
-       SET name = $1, category = $2, municipality = $3, neighborhood = $4,
-           address_line = $5, maps_url = $6, phone_whatsapp = $7, description = $8,
-           slot_interval_min = $9, loyalty_enabled = $10,
-           loyalty_target_visits = $11, loyalty_reward_text = $12
-       WHERE id = $13`,
+       SET name = ?, category = ?, municipality = ?, neighborhood = ?,
+           address_line = ?, maps_url = ?, phone_whatsapp = ?, description = ?,
+           slot_interval_min = ?, loyalty_enabled = ?,
+           loyalty_target_visits = ?, loyalty_reward_text = ?
+       WHERE id = ?`,
       [
         name,
         category,
@@ -542,50 +572,53 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         phoneWhatsapp,
         description,
         slotIntervalMin,
-        loyaltyEnabled,
+        loyaltyEnabled ? 1 : 0,
         loyaltyTarget,
         loyaltyRewardText,
         auth.shopId
       ]
     );
 
-    return { ok: true };
+    return c.json({ ok: true });
   });
 
-  app.get('/api/panel/services', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.get('/api/panel/services', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
     const res = await query<{
       id: string;
       name: string;
       description: string | null;
       duration_min: number;
-      price_mxn: string;
-      is_active: boolean;
+      price_mxn: number;
+      is_active: number;
     }>(
+      c.env.DB,
       `SELECT id, name, description, duration_min, price_mxn, is_active
-       FROM services WHERE shop_id = $1 ORDER BY sort_order ASC, price_mxn ASC`,
+       FROM services WHERE shop_id = ? ORDER BY sort_order ASC, price_mxn ASC`,
       [auth.shopId]
     );
 
-    return {
+    return c.json({
       services: res.rows.map((s) => ({
         id: s.id,
         name: s.name,
         description: s.description,
         durationMin: s.duration_min,
         priceMxn: Number(s.price_mxn),
-        isActive: s.is_active
+        isActive: Boolean(s.is_active)
       }))
-    };
+    });
   });
 
-  app.post('/api/panel/services', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.post('/api/panel/services', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const body = request.body as {
+    const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       description?: string;
       durationMin?: number;
@@ -595,23 +628,25 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     const name = body.name?.trim();
     const durationMin = Math.max(15, Math.min(180, Number(body.durationMin) || 30));
     const priceMxn = Math.max(0, Number(body.priceMxn) || 0);
-    if (!name) return reply.code(400).send({ error: 'Escribe el nombre del servicio.' });
+    if (!name) return c.json({ error: 'Escribe el nombre del servicio.' }, 400);
 
     const id = crypto.randomUUID();
     await query(
+      c.env.DB,
       `INSERT INTO services (id, shop_id, name, description, duration_min, price_mxn, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, 10)`,
+       VALUES (?, ?, ?, ?, ?, ?, 10)`,
       [id, auth.shopId, name, body.description?.trim() || null, durationMin, priceMxn]
     );
-    return reply.code(201).send({ id });
+    return c.json({ id }, 201);
   });
 
-  app.put('/api/panel/services/:id', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.put('/api/panel/services/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const { id } = request.params as { id: string };
-    const body = request.body as {
+    const id = c.req.param('id');
+    const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       description?: string;
       durationMin?: number;
@@ -619,65 +654,96 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       isActive?: boolean;
     };
 
+    const existingRes = await query<{ description: string | null }>(
+      c.env.DB,
+      `SELECT description FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      return c.json({ error: 'Servicio no encontrado.' }, 404);
+    }
+
+    const nextDescription =
+      body.description !== undefined ? body.description.trim() || null : existing.description;
+
     await query(
+      c.env.DB,
       `UPDATE services
-       SET name = COALESCE($1, name),
-           description = $2,
-           duration_min = COALESCE($3, duration_min),
-           price_mxn = COALESCE($4, price_mxn),
-           is_active = COALESCE($5, is_active)
-       WHERE id = $6 AND shop_id = $7`,
+       SET name = COALESCE(?, name),
+           description = ?,
+           duration_min = COALESCE(?, duration_min),
+           price_mxn = COALESCE(?, price_mxn),
+           is_active = COALESCE(?, is_active)
+       WHERE id = ? AND shop_id = ?`,
       [
         body.name?.trim() || null,
-        body.description?.trim() || null,
+        nextDescription,
         body.durationMin ? Number(body.durationMin) : null,
         body.priceMxn !== undefined ? Number(body.priceMxn) : null,
-        body.isActive !== undefined ? Boolean(body.isActive) : null,
+        body.isActive !== undefined ? (body.isActive ? 1 : 0) : null,
         id,
         auth.shopId
       ]
     );
-    return { ok: true };
+    return c.json({ ok: true });
   });
 
-  app.delete('/api/panel/services/:id', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.delete('/api/panel/services/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const { id } = request.params as { id: string };
-    const usedRes = await query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM appointments WHERE service_id = $1`,
+    const id = c.req.param('id');
+    const usedRes = await query<{ count: number }>(
+      c.env.DB,
+      `SELECT COUNT(*) AS count FROM appointments WHERE service_id = ?`,
       [id]
     );
-    if (Number(usedRes.rows[0]?.count || '0') > 0) {
-      await query(`UPDATE services SET is_active = FALSE WHERE id = $1 AND shop_id = $2`, [
+    if (Number(usedRes.rows[0]?.count || 0) > 0) {
+      await query(c.env.DB, `UPDATE services SET is_active = 0 WHERE id = ? AND shop_id = ?`, [
         id,
         auth.shopId
       ]);
-      return { ok: true, archived: true };
+      return c.json({ ok: true, archived: true });
     }
 
-    await query(`DELETE FROM services WHERE id = $1 AND shop_id = $2`, [id, auth.shopId]);
-    return { ok: true, archived: false };
+    await query(c.env.DB, `DELETE FROM services WHERE id = ? AND shop_id = ?`, [id, auth.shopId]);
+    return c.json({ ok: true, archived: false });
   });
 
-  app.get('/api/panel/schedules', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.get('/api/panel/schedules', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const res = await query(
+    const res = await query<{
+      day_of_week: number;
+      open_time: string;
+      close_time: string;
+      break_start: string | null;
+      break_end: string | null;
+      is_closed: number;
+    }>(
+      c.env.DB,
       `SELECT day_of_week, open_time, close_time, break_start, break_end, is_closed
-       FROM shop_schedules WHERE shop_id = $1 ORDER BY day_of_week ASC`,
+       FROM shop_schedules WHERE shop_id = ? ORDER BY day_of_week ASC`,
       [auth.shopId]
     );
-    return { schedules: res.rows };
+    return c.json({
+      schedules: res.rows.map((sc) => ({
+        ...sc,
+        is_closed: Boolean(sc.is_closed)
+      }))
+    });
   });
 
-  app.put('/api/panel/schedules', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.put('/api/panel/schedules', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const body = request.body as {
+    const body = (await c.req.json().catch(() => ({}))) as {
       schedules?: Array<{
         day_of_week: number;
         open_time: string;
@@ -689,53 +755,59 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     };
 
     if (!Array.isArray(body.schedules)) {
-      return reply.code(400).send({ error: 'Formato de horarios inválido.' });
+      return c.json({ error: 'Formato de horarios inválido.' }, 400);
     }
 
+    const statements: Array<{ sql: string; params: unknown[] }> = [];
     for (const s of body.schedules) {
       if (s.day_of_week < 0 || s.day_of_week > 6) continue;
-      await query(
-        `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (shop_id, day_of_week)
-         DO UPDATE SET open_time = EXCLUDED.open_time,
-                       close_time = EXCLUDED.close_time,
-                       break_start = EXCLUDED.break_start,
-                       break_end = EXCLUDED.break_end,
-                       is_closed = EXCLUDED.is_closed`,
-        [
+      statements.push({
+        sql: `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)
+              VALUES (?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT (shop_id, day_of_week)
+              DO UPDATE SET open_time = excluded.open_time,
+                            close_time = excluded.close_time,
+                            break_start = excluded.break_start,
+                            break_end = excluded.break_end,
+                            is_closed = excluded.is_closed`,
+        params: [
           auth.shopId,
           s.day_of_week,
           s.open_time || '10:00',
           s.close_time || '20:00',
           s.break_start || null,
           s.break_end || null,
-          Boolean(s.is_closed)
+          s.is_closed ? 1 : 0
         ]
-      );
+      });
     }
+    await batch(c.env.DB, statements);
 
-    return { ok: true };
+    return c.json({ ok: true });
   });
 
   // --- CAJA REGISTRADORA DIARIA (Disponible desde Plan Gratis) ---
-  app.get('/api/panel/cash/summary', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.get('/api/panel/cash/summary', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const q = request.query as { period?: string };
-    const period = (q.period || 'today').toLowerCase();
+    const period = (c.req.query('period') || 'today').toLowerCase();
     if (period !== 'today') {
       const shopTierRes = await query<{ plan_tier: string }>(
-        `SELECT plan_tier FROM shops WHERE id = $1 LIMIT 1`,
+        c.env.DB,
+        `SELECT plan_tier FROM shops WHERE id = ? LIMIT 1`,
         [auth.shopId]
       );
       const planTier = shopTierRes.rows[0]?.plan_tier || 'FREE';
       if (planTier === 'FREE') {
-        return reply.code(403).send({
-          error:
-            'El resumen semanal y mensual está disponible en Plan Básico ($50/mes) y Plan Pro ($150/mes).'
-        });
+        return c.json(
+          {
+            error:
+              'El resumen semanal y mensual está disponible en Plan Básico ($50/mes) y Plan Pro ($150/mes).'
+          },
+          403
+        );
       }
     }
 
@@ -749,21 +821,23 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
         movement_type: 'IN' | 'OUT';
         source_category: string;
         concept: string;
-        amount_mxn: string;
+        amount_mxn: number;
         payment_method: string;
         occurred_at: string;
         local_date: string;
       }>(
+        c.env.DB,
         `SELECT id, appointment_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date
          FROM cash_movements
-         WHERE shop_id = $1 AND local_date = $2
+         WHERE shop_id = ? AND local_date = ?
          ORDER BY occurred_at DESC`,
         [auth.shopId, todayGdl]
       ),
       query<{ count: number }>(
-        `SELECT COUNT(*)::int AS count
+        c.env.DB,
+        `SELECT COUNT(*) AS count
          FROM cash_movements
-         WHERE shop_id = $1 AND local_date >= $2 AND local_date <= $3`,
+         WHERE shop_id = ? AND local_date >= ? AND local_date <= ?`,
         [auth.shopId, weekStartGdl, todayGdl]
       )
     ]);
@@ -826,7 +900,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     const cashInDrawer = Number((byMethod.CASH - outByMethod.CASH).toFixed(2));
     const weekMovementsCount = Number(weekRes.rows[0]?.count || 0);
 
-    return {
+    return c.json({
       date: todayGdl,
       totalIn,
       totalOut,
@@ -837,14 +911,15 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
       outByMethod,
       weekMovementsCount,
       movements
-    };
+    });
   });
 
-  app.post('/api/panel/cash/walk-in', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.post('/api/panel/cash/walk-in', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const body = request.body as {
+    const body = (await c.req.json().catch(() => ({}))) as {
       concept?: string;
       amountMxn?: number;
       paymentMethod?: string;
@@ -854,7 +929,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     const concept = body.concept?.trim();
     const amountMxn = Number(Number(body.amountMxn).toFixed(2));
     if (!concept || !Number.isFinite(amountMxn) || amountMxn <= 0) {
-      return reply.code(400).send({ error: 'Indica el servicio o producto y un monto mayor a 0.' });
+      return c.json({ error: 'Indica el servicio o producto y un monto mayor a 0.' }, 400);
     }
 
     const method = ['CASH', 'TRANSFER', 'CARD'].includes(body.paymentMethod || '')
@@ -865,19 +940,21 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     const id = crypto.randomUUID();
 
     await query(
-      `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, local_date)
-       VALUES ($1, $2, 'IN', $3, $4, $5, $6, $7)`,
-      [id, auth.shopId, category, concept.slice(0, 140), amountMxn, method, todayGdl]
+      c.env.DB,
+      `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
+       VALUES (?, ?, 'IN', ?, ?, ?, ?, ?, ?)`,
+      [id, auth.shopId, category, concept.slice(0, 140), amountMxn, method, nowIso(), todayGdl]
     );
 
-    return reply.code(201).send({ id, localDate: todayGdl });
+    return c.json({ id, localDate: todayGdl }, 201);
   });
 
-  app.post('/api/panel/cash/expense', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.post('/api/panel/cash/expense', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const body = request.body as {
+    const body = (await c.req.json().catch(() => ({}))) as {
       concept?: string;
       amountMxn?: number;
       category?: string;
@@ -887,7 +964,7 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     const concept = body.concept?.trim();
     const amountMxn = Number(Number(body.amountMxn).toFixed(2));
     if (!concept || !Number.isFinite(amountMxn) || amountMxn <= 0) {
-      return reply.code(400).send({ error: 'Indica en qué fue el gasto y un monto mayor a 0.' });
+      return c.json({ error: 'Indica en qué fue el gasto y un monto mayor a 0.' }, 400);
     }
 
     const allowedCats = ['SUPPLIES', 'RENT_UTILITIES', 'STAFF_PAY', 'OTHER_EXPENSE'];
@@ -899,31 +976,32 @@ export async function registerPanelRoutes(app: FastifyInstance): Promise<void> {
     const id = crypto.randomUUID();
 
     await query(
-      `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, local_date)
-       VALUES ($1, $2, 'OUT', $3, $4, $5, $6, $7)`,
-      [id, auth.shopId, category, concept.slice(0, 140), amountMxn, method, todayGdl]
+      c.env.DB,
+      `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
+       VALUES (?, ?, 'OUT', ?, ?, ?, ?, ?, ?)`,
+      [id, auth.shopId, category, concept.slice(0, 140), amountMxn, method, nowIso(), todayGdl]
     );
 
-    return reply.code(201).send({ id, localDate: todayGdl });
+    return c.json({ id, localDate: todayGdl }, 201);
   });
 
-  app.delete('/api/panel/cash/:id', async (request, reply) => {
-    const auth = await requireOwnerAuth(request, reply);
-    if (!auth) return;
+  app.delete('/api/panel/cash/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
 
-    const { id } = request.params as { id: string };
+    const id = c.req.param('id');
     const todayGdl = getGdlNow().date;
 
     const res = await query<{ id: string }>(
-      `DELETE FROM cash_movements WHERE id = $1 AND shop_id = $2 AND local_date = $3 RETURNING id`,
+      c.env.DB,
+      `DELETE FROM cash_movements WHERE id = ? AND shop_id = ? AND local_date = ? RETURNING id`,
       [id, auth.shopId, todayGdl]
     );
     if (res.rows.length === 0) {
-      return reply.code(404).send({
-        error: 'Movimiento no encontrado o no pertenece al día de hoy.'
-      });
+      return c.json({ error: 'Movimiento no encontrado o no pertenece al día de hoy.' }, 404);
     }
 
-    return { ok: true };
+    return c.json({ ok: true });
   });
 }

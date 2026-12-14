@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kortea",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-12-08",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./dist/public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/q/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kortea-db",
+      "database_id": "ac7003d7-7e60-4e6e-b59c-13f766b7d77a",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "kortea.adgg.uk",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "TZ": "America/Mexico_City"
+  }
+}

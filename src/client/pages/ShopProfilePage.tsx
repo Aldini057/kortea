@@ -13,6 +13,7 @@ import {
 import {
   apiRequest,
   clientApiRequest,
+  emitAppointmentChange,
   formatTime12,
   getClientToken,
   getUpcomingDates,
@@ -237,6 +238,7 @@ export function ShopProfilePage() {
           clientNotes: clientNotes.trim()
         })
       });
+      emitAppointmentChange();
       navigate(`/c/${res.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo enviar la solicitud.');

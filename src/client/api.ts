@@ -6,6 +6,10 @@ function emitAuthChange(): void {
   window.dispatchEvent(new Event('kortea-auth-change'));
 }
 
+export function emitAppointmentChange(): void {
+  window.dispatchEvent(new Event('kortea-appointment-change'));
+}
+
 export function getAuthToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
