@@ -148,6 +148,12 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     },
     {
       sql: `CREATE INDEX IF NOT EXISTS idx_cash_shop_date ON cash_movements(shop_id, local_date)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_shops_telegram_chat ON shops(telegram_chat_id)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_shops_telegram_token ON shops(telegram_link_token)`
     }
   ];
 

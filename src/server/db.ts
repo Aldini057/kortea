@@ -3,6 +3,10 @@ export interface Env {
   ASSETS: Fetcher;
   JWT_SECRET?: string;
   TZ?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_BOT_USERNAME?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+  TELEGRAM_API_BASE?: string;
 }
 
 export interface QueryResult<T = Record<string, unknown>> {

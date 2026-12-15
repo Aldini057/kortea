@@ -7,6 +7,7 @@ import { registerAuthRoutes } from './routes/authRoutes.js';
 import { registerClientRoutes } from './routes/clientRoutes.js';
 import { registerPublicRoutes } from './routes/publicRoutes.js';
 import { registerPanelRoutes } from './routes/panelRoutes.js';
+import { registerTelegramRoutes } from './routes/telegramRoutes.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -73,6 +74,7 @@ registerAuthRoutes(app);
 registerClientRoutes(app);
 registerPublicRoutes(app);
 registerPanelRoutes(app);
+registerTelegramRoutes(app);
 
 app.all('/api/*', (c) => c.json({ error: 'Endpoint no encontrado.' }, 404));
 

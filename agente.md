@@ -1,6 +1,6 @@
 # KORTEA — Archivo Maestro de Contexto y Continuidad para Agentes (`agente.md`)
 
-**Última actualización:** 2026-12-14 • **Estado actual:** **Fase 1 y Fase 2 completas** (buscador ZMG, citas con aprobación manual, QR espejo, sesiones independientes, alertas inteligentes, lealtad ON/OFF, Caja Registradora Diaria con cobro atómico, cierre PDF en navegador y WhatsApp), migradas al **100% al Plan Gratuito de Cloudflare ($0/mes)** y desplegadas y verificadas en vivo en **`https://kortea.adgg.uk`** • **Siguiente fase:** **Fase 3 (Bot Único de Telegram por Webhook)** • **Mercado objetivo:** Zona Metropolitana de Guadalajara (ZMG), Jalisco, México.
+**Última actualización:** 2026-12-15 • **Estado actual:** **Fases 1, 2 y 3 completas** (buscador ZMG, citas con aprobación manual, QR espejo, sesiones independientes, alertas inteligentes, lealtad ON/OFF, Caja Registradora Diaria con PDF/WhatsApp y **Bot Único de Telegram `@kortea_bot` por Webhook**), desplegadas al **100% en Cloudflare ($0/mes)** y verificadas en vivo en **`https://kortea.adgg.uk`** • **Siguiente fase:** **Fase 4 (Planes $0/$50/$150, Mi Tienda en Caja, Banners y `/admin`)** • **Mercado objetivo:** Zona Metropolitana de Guadalajara (ZMG), Jalisco, México.
 
 ---
 
@@ -9,7 +9,7 @@
 Si estás retomando este proyecto en una nueva conversación, **lee este archivo completo antes de tocar una sola línea de código**. El usuario diseñó este proyecto paso a paso con reglas muy claras de negocio, arquitectura $0/mes en Cloudflare y flujo de entrega.
 
 ### 1.1 Flujo de Trabajo Acordado con el Usuario
-1. **Avanzar estrictamente fase por fase** (actualmente sigue la **Fase 3**). No saltarse fases ni meter complejidad visual prematura: el usuario pidió enfocarse primero en **que toda la funcionalidad opere bien de punta a punta**, y dejar el pulido estético profundo y paleta de colores definitiva para la **Fase 5**.
+1. **Avanzar estrictamente fase por fase** (actualmente sigue la **Fase 4**). No saltarse fases ni meter complejidad visual prematura: el usuario pidió enfocarse primero en **que toda la funcionalidad opere bien de punta a punta**, y dejar el pulido estético profundo y paleta de colores definitiva para la **Fase 5**.
 2. **Ciclo obligatorio en cada entrega o corrección:**
    - Implementar los cambios localmente en `C:\Users\darie\.gemini\antigravity\scratch\kortea`.
    - Validar compilación, migraciones D1 locales y pruebas E2E contra Wrangler local:
@@ -62,7 +62,8 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
   - `548de6e` — MVP Fase 1.
   - `6d49714` — Sesiones independientes de cliente, alertas en vivo y contador de visitas.
   - `bd91189` — Fase 2 completa (Caja Registradora Diaria, PDF con `jspdf`, WhatsApp, cobro atómico, lealtad ON/OFF).
-  - Migración completa a Cloudflare (Workers + Hono + D1 + Static Assets + optimización de polling) en este commit actual.
+  - `fc1e695` — Migración completa a Cloudflare (Workers + Hono + D1 SQLite + Static Assets + dominio `kortea.adgg.uk` + optimización de polling).
+  - Fase 3 completa (Bot Único de Telegram `@kortea_bot` por Webhook HTTPS, vinculación en 1 clic y comandos rápidos) en el commit actual.
 
 ### 3.2 Cloudflare (Infraestructura Activa — $0 MXN/mes)
 - **URL Pública en Vivo (HTTPS):** `https://kortea.adgg.uk`
@@ -76,10 +77,11 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 - **Base de Datos Cloudflare D1 (SQLite Edge):**
   - Nombre: **`kortea-db`** • Binding: **`DB`** • Región: `ENAM`
   - `database_id`: **`ac7003d7-7e60-4e6e-b59c-13f766b7d77a`**
-  - Directorio de migraciones: `migrations/` (`0001_init.sql`, `0002_seed_demo.sql`).
+  - Directorio de migraciones: `migrations/` (`0001_init.sql`, `0002_seed_demo.sql`, `0003_telegram_indexes.sql`).
 - **Variables y Secretos en Worker:**
-  - Secret: `JWT_SECRET` (cargado vía `wrangler secret put JWT_SECRET`).
-  - Var (`wrangler.jsonc`): `TZ = "America/Mexico_City"`.
+  - Secrets: `JWT_SECRET`, `TELEGRAM_BOT_TOKEN` (`@kortea_bot`), `TELEGRAM_WEBHOOK_SECRET` (validación `X-Telegram-Bot-Api-Secret-Token`).
+  - Vars (`wrangler.jsonc`): `TZ = "America/Mexico_City"`, `TELEGRAM_BOT_USERNAME = "kortea_bot"`.
+  - Webhook Telegram activo: `https://kortea.adgg.uk/api/telegram/webhook`.
 - **Infraestructura Legado (Railway — Ya NO recibe tráfico de producción):**
   - Proyecto Railway `kortea` (`22503eae-dcff-458e-8339-2a4926ec0e20`), entorno `production` (`5974f494-b013-47cd-8c7b-a289dce75597`), servicio `kortea-app` (`8e80a4f3-9c4d-46b3-96ad-84247673937e`) y `Postgres` (`21f26452-5028-448f-aa65-715375a8e55a`). Dejado intacto por seguridad; no eliminar sin permiso explícito del usuario.
 
@@ -131,25 +133,28 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 
 ---
 
-## 5. Estado Actual del Código (Fases 1 y 2 Completas en Cloudflare)
+## 5. Estado Actual del Código (Fases 1, 2 y 3 Completas en Cloudflare)
 
 ### 5.1 Inventario de Archivos Clave
 - `package.json` — Scripts `dev`, `dev:worker`, `dev:client`, `typecheck`, `build`, `deploy`, `db:migrate:local`, `db:migrate:remote`. Dependencias: `hono`, `jspdf`, `lucide-react`, `qrcode`, `react`, `react-dom`, `react-router-dom` (+ `wrangler`, `@cloudflare/workers-types`, `vite`, `tailwindcss` en devDependencies).
-- `wrangler.jsonc` — Binding D1 (`DB` → `kortea-db`), Workers Static Assets (`ASSETS`, SPA fallback, `run_worker_first: ["/api/*", "/q/*"]`), Custom Domain `kortea.adgg.uk`, `TZ=America/Mexico_City`, observability habilitada.
-- `migrations/0001_init.sql` y `migrations/0002_seed_demo.sql` — Esquema completo SQLite (8 tablas + 4 índices + QR `001`–`020`) y datos semilla de las 3 cuentas demo.
+- `wrangler.jsonc` — Binding D1 (`DB` → `kortea-db`), Workers Static Assets (`ASSETS`, SPA fallback, `run_worker_first: ["/api/*", "/q/*"]`), Custom Domain `kortea.adgg.uk`, `TZ=America/Mexico_City`, `TELEGRAM_BOT_USERNAME=kortea_bot`, observability habilitada.
+- `migrations/0001_init.sql`, `0002_seed_demo.sql` y `0003_telegram_indexes.sql` — Esquema completo SQLite (8 tablas + 6 índices + QR `001`–`020`) y datos semilla de las 3 cuentas demo.
 - `src/shared/zmgZones.ts` — Catálogo de colonias ZMG (`ZMG_ZONES`), `DAY_NAMES_ES`, `CATEGORY_LABELS`.
-- `src/server/db.ts` — Adaptador Cloudflare D1 (`query`, `batch`, `nowIso`, interfaz `Env`).
+- `src/server/db.ts` — Adaptador Cloudflare D1 (`query`, `batch`, `nowIso`, interfaz `Env` con bindings DB/ASSETS/JWT/Telegram).
 - `src/server/auth.ts` — Web Crypto `hashPassword`/`verifyPassword` (`PBKDF2-SHA256` 100k iter), `signToken`/`verifyToken` (`HMAC-SHA256`), `requireOwnerAuth` y `requireClientAuth`.
 - `src/server/slots.ts` — `getGdlNow`, `calculateAvailableSlots`.
 - `src/server/migrate.ts` — `ensureInitialized(db)` idempotente + auto-restauración de servicios en `barberia-imperial`.
-- `src/server/index.ts` — App Hono (`/api/health`, `/q/:code`, rutas modularizadas, fallback 404 JSON para `/api/*` y `env.ASSETS.fetch` para SPA).
+- `src/server/services/shopOps.ts` — Operaciones compartidas de citas (`applyAppointmentDecisionOp`, `completeAppointmentOp`), Caja (`getTodayCashSummaryOp`, `recordWalkInOp`, `recordExpenseOp`), agenda del día (`getTodayAgendaOp`) y cierre (`setShopClosedTodayOp`).
+- `src/server/telegram.ts` — Helper Telegram Bot API (`sendTelegramMessage`, `editTelegramMessage`, `answerTelegramCallback`, `notifyShopNewAppointmentTelegram` con botones inline `✅ Aceptar`, `🕒 Mover +30 min`, `❌ Rechazar`).
+- `src/server/index.ts` — App Hono (`/api/health`, `/q/:code`, rutas modularizadas incluyendo `telegramRoutes`, fallback 404 JSON para `/api/*` y `env.ASSETS.fetch` para SPA).
 - `src/server/routes/authRoutes.ts` — `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`.
 - `src/server/routes/clientRoutes.ts` — `POST /api/client/register`, `POST /api/client/login`, `GET /api/client/me` (incluye `alerts`, `activePendingCount`, `hasActivePendingAppointments`), `POST /api/client/notifications/ack`, `GET /api/client/appointments`.
-- `src/server/routes/publicRoutes.ts` — `GET /api/public/zones`, `GET /api/public/shops`, `GET /api/public/shops/:slug`, `GET /api/public/shops/:slug/slots`, `POST /api/public/appointments`, `GET /api/public/appointments/:id`, `POST /api/public/appointments/:id/respond-counter`, `POST /api/public/appointments/:id/cancel`.
-- `src/server/routes/panelRoutes.ts` — `GET /api/panel/overview` (QR SVG + citas pendientes/día + conteo de visitas), `PATCH /api/panel/appointments/:id/decision`, `POST /api/panel/appointments/:id/complete` (cobro atómico con `db.batch`), `POST /api/panel/toggle-close-today`, `PUT /api/panel/profile` (merge seguro + lealtad ON/OFF), CRUD `/api/panel/services`, GET/PUT `/api/panel/schedules`, y endpoints de Caja: `GET /api/panel/cash/summary?period=today` (gating 403 semanal en `FREE`), `POST /api/panel/cash/walk-in`, `POST /api/panel/cash/expense`, `DELETE /api/panel/cash/:id`.
+- `src/server/routes/publicRoutes.ts` — `GET /api/public/zones`, `GET /api/public/shops`, `GET /api/public/shops/:slug`, `GET /api/public/shops/:slug/slots`, `POST /api/public/appointments` (notifica vía Telegram `waitUntil` si está vinculado), `GET /api/public/appointments/:id`, `POST /api/public/appointments/:id/respond-counter`, `POST /api/public/appointments/:id/cancel`.
+- `src/server/routes/panelRoutes.ts` — `GET /api/panel/overview` (QR SVG + `telegramConnected` + `telegramBotUsername`), `POST /api/panel/telegram/link-token`, `POST /api/panel/telegram/disconnect`, `PATCH /api/panel/appointments/:id/decision`, `POST /api/panel/appointments/:id/complete`, `POST /api/panel/toggle-close-today`, `PUT /api/panel/profile`, CRUD `/api/panel/services`, GET/PUT `/api/panel/schedules`, y Caja (`/api/panel/cash/*`).
+- `src/server/routes/telegramRoutes.ts` — `POST /api/telegram/webhook` con validación de `X-Telegram-Bot-Api-Secret-Token`, vinculación `/start <TOKEN>`, `callback_query` (`a:`, `m:`, `r:`) y comandos `/hoy`, `/caja`, `/venta`, `/gasto`, `/cerrar`, `/abrir`, `/ayuda`.
 - `src/client/api.ts` — Tokens independientes (`kortea_owner_token`, `kortea_client_token`), eventos `kortea-auth-change` y `kortea-appointment-change`, helpers HTTP y formateadores.
 - `src/client/App.tsx` — Header, barra de avisos y polling optimizado cada **50 s** (pausado en segundo plano y activo solo si hay citas `PENDING`/`COUNTER_PROPOSED`).
-- `src/client/pages/*` — `HomeSearchPage`, `ShopProfilePage`, `AppointmentTrackPage`, `AuthPage`, `ClientAuthPage`, `ClientDashboardPage` (tarjetas de lealtad cuando `loyalty_enabled = 1`), `OwnerPanelPage` (Agenda, **Caja del Día** con PDF `jspdf`/impresión/WhatsApp, Venta Rápida servicio/producto, Gastos, Servicios con reactivación, Horarios, QR PNG en navegador y Lealtad ON/OFF).
+- `src/client/pages/*` — `HomeSearchPage`, `ShopProfilePage`, `AppointmentTrackPage`, `AuthPage`, `ClientAuthPage`, `ClientDashboardPage` (tarjetas de lealtad cuando `loyalty_enabled = 1`), `OwnerPanelPage` (Agenda, **Caja del Día** con PDF `jspdf`/impresión/WhatsApp, Venta Rápida servicio/producto, Gastos, Servicios con reactivación, Horarios, QR PNG en navegador, Lealtad ON/OFF y botón **Conectar Telegram**).
 
 ### 5.2 Tablas Actuales en Cloudflare D1 (`kortea-db`)
 1. `users (id, role, full_name, phone, email, password_hash, created_at)`
@@ -173,17 +178,10 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 ### FASE 2 — COMPLETADA Y EN VIVO: Caja Registradora Diaria, Lealtad ON/OFF, PDF y WhatsApp
 - Implementado y desplegado: tabla `cash_movements`, cobro atómico con `db.batch()`, `walk-in` (servicio/producto), gastos por método de pago, borrado de movimientos del día, gating semanal en `FREE`, cierre diario con **`jspdf`** en navegador + impresión + resumen formateado en `wa.me`, interruptor **Lealtad ON/OFF** con meta/premio configurables y preservación de servicios activos.
 
-### FASE 3 (Siguiente a construir): Bot Único de Telegram con Vinculación en 1 Clic
-- **Arquitectura elegida por el usuario:** Un solo bot central de Kortea (`@KorteaBot` configurado con `TELEGRAM_BOT_USERNAME` + secret `TELEGRAM_BOT_TOKEN` en Cloudflare Workers) usando **Webhook HTTPS (`POST https://kortea.adgg.uk/api/telegram/webhook`)**.
-- **Vinculación en 1 clic (`t.me/<BOT>?start=TOKEN`):**
-  - En `/panel`, botón **"Conectar Telegram"** que genera `telegram_link_token` único en `shops` y abre `https://t.me/${botUsername}?start=${token}`.
-  - Al recibir `/start <TOKEN>` en el webhook, buscar la barbería, guardar `telegram_chat_id`, limpiar el token temporal y confirmar al dueño en Telegram.
-- **Flujo en Telegram:**
-  - Al llegar una cita `PENDING` desde la web, el Worker envía mensaje al `telegram_chat_id` con resumen y **botones inline (`inline_keyboard`)**: `[✅ Aceptar]`, `[🕒 Mover +30 min]`, `[❌ Rechazar]`.
-  - Soportar `callback_query` en el webhook para aprobar/mover/rechazar directo desde Telegram (notificando al cliente en la web).
-  - Comandos rápidos por texto: `/hoy`, `/caja`, `/venta <monto> <concepto>`, `/gasto <monto> <concepto>`, `/cerrar` y `/abrir`.
+### FASE 3 — COMPLETADA Y EN VIVO: Bot Único de Telegram (`@kortea_bot`) por Webhook
+- Implementado y verificado en `https://kortea.adgg.uk/api/telegram/webhook`: validación `X-Telegram-Bot-Api-Secret-Token`, vinculación en 1 clic desde `/panel` (`POST /api/panel/telegram/link-token` → `https://t.me/kortea_bot?start=<token>`), alertas instantáneas al recibir citas `PENDING` con botones inline (`✅ Aceptar`, `🕒 Mover +30 min`, `❌ Rechazar`), edición de mensaje tras respuesta y comandos `/hoy`, `/caja`, `/venta <monto> <concepto>`, `/gasto <monto> <concepto>`, `/cerrar`, `/abrir` y `/ayuda`.
 
-### FASE 4: Planes ($0 / $50 / $150), Mini-Marketplace de Productos en Tienda y Caja, y Super Admin (`/admin`)
+### FASE 4 (Siguiente a construir): Planes ($0 / $50 / $150), Mini-Marketplace de Productos en Tienda y Caja, y Super Admin (`/admin`)
 - **Middleware de límites por plan (`FREE`, `BASIC`, `PRO`):**
   - `shop_staff`: 1 en `FREE`, hasta 2 en `BASIC`, ilimitados en `PRO` (+ vista `/silla` para barberos secundarios).
   - Reportes de Caja: `today` en `FREE`, `week` (7 días) en `BASIC`, `month`/`year`/comisiones por barbero/exportación CSV en `PRO`.
@@ -197,8 +195,9 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
   - Tabla `ad_banners` (`PUBLIC_FREE_SHOP` y `OWNER_FREE_DASHBOARD`) visible solo en negocios `FREE`.
   - Panel `/admin` para activar pagos manuales SPEI (`subscriptions_log`), aplicar *Graceful Downgrade* si vence `plan_expires_at`, gestionar banners e inspeccionar los 6 KPIs semanales.
 
-### FASE 5: Pulido Visual (UI/UX y Códigos de Colores), PWA y Cierre Producción
+### FASE 5: Pulido Visual (UI/UX y Códigos de Colores), Geolocalización, PWA y Cierre Producción
 - Definir junto con el usuario la paleta cromática definitiva y códigos de color de marca (estética urbana barbería vs. neutra estética/salón), mejorar transiciones y *bottom sheets* en móvil, activar barra animada de meta diaria en Caja.
+- Geolocalización *"Cerca de mí"* ($0 APIs pagadas): botón GPS en el perfil (`/panel`) + extracción automática de coordenadas por regex de `maps_url`.
 - Configurar `vite-plugin-pwa` (manifiesto instalable en Android/iOS + Web Push VAPID gratuito de respaldo) y páginas legales (`/terminos`, `/privacidad`).
 
 ---

@@ -17,7 +17,8 @@ import {
   MessageCircle,
   FileText,
   Printer,
-  RotateCcw
+  RotateCcw,
+  Send
 } from 'lucide-react';
 import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
@@ -59,6 +60,8 @@ interface OverviewData {
     description: string | null;
     slotIntervalMin: number;
     isClosedRestOfToday: boolean;
+    telegramConnected: boolean;
+    telegramBotUsername: string | null;
     loyaltyTargetVisits: number;
     loyaltyEnabled: boolean;
     loyaltyRewardText: string;
@@ -145,6 +148,8 @@ export function OwnerPanelPage() {
   const [loading, setLoading] = useState(true);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pngQrDataUrl, setPngQrDataUrl] = useState('');
+  const [tgBusy, setTgBusy] = useState(false);
+  const [tgPendingLink, setTgPendingLink] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -699,6 +704,49 @@ export function OwnerPanelPage() {
     win.document.close();
   }
 
+  async function connectTelegram() {
+    setTgBusy(true);
+    setError('');
+    try {
+      const res = await apiRequest<{
+        token: string;
+        botUsername: string | null;
+        deepLink: string | null;
+      }>('/api/panel/telegram/link-token', { method: 'POST' }, true);
+
+      if (res.deepLink) {
+        setTgPendingLink(res.deepLink);
+        window.open(res.deepLink, '_blank', 'noopener');
+        setMsg(
+          'Se abrió Telegram. Toca "Iniciar / Start" en el chat del bot y luego presiona "Ya vinculé mi Telegram".'
+        );
+      } else {
+        setMsg(
+          `Token de vinculación generado (${res.token}), pero falta configurar TELEGRAM_BOT_USERNAME en el servidor.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo generar el enlace de Telegram.');
+    } finally {
+      setTgBusy(false);
+    }
+  }
+
+  async function disconnectTelegram() {
+    setTgBusy(true);
+    setError('');
+    try {
+      await apiRequest('/api/panel/telegram/disconnect', { method: 'POST' }, true);
+      setTgPendingLink(null);
+      setMsg('Telegram desvinculado de tu negocio.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo desvincular Telegram.');
+    } finally {
+      setTgBusy(false);
+    }
+  }
+
   function logout() {
     setAuthToken(null);
     navigate('/');
@@ -732,6 +780,25 @@ export function OwnerPanelPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {overview.shop.telegramConnected ? (
+            <button
+              type="button"
+              onClick={() => setTab('QR')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition"
+            >
+              <Send className="w-3.5 h-3.5" /> Telegram activo
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={tgBusy}
+              onClick={connectTelegram}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-sky-600 bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-60 transition"
+            >
+              <Send className="w-3.5 h-3.5" /> {tgBusy ? 'Conectando...' : 'Conectar Telegram'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={toggleCloseToday}
@@ -754,6 +821,31 @@ export function OwnerPanelPage() {
           </button>
         </div>
       </div>
+
+      {tgPendingLink && !overview.shop.telegramConnected && (
+        <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong>Paso final en Telegram:</strong> Abre el bot, presiona <strong>Iniciar / Start</strong> y luego actualiza aquí.
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={tgPendingLink}
+              target="_blank"
+              rel="noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-semibold"
+            >
+              Abrir bot en Telegram
+            </a>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="px-3 py-1.5 rounded-lg border border-sky-300 bg-white font-semibold text-sky-900"
+            >
+              Ya presioné Iniciar
+            </button>
+          </div>
+        </div>
+      )}
 
       {msg && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex justify-between items-center">
@@ -1584,30 +1676,92 @@ export function OwnerPanelPage() {
       {/* TAB 4: PROFILE & QR */}
       {tab === 'QR' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-          <div className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-4 text-center">
-            <h2 className="text-sm font-bold text-stone-900">Tu Código QR para el Espejo</h2>
-            <img
-              src={pngQrDataUrl || overview.qr.qrDataUrl}
-              alt="Código QR Kortea"
-              className="w-48 h-48 mx-auto rounded-xl border border-stone-200 p-2 bg-white"
-            />
-            <div className="text-xs space-y-1 text-stone-600">
-              {overview.qr.code && (
-                <div>
-                  Sticker asignado: <strong>#{overview.qr.code}</strong> • Escaneos: <strong>{overview.qr.scansCount}</strong>
+          <div className="md:col-span-5 space-y-5">
+            <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4 text-center">
+              <h2 className="text-sm font-bold text-stone-900">Tu Código QR para el Espejo</h2>
+              <img
+                src={pngQrDataUrl || overview.qr.qrDataUrl}
+                alt="Código QR Kortea"
+                className="w-48 h-48 mx-auto rounded-xl border border-stone-200 p-2 bg-white"
+              />
+              <div className="text-xs space-y-1 text-stone-600">
+                {overview.qr.code && (
+                  <div>
+                    Sticker asignado: <strong>#{overview.qr.code}</strong> • Escaneos: <strong>{overview.qr.scansCount}</strong>
+                  </div>
+                )}
+                <div className="font-mono text-[11px] bg-stone-50 p-2 rounded-lg break-all border border-stone-200">
+                  {overview.qr.publicUrl}
                 </div>
+              </div>
+              <a
+                href={pngQrDataUrl || overview.qr.qrDataUrl}
+                download={`kortea-qr-${overview.shop.slug}.${pngQrDataUrl ? 'png' : 'svg'}`}
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" /> Descargar imagen QR para imprimir
+              </a>
+            </div>
+
+            <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                  <Send className="w-4 h-4 text-sky-600" /> Bot de Telegram
+                </h2>
+                <span
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                    overview.shop.telegramConnected
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-stone-100 text-stone-600'
+                  }`}
+                >
+                  {overview.shop.telegramConnected ? 'Conectado' : 'Sin conectar'}
+                </span>
+              </div>
+              <p className="text-xs text-stone-600">
+                Recibe nuevas citas al instante con botones para <strong>Aceptar</strong>,{' '}
+                <strong>Mover +30 min</strong> o <strong>Rechazar</strong> sin abrir el navegador.
+              </p>
+
+              {overview.shop.telegramConnected ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={tgBusy}
+                    onClick={connectTelegram}
+                    className="flex-1 py-2 px-3 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                  >
+                    Re-vincular otro chat
+                  </button>
+                  <button
+                    type="button"
+                    disabled={tgBusy}
+                    onClick={disconnectTelegram}
+                    className="py-2 px-3 rounded-xl border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    Desconectar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={tgBusy}
+                  onClick={connectTelegram}
+                  className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" /> {tgBusy ? 'Generando enlace...' : 'Conectar Telegram en 1 clic'}
+                </button>
               )}
-              <div className="font-mono text-[11px] bg-stone-50 p-2 rounded-lg break-all border border-stone-200">
-                {overview.qr.publicUrl}
+
+              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-700 space-y-1">
+                <div className="font-bold text-stone-900">Comandos rápidos en el chat:</div>
+                <div><code>/hoy</code> • Agenda del día</div>
+                <div><code>/caja</code> • Resumen de entradas/salidas</div>
+                <div><code>/venta 150 Corte</code> • Venta rápida sin cita</div>
+                <div><code>/gasto 80 Navajas</code> • Registrar gasto</div>
+                <div><code>/cerrar</code> y <code>/abrir</code> • Cierre de emergencia</div>
               </div>
             </div>
-            <a
-              href={pngQrDataUrl || overview.qr.qrDataUrl}
-              download={`kortea-qr-${overview.shop.slug}.${pngQrDataUrl ? 'png' : 'svg'}`}
-              className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold"
-            >
-              <Download className="w-3.5 h-3.5" /> Descargar imagen QR para imprimir
-            </a>
           </div>
 
           <form onSubmit={saveProfile} className="md:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">

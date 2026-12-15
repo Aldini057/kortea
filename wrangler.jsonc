@@ -30,6 +30,7 @@
     }
   ],
   "vars": {
-    "TZ": "America/Mexico_City"
+    "TZ": "America/Mexico_City",
+    "TELEGRAM_BOT_USERNAME": "kortea_bot"
   }
 }

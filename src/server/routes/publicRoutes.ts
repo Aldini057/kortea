@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import { nowIso, query, type Env } from '../db.js';
 import { requireClientAuth } from '../auth.js';
+import { notifyShopNewAppointmentTelegram } from '../telegram.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 import {
   calculateAvailableSlots,
@@ -386,17 +387,21 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const shopRes = await query<{
       id: string;
+      name: string;
       slot_interval_min: number;
       closed_today_override: string | null;
-    }>(c.env.DB, `SELECT id, slot_interval_min, closed_today_override FROM shops WHERE slug = ?`, [
-      slug
-    ]);
+      telegram_chat_id: string | null;
+    }>(
+      c.env.DB,
+      `SELECT id, name, slot_interval_min, closed_today_override, telegram_chat_id FROM shops WHERE slug = ?`,
+      [slug]
+    );
     const shop = shopRes.rows[0];
     if (!shop) return c.json({ error: 'Negocio no encontrado.' }, 404);
 
-    const svcRes = await query<{ id: string; duration_min: number; price_mxn: number }>(
+    const svcRes = await query<{ id: string; name: string; duration_min: number; price_mxn: number }>(
       c.env.DB,
-      `SELECT id, duration_min, price_mxn FROM services WHERE id = ? AND shop_id = ? AND is_active = 1`,
+      `SELECT id, name, duration_min, price_mxn FROM services WHERE id = ? AND shop_id = ? AND is_active = 1`,
       [serviceId, shop.id]
     );
     const service = svcRes.rows[0];
@@ -488,6 +493,27 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         Number(service.price_mxn)
       ]
     );
+
+    if (shop.telegram_chat_id && c.env.TELEGRAM_BOT_TOKEN?.trim()) {
+      const tgPromise = notifyShopNewAppointmentTelegram(c.env, {
+        chatId: shop.telegram_chat_id,
+        shopName: shop.name,
+        appointmentId: apptId,
+        clientName,
+        clientPhone,
+        clientNotes,
+        serviceName: service.name,
+        quotedTotalMxn: Number(service.price_mxn),
+        date,
+        startTime: chosenSlot.startTime,
+        endTime: chosenSlot.endTime
+      });
+      try {
+        c.executionCtx.waitUntil(tgPromise);
+      } catch {
+        void tgPromise;
+      }
+    }
 
     return c.json(
       {
