@@ -87,6 +87,7 @@ export async function notifyShopNewAppointmentTelegram(
     date: string;
     startTime: string;
     endTime: string;
+    extrasText?: string | null;
   }
 ): Promise<boolean> {
   const lines = [
@@ -99,6 +100,9 @@ export async function notifyShopNewAppointmentTelegram(
     `🕒 <b>Horario:</b> ${formatTime12h(params.startTime)} – ${formatTime12h(params.endTime)}`
   ];
 
+  if (params.extrasText?.trim()) {
+    lines.push(`🛍️ <b>Apartado/Promo:</b> ${escapeHtml(params.extrasText.trim())}`);
+  }
   if (params.clientNotes?.trim()) {
     lines.push(`📝 <b>Nota:</b> ${escapeHtml(params.clientNotes.trim())}`);
   }

@@ -8,6 +8,8 @@ import { AuthPage } from './pages/AuthPage.js';
 import { OwnerPanelPage } from './pages/OwnerPanelPage.js';
 import { ClientAuthPage } from './pages/ClientAuthPage.js';
 import { ClientDashboardPage } from './pages/ClientDashboardPage.js';
+import { StaffChairPage } from './pages/StaffChairPage.js';
+import { AdminPanelPage } from './pages/AdminPanelPage.js';
 import {
   clientApiRequest,
   formatDateFriendly,
@@ -217,6 +219,8 @@ export function App() {
             <Route path="/acceso" element={<AuthPage mode="login" />} />
             <Route path="/registro" element={<AuthPage mode="register" />} />
             <Route path="/panel" element={<OwnerPanelPage />} />
+            <Route path="/silla" element={<StaffChairPage />} />
+            <Route path="/admin" element={<AdminPanelPage />} />
             <Route path="/c/:id" element={<AppointmentTrackPage />} />
             <Route path="/:slug" element={<ShopProfilePage />} />
           </Routes>

@@ -1,27 +1,55 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Calendar,
   Check,
-  X,
   Clock,
-  QrCode,
-  Scissors,
-  Power,
-  ExternalLink,
-  LogOut,
-  Trash2,
-  Plus,
+  Crown,
   Download,
-  Wallet,
-  MessageCircle,
+  ExternalLink,
   FileText,
+  Lock,
+  LogOut,
+  Megaphone,
+  MessageCircle,
+  Plus,
+  Power,
   Printer,
+  QrCode,
   RotateCcw,
-  Send
+  Scissors,
+  Send,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  Wallet,
+  X
 } from 'lucide-react';
 import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
+import { uploadCompressedImage } from '../imageCompress.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
+
+interface PlanCapabilities {
+  maxStaff: number;
+  maxProducts: number;
+  allowInventory: boolean;
+  allowPromotions: boolean;
+  cashPeriods: Array<'today' | 'week' | 'month' | 'year'>;
+  allowStaffCommissions: boolean;
+  allowCsvExport: boolean;
+  allowNoShowDetector: boolean;
+  showAds: boolean;
+}
+
+interface ReservedProductRow {
+  productId: string;
+  productName: string;
+  qty: number;
+  unitPriceMxn: number;
+}
 
 interface ApptRow {
   id: string;
@@ -39,8 +67,24 @@ interface ApptRow {
   serviceName: string;
   serviceDuration: number;
   staffName: string;
+  promoTitle?: string | null;
+  reservedProducts?: ReservedProductRow[];
+  createdAt?: string;
   isRegisteredClient?: boolean;
   completedVisitsCount?: number;
+  noShowCount?: number;
+  noShowHint?: boolean;
+  isPhoneBlocked?: boolean;
+}
+
+interface AdBannerData {
+  id: string;
+  sponsorName: string;
+  headline: string;
+  subtext: string | null;
+  ctaLabel: string;
+  imageUrl: string | null;
+  clickUrl: string;
 }
 
 interface OverviewData {
@@ -51,7 +95,14 @@ interface OverviewData {
     slug: string;
     name: string;
     category: string;
-    planTier: string;
+    planTier: 'FREE' | 'BASIC' | 'PRO';
+    storedPlanTier?: string;
+    planExpiresAt?: string | null;
+    graceEndsAt?: string | null;
+    inGracePeriod?: boolean;
+    isExpiredDowngrade?: boolean;
+    capabilities: PlanCapabilities;
+    isVerified: boolean;
     municipality: string;
     neighborhood: string;
     addressLine: string;
@@ -66,6 +117,7 @@ interface OverviewData {
     loyaltyEnabled: boolean;
     loyaltyRewardText: string;
   };
+  adBanner: AdBannerData | null;
   qr: {
     code: string | null;
     scansCount: number;
@@ -86,6 +138,50 @@ interface ServiceRow {
   isActive: boolean;
 }
 
+interface ProductRow {
+  id: string;
+  name: string;
+  category: string;
+  description: string | null;
+  imageUrl: string | null;
+  priceMxn: number;
+  costMxn: number | null;
+  trackInventory: boolean;
+  stockQty: number;
+  lowStockAlert: number;
+  isActive: boolean;
+  lowStock: boolean;
+}
+
+interface PromotionRow {
+  id: string;
+  title: string;
+  description: string | null;
+  serviceId: string;
+  serviceName: string;
+  includedProductId: string | null;
+  includedProductName: string | null;
+  regularPriceMxn: number;
+  promoPriceMxn: number;
+  validUntil: string | null;
+  isActive: boolean;
+}
+
+interface StaffRow {
+  id: string;
+  displayName: string;
+  isOwnerChair: boolean;
+  isActive: boolean;
+  pinCode: string;
+  commissionPct: number;
+}
+
+interface BlockedPhoneRow {
+  phone: string;
+  reason: string | null;
+  created_at: string;
+}
+
 interface ScheduleRow {
   day_of_week: number;
   open_time: string;
@@ -97,6 +193,8 @@ interface ScheduleRow {
 
 interface CashMovementRow {
   id: string;
+  staffId?: string | null;
+  staffName?: string | null;
   appointmentId?: string | null;
   type: 'IN' | 'OUT';
   category: string;
@@ -110,6 +208,9 @@ interface CashMovementRow {
 
 interface CashSummary {
   date: string;
+  period: 'today' | 'week' | 'month' | 'year';
+  startDate: string;
+  endDate: string;
   totalIn: number;
   totalOut: number;
   netCash: number;
@@ -119,6 +220,25 @@ interface CashSummary {
   outByMethod: { CASH: number; TRANSFER: number; CARD: number };
   weekMovementsCount: number;
   movements: CashMovementRow[];
+  dailySeries: Array<{
+    date: string;
+    totalIn: number;
+    totalOut: number;
+    netCash: number;
+    movementsCount: number;
+  }>;
+  staffBreakdown: Array<{
+    staffId: string;
+    displayName: string;
+    isOwnerChair: boolean;
+    commissionPct: number;
+    grossInMxn: number;
+    servicesCount: number;
+    commissionPayableMxn: number;
+    shopRetainedMxn: number;
+  }>;
+  expenseByCategory: Array<{ category: string; amountMxn: number }>;
+  topProducts: Array<{ name: string; qtySold: number; revenueMxn: number }>;
 }
 
 const CASH_CATEGORY_LABELS: Record<string, string> = {
@@ -137,14 +257,31 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   CARD: 'Tarjeta'
 };
 
+const PRODUCT_CAT_LABELS: Record<string, string> = {
+  STYLING: 'Cera / Gel / Pomada',
+  BEARD: 'Cuidado de Barba',
+  HAIR: 'Cabello / Shampoo',
+  SKINCARE: 'Cuidado Facial',
+  OTHER: 'Otro'
+};
+
 export function OwnerPanelPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'AGENDA' | 'CASH' | 'SERVICES' | 'SCHEDULES' | 'QR'>('AGENDA');
+  const [tab, setTab] = useState<
+    'AGENDA' | 'CASH' | 'STORE' | 'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR'
+  >('AGENDA');
   const [selectedDate, setSelectedDate] = useState('');
+  const [cashPeriod, setCashPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
+
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [cashSummary, setCashSummary] = useState<CashSummary | null>(null);
   const [services, setServices] = useState<ServiceRow[]>([]);
+  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [promotions, setPromotions] = useState<PromotionRow[]>([]);
+  const [staffList, setStaffList] = useState<StaffRow[]>([]);
+  const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneRow[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pngQrDataUrl, setPngQrDataUrl] = useState('');
@@ -163,20 +300,50 @@ export function OwnerPanelPage() {
   const [chargeAmount, setChargeAmount] = useState<number>(150);
   const [chargeMethod, setChargeMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
   const [chargeExtra, setChargeExtra] = useState('');
+  const [chargeExtraProducts, setChargeExtraProducts] = useState<
+    Array<{ productId: string; name: string; priceMxn: number; qty: number }>
+  >([]);
 
-  // Cash register quick forms
+  // Cash register quick forms (including registered product selection)
   const [walkInCategory, setWalkInCategory] = useState<'WALK_IN_SERVICE' | 'PRODUCT_SALE'>(
     'WALK_IN_SERVICE'
   );
+  const [walkInProductId, setWalkInProductId] = useState<string>('');
+  const [walkInQty, setWalkInQty] = useState<number>(1);
+  const [walkInStaffId, setWalkInStaffId] = useState<string>('');
   const [walkInConcept, setWalkInConcept] = useState('Corte sin cita');
   const [walkInAmount, setWalkInAmount] = useState<number>(150);
   const [walkInMethod, setWalkInMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
+
   const [expConcept, setExpConcept] = useState('');
   const [expAmount, setExpAmount] = useState<number>(0);
   const [expCategory, setExpCategory] = useState<
     'SUPPLIES' | 'RENT_UTILITIES' | 'STAFF_PAY' | 'OTHER_EXPENSE'
   >('SUPPLIES');
   const [expMethod, setExpMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
+
+  // Mi Tienda product & promo forms
+  const [prodName, setProdName] = useState('');
+  const [prodCategory, setProdCategory] = useState('STYLING');
+  const [prodPrice, setProdPrice] = useState(140);
+  const [prodCost, setProdCost] = useState<string>('');
+  const [prodDesc, setProdDesc] = useState('');
+  const [prodImageUrl, setProdImageUrl] = useState('');
+  const [prodTrackInv, setProdTrackInv] = useState(true);
+  const [prodStockQty, setProdStockQty] = useState(6);
+  const [prodLowAlert, setProdLowAlert] = useState(2);
+  const [uploadingProdImg, setUploadingProdImg] = useState(false);
+
+  const [promoTitle, setPromoTitle] = useState('');
+  const [promoServiceId, setPromoServiceId] = useState('');
+  const [promoProductId, setPromoProductId] = useState('');
+  const [promoPrice, setPromoPrice] = useState(240);
+  const [promoUntil, setPromoUntil] = useState('');
+
+  // Staff form
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffPin, setNewStaffPin] = useState('');
+  const [newStaffComm, setNewStaffComm] = useState(50);
 
   // New service form
   const [newSvcName, setNewSvcName] = useState('');
@@ -197,13 +364,14 @@ export function OwnerPanelPage() {
   const [profLoyaltyTarget, setProfLoyaltyTarget] = useState(9);
   const [profLoyaltyReward, setProfLoyaltyReward] = useState('10° corte gratis');
 
-  async function loadAll(dateOverride?: string) {
+  async function loadAll(dateOverride?: string, periodOverride?: typeof cashPeriod) {
     if (!getAuthToken()) {
       navigate('/acceso');
       return;
     }
     try {
       const qDate = dateOverride || selectedDate;
+      const targetPeriod = periodOverride || cashPeriod;
       const ov = await apiRequest<OverviewData>(
         `/api/panel/overview${qDate ? `?date=${encodeURIComponent(qDate)}` : ''}`,
         {},
@@ -225,14 +393,29 @@ export function OwnerPanelPage() {
       setProfLoyaltyTarget(ov.shop.loyaltyTargetVisits || 9);
       setProfLoyaltyReward(ov.shop.loyaltyRewardText || '10° corte gratis');
 
-      const [svRes, scRes, cashRes] = await Promise.all([
+      const allowedPeriod = ov.shop.capabilities.cashPeriods.includes(targetPeriod)
+        ? targetPeriod
+        : 'today';
+      if (allowedPeriod !== cashPeriod) setCashPeriod(allowedPeriod);
+
+      const [svRes, scRes, cashRes, prRes, promoRes, stRes, blkRes] = await Promise.all([
         apiRequest<{ services: ServiceRow[] }>('/api/panel/services', {}, true),
         apiRequest<{ schedules: ScheduleRow[] }>('/api/panel/schedules', {}, true),
-        apiRequest<CashSummary>('/api/panel/cash/summary?period=today', {}, true)
+        apiRequest<CashSummary>(`/api/panel/cash/summary?period=${allowedPeriod}`, {}, true),
+        apiRequest<{ products: ProductRow[] }>('/api/panel/products', {}, true),
+        apiRequest<{ promotions: PromotionRow[] }>('/api/panel/promotions', {}, true),
+        apiRequest<{ staff: StaffRow[] }>('/api/panel/staff', {}, true),
+        apiRequest<{ blockedPhones: BlockedPhoneRow[] }>('/api/panel/blocked-phones', {}, true)
       ]);
       setServices(svRes.services);
+      if (!promoServiceId && svRes.services[0]) setPromoServiceId(svRes.services[0].id);
       setSchedules(scRes.schedules);
       setCashSummary(cashRes);
+      setProducts(prRes.products);
+      setPromotions(promoRes.promotions);
+      setStaffList(stRes.staff);
+      if (!walkInStaffId && stRes.staff[0]) setWalkInStaffId(stRes.staff[0].id);
+      setBlockedPhones(blkRes.blockedPhones);
       setError('');
     } catch (err) {
       const m = err instanceof Error ? err.message : 'Sesión inválida';
@@ -290,11 +473,23 @@ export function OwnerPanelPage() {
       setRejectId(null);
       setChargeId(null);
       setChargeExtra('');
+      setChargeExtraProducts([]);
       setMsg(toast);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al procesar cita.');
     }
+  }
+
+  function addExtraProductToCharge(prod: ProductRow) {
+    setChargeExtraProducts((prev) => {
+      const existing = prev.find((p) => p.productId === prod.id);
+      if (existing) {
+        return prev.map((p) => (p.productId === prod.id ? { ...p, qty: p.qty + 1 } : p));
+      }
+      return [...prev, { productId: prod.id, name: prod.name, priceMxn: prod.priceMxn, qty: 1 }];
+    });
+    setChargeAmount((prev) => Number((prev + prod.priceMxn).toFixed(2)));
   }
 
   async function completeCharge(id: string) {
@@ -306,13 +501,18 @@ export function OwnerPanelPage() {
           body: JSON.stringify({
             finalAmountMxn: chargeAmount,
             paymentMethod: chargeMethod,
-            extraNote: chargeExtra.trim() || undefined
+            extraNote: chargeExtra.trim() || undefined,
+            extraProducts: chargeExtraProducts.map((p) => ({
+              productId: p.productId,
+              qty: p.qty
+            }))
           })
         },
         true
       );
       setChargeId(null);
       setChargeExtra('');
+      setChargeExtraProducts([]);
       setMsg(`+$${chargeAmount} MXN cobrados y sumados a la Caja del Día.`);
       await loadAll();
     } catch (err) {
@@ -338,108 +538,77 @@ export function OwnerPanelPage() {
     }
   }
 
-  async function addService(e: FormEvent) {
-    e.preventDefault();
+  async function blockClientPhone(phone: string) {
     try {
       await apiRequest(
-        '/api/panel/services',
+        '/api/panel/blocked-phones',
         {
           method: 'POST',
-          body: JSON.stringify({
-            name: newSvcName,
-            durationMin: Number(newSvcDuration),
-            priceMxn: Number(newSvcPrice)
-          })
+          body: JSON.stringify({ phone, reason: 'Bloqueado desde Agenda Kortea' })
         },
         true
       );
-      setNewSvcName('');
-      setMsg('Servicio agregado a tu catálogo.');
+      setMsg(`Teléfono ${phone} bloqueado para futuras solicitudes.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al agregar servicio.');
+      setError(err instanceof Error ? err.message : 'No se pudo bloquear el número.');
     }
   }
 
-  async function deleteService(id: string) {
+  async function unblockPhone(phone: string) {
     try {
-      await apiRequest(`/api/panel/services/${id}`, { method: 'DELETE' }, true);
-      setMsg('Servicio eliminado/pausado.');
+      await apiRequest(`/api/panel/blocked-phones/${phone}`, { method: 'DELETE' }, true);
+      setMsg(`Teléfono ${phone} desbloqueado.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo eliminar.');
+      setError(err instanceof Error ? err.message : 'No se pudo desbloquear.');
     }
   }
 
-  async function reactivateService(id: string) {
+  async function changeCashPeriod(nextPeriod: typeof cashPeriod) {
     try {
-      await apiRequest(
-        `/api/panel/services/${id}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ isActive: true })
-        },
+      const data = await apiRequest<CashSummary>(
+        `/api/panel/cash/summary?period=${nextPeriod}`,
+        {},
         true
       );
-      setMsg('Servicio reactivado en tu catálogo.');
-      await loadAll();
+      setCashPeriod(nextPeriod);
+      setCashSummary(data);
+      setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo reactivar.');
+      setError(err instanceof Error ? err.message : 'Actualiza tu plan para ver este periodo.');
     }
   }
 
-  async function saveSchedules() {
+  async function downloadCashCsv() {
     try {
-      await apiRequest(
-        '/api/panel/schedules',
-        {
-          method: 'PUT',
-          body: JSON.stringify({ schedules })
-        },
-        true
-      );
-      setMsg('Horarios semanales guardados correctamente.');
-      await loadAll();
+      const token = getAuthToken();
+      const res = await fetch(`/api/panel/cash/export.csv?period=${cashPeriod}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(j.error || 'No se pudo exportar CSV.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kortea-caja-${overview?.shop.slug || 'local'}-${cashPeriod}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setMsg('Archivo CSV descargado para Excel.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al guardar horarios.');
-    }
-  }
-
-  async function saveProfile(e: FormEvent) {
-    e.preventDefault();
-    try {
-      await apiRequest(
-        '/api/panel/profile',
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            name: profName,
-            category: profCategory,
-            municipality: profMunicipality,
-            neighborhood: profNeighborhood,
-            addressLine: profAddress,
-            mapsUrl: profMapsUrl,
-            phoneWhatsapp: profPhone,
-            description: profDesc,
-            slotIntervalMin: Number(profSlotInterval),
-            loyaltyEnabled: profLoyaltyEnabled,
-            loyaltyTargetVisits: Number(profLoyaltyTarget),
-            loyaltyRewardText: profLoyaltyReward
-          })
-        },
-        true
-      );
-      setMsg('Perfil y preferencias actualizadas.');
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo actualizar.');
+      setError(err instanceof Error ? err.message : 'Error al exportar CSV.');
     }
   }
 
   async function addWalkIn(e: FormEvent) {
     e.preventDefault();
     try {
-      await apiRequest(
+      const res = await apiRequest<{ stockRemaining?: number | null }>(
         '/api/panel/cash/walk-in',
         {
           method: 'POST',
@@ -447,12 +616,23 @@ export function OwnerPanelPage() {
             concept: walkInConcept,
             amountMxn: Number(walkInAmount),
             paymentMethod: walkInMethod,
-            category: walkInCategory
+            category: walkInCategory,
+            productId: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInProductId : undefined,
+            qty: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInQty : 1,
+            staffId: walkInStaffId || undefined
           })
         },
         true
       );
-      setMsg(`+$${walkInAmount} MXN registrados en Caja del Día.`);
+      setMsg(
+        `+$${walkInAmount} MXN registrados en Caja del Día.${
+          res.stockRemaining !== null && res.stockRemaining !== undefined
+            ? ` (Quedan ${res.stockRemaining} pzas en stock)`
+            : ''
+        }`
+      );
+      setWalkInProductId('');
+      setWalkInQty(1);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar la venta.');
@@ -494,6 +674,258 @@ export function OwnerPanelPage() {
     }
   }
 
+  // --- MI TIENDA (Products & Promotions) ---
+  async function handleProductPhoto(file: File) {
+    setUploadingProdImg(true);
+    setError('');
+    try {
+      const up = await uploadCompressedImage(file, 'owner', {
+        maxWidth: 640,
+        maxHeight: 640,
+        squareCrop: true
+      });
+      setProdImageUrl(up.url);
+      setMsg(`Foto optimizada a ${(up.sizeBytes / 1024).toFixed(1)} KB (.webp).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al comprimir/subir foto.');
+    } finally {
+      setUploadingProdImg(false);
+    }
+  }
+
+  async function addProduct(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/products',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: prodName,
+            category: prodCategory,
+            description: prodDesc,
+            imageUrl: prodImageUrl || undefined,
+            priceMxn: Number(prodPrice),
+            costMxn: prodCost ? Number(prodCost) : undefined,
+            trackInventory: prodTrackInv,
+            stockQty: Number(prodStockQty),
+            lowStockAlert: Number(prodLowAlert)
+          })
+        },
+        true
+      );
+      setProdName('');
+      setProdDesc('');
+      setProdCost('');
+      setProdImageUrl('');
+      setMsg('Producto guardado en Mi Tienda y ya disponible en Caja.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el producto.');
+    }
+  }
+
+  async function adjustProductStock(id: string, delta: number) {
+    try {
+      await apiRequest(
+        `/api/panel/products/${id}/stock`,
+        { method: 'PATCH', body: JSON.stringify({ delta }) },
+        true
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo ajustar inventario.');
+    }
+  }
+
+  async function deleteProduct(id: string) {
+    try {
+      await apiRequest(`/api/panel/products/${id}`, { method: 'DELETE' }, true);
+      setMsg('Producto pausado / eliminado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar.');
+    }
+  }
+
+  async function reactivateProduct(id: string) {
+    try {
+      await apiRequest(
+        `/api/panel/products/${id}`,
+        { method: 'PUT', body: JSON.stringify({ isActive: true }) },
+        true
+      );
+      setMsg('Producto reactivado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo reactivar.');
+    }
+  }
+
+  async function addPromotion(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/promotions',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: promoTitle,
+            serviceId: promoServiceId,
+            includedProductId: promoProductId || null,
+            promoPriceMxn: Number(promoPrice),
+            validUntil: promoUntil || null
+          })
+        },
+        true
+      );
+      setPromoTitle('');
+      setPromoUntil('');
+      setMsg('Combo promocional activado en tu perfil público.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo crear el combo.');
+    }
+  }
+
+  async function deletePromotion(id: string) {
+    try {
+      await apiRequest(`/api/panel/promotions/${id}`, { method: 'DELETE' }, true);
+      setMsg('Promoción eliminada.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al eliminar combo.');
+    }
+  }
+
+  // --- STAFF CHAIRS ---
+  async function addStaffMember(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/staff',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: newStaffName,
+            pinCode: newStaffPin || undefined,
+            commissionPct: Number(newStaffComm)
+          })
+        },
+        true
+      );
+      setNewStaffName('');
+      setNewStaffPin('');
+      setMsg('Nueva silla / barbero agregado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo agregar barbero.');
+    }
+  }
+
+  async function deleteStaffMember(id: string) {
+    try {
+      await apiRequest(`/api/panel/staff/${id}`, { method: 'DELETE' }, true);
+      setMsg('Silla pausada / eliminada.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar.');
+    }
+  }
+
+  // --- SERVICES / SCHEDULES / PROFILE / TELEGRAM ---
+  async function addService(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/services',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: newSvcName,
+            durationMin: Number(newSvcDuration),
+            priceMxn: Number(newSvcPrice)
+          })
+        },
+        true
+      );
+      setNewSvcName('');
+      setMsg('Servicio agregado a tu catálogo.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al agregar servicio.');
+    }
+  }
+
+  async function deleteService(id: string) {
+    try {
+      await apiRequest(`/api/panel/services/${id}`, { method: 'DELETE' }, true);
+      setMsg('Servicio eliminado/pausado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar.');
+    }
+  }
+
+  async function reactivateService(id: string) {
+    try {
+      await apiRequest(
+        `/api/panel/services/${id}`,
+        { method: 'PUT', body: JSON.stringify({ isActive: true }) },
+        true
+      );
+      setMsg('Servicio reactivado en tu catálogo.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo reactivar.');
+    }
+  }
+
+  async function saveSchedules() {
+    try {
+      await apiRequest(
+        '/api/panel/schedules',
+        { method: 'PUT', body: JSON.stringify({ schedules }) },
+        true
+      );
+      setMsg('Horarios semanales guardados correctamente.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al guardar horarios.');
+    }
+  }
+
+  async function saveProfile(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest(
+        '/api/panel/profile',
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: profName,
+            category: profCategory,
+            municipality: profMunicipality,
+            neighborhood: profNeighborhood,
+            addressLine: profAddress,
+            mapsUrl: profMapsUrl,
+            phoneWhatsapp: profPhone,
+            description: profDesc,
+            slotIntervalMin: Number(profSlotInterval),
+            loyaltyEnabled: profLoyaltyEnabled,
+            loyaltyTargetVisits: Number(profLoyaltyTarget),
+            loyaltyRewardText: profLoyaltyReward
+          })
+        },
+        true
+      );
+      setMsg('Perfil y preferencias actualizadas.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar.');
+    }
+  }
+
   function openWhatsAppClose() {
     if (!overview || !cashSummary) return;
     const phone = overview.shop.phoneWhatsapp.replace(/\D/g, '').slice(-10);
@@ -506,7 +938,7 @@ export function OwnerPanelPage() {
       `  • Transferencia SPEI: $${cashSummary.byMethod.TRANSFER}`,
       `  • Tarjeta: $${cashSummary.byMethod.CARD}`,
       `Salidas / Gastos: -$${cashSummary.totalOut} MXN`,
-      `*DINERO LIBRE HOY: $${cashSummary.netCash} MXN*`,
+      `*DINERO LIBRE: $${cashSummary.netCash} MXN*`,
       `Efectivo fisico en cajon: $${cashSummary.cashInDrawer} MXN`,
       `Clientes atendidos: ${cashSummary.clientsCount}`,
       `------------------------`,
@@ -537,22 +969,19 @@ export function OwnerPanelPage() {
       doc.setFontSize(10);
       doc.setTextColor(87, 83, 78);
       doc.text(
-        `Kortea GDL • Cierre Diario de Caja • ${overview.shop.neighborhood}, ${overview.shop.municipality}`,
+        `Kortea GDL • Corte de Caja (${cashSummary.startDate} al ${cashSummary.endDate})`,
         marginX,
         y
       );
-      y += 14;
-      doc.text(`Fecha de corte: ${cashSummary.date} (Hora Guadalajara)`, marginX, y);
       y += 22;
 
-      // Summary 4 cards
       const boxGap = 10;
       const boxW = (contentWidth - boxGap * 3) / 4;
       const boxH = 54;
       const summaryCards = [
-        { label: 'Entradas Hoy', val: `+$${cashSummary.totalIn} MXN` },
+        { label: 'Entradas', val: `+$${cashSummary.totalIn} MXN` },
         { label: 'Salidas / Gastos', val: `-$${cashSummary.totalOut} MXN` },
-        { label: 'Dinero Libre Hoy', val: `$${cashSummary.netCash} MXN` },
+        { label: 'Dinero Libre', val: `$${cashSummary.netCash} MXN` },
         { label: 'Clientes Atendidos', val: `${cashSummary.clientsCount}` }
       ];
       summaryCards.forEach((card, idx) => {
@@ -581,12 +1010,6 @@ export function OwnerPanelPage() {
         marginX,
         y
       );
-      y += 14;
-      doc.text(
-        `Efectivo fisico neto en cajon (Efectivo IN - Efectivo OUT): $${cashSummary.cashInDrawer} MXN`,
-        marginX,
-        y
-      );
       y += 22;
 
       const drawTableHeader = (currY: number) => {
@@ -595,51 +1018,48 @@ export function OwnerPanelPage() {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.setTextColor(28, 25, 23);
-        doc.text('Hora', marginX + 6, currY + 15);
-        doc.text('Tipo', marginX + 54, currY + 15);
-        doc.text('Categoria', marginX + 102, currY + 15);
-        doc.text('Concepto', marginX + 188, currY + 15);
-        doc.text('Metodo', marginX + 395, currY + 15);
+        doc.text('Fecha/Hora', marginX + 6, currY + 15);
+        doc.text('Tipo', marginX + 74, currY + 15);
+        doc.text('Categoria', marginX + 122, currY + 15);
+        doc.text('Concepto', marginX + 205, currY + 15);
+        doc.text('Metodo', marginX + 400, currY + 15);
         doc.text('Monto', marginX + contentWidth - 6, currY + 15, { align: 'right' });
         return currY + 26;
       };
 
       y = drawTableHeader(y);
-
       if (cashSummary.movements.length === 0) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
-        doc.setTextColor(120, 113, 108);
-        doc.text('Sin movimientos registrados en la fecha.', marginX + 6, y + 12);
+        doc.text('Sin movimientos registrados.', marginX + 6, y + 12);
       } else {
         for (const m of cashSummary.movements) {
-          const conceptLines = doc.splitTextToSize(m.concept, 198) as string[];
+          const conceptLines = doc.splitTextToSize(m.concept, 185) as string[];
           const rowH = Math.max(20, conceptLines.length * 12 + 8);
           if (y + rowH > 785) {
             doc.addPage();
             y = 48;
             y = drawTableHeader(y);
           }
-
           doc.setFont('helvetica', 'normal');
-          doc.setFontSize(8.5);
+          doc.setFontSize(8);
           doc.setTextColor(68, 64, 60);
-          doc.text(m.occurredTimeGdl ? formatTime12(m.occurredTimeGdl) : '-', marginX + 6, y + 12);
-          doc.text(m.type === 'IN' ? 'Entrada' : 'Salida', marginX + 54, y + 12);
-          doc.text(CASH_CATEGORY_LABELS[m.category] || m.category, marginX + 102, y + 12);
-          doc.text(conceptLines, marginX + 188, y + 12);
-          doc.text(PAYMENT_METHOD_LABELS[m.paymentMethod] || 'Efectivo', marginX + 395, y + 12);
+          doc.text(
+            `${m.localDate.slice(5)} ${m.occurredTimeGdl ? formatTime12(m.occurredTimeGdl) : ''}`,
+            marginX + 6,
+            y + 12
+          );
+          doc.text(m.type === 'IN' ? 'Entrada' : 'Salida', marginX + 74, y + 12);
+          doc.text(CASH_CATEGORY_LABELS[m.category] || m.category, marginX + 122, y + 12);
+          doc.text(conceptLines, marginX + 205, y + 12);
+          doc.text(PAYMENT_METHOD_LABELS[m.paymentMethod] || 'Efectivo', marginX + 400, y + 12);
 
           doc.setFont('helvetica', 'bold');
           if (m.type === 'IN') doc.setTextColor(4, 120, 87);
           else doc.setTextColor(185, 28, 28);
-          doc.text(
-            `${m.type === 'IN' ? '+' : '-'}$${m.amountMxn}`,
-            marginX + contentWidth - 6,
-            y + 12,
-            { align: 'right' }
-          );
-
+          doc.text(`${m.type === 'IN' ? '+' : '-'}$${m.amountMxn}`, marginX + contentWidth - 6, y + 12, {
+            align: 'right'
+          });
           doc.setDrawColor(231, 229, 228);
           doc.line(marginX, y + rowH - 2, marginX + contentWidth, y + rowH - 2);
           y += rowH;
@@ -647,7 +1067,7 @@ export function OwnerPanelPage() {
       }
 
       doc.save(`kortea-cierre-${overview.shop.slug}-${cashSummary.date}.pdf`);
-      setMsg('PDF diario descargado.');
+      setMsg('PDF descargado.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo generar el PDF.');
     } finally {
@@ -659,7 +1079,7 @@ export function OwnerPanelPage() {
     if (!overview || !cashSummary) return;
     const win = window.open('', '_blank', 'width=800,height=900');
     if (!win) {
-      setError('Tu navegador bloqueó la ventana de impresión. Usa el botón "Descargar PDF del día".');
+      setError('Tu navegador bloqueó la ventana de impresión. Usa "Descargar PDF".');
       return;
     }
     const rowsHtml = cashSummary.movements
@@ -678,28 +1098,17 @@ export function OwnerPanelPage() {
       )
       .join('');
 
-    win.document.write(`<!doctype html><html><head><title>Cierre ${cashSummary.date} - ${overview.shop.name}</title>
+    win.document.write(`<!doctype html><html><head><title>Cierre ${cashSummary.date}</title>
       <style>
-        body{font-family:system-ui,-apple-system,sans-serif;padding:28px;color:#1c1917;max-width:760px;margin:auto}
-        h1{margin:0 0 4px;font-size:20px} .sub{color:#57534e;font-size:13px;margin-bottom:14px}
-        .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
-        .box{border:1px solid #d6d3d1;border-radius:8px;padding:10px}
-        .lbl{font-size:11px;color:#57534e} .val{font-size:16px;font-weight:700;margin-top:4px}
+        body{font-family:system-ui,sans-serif;padding:28px;color:#1c1917;max-width:760px;margin:auto}
         table{width:100%;border-collapse:collapse;font-size:12px}
         th,td{border-bottom:1px solid #e7e5e4;padding:8px 6px;text-align:left}
         th{background:#f5f5f4}
       </style></head><body>
       <h1>${overview.shop.name.replace(/</g, '&lt;')}</h1>
-      <div class="sub">Cierre Diario de Caja • Fecha: ${cashSummary.date} (Guadalajara)</div>
-      <div class="grid">
-        <div class="box"><div class="lbl">Entradas</div><div class="val">+$${cashSummary.totalIn}</div></div>
-        <div class="box"><div class="lbl">Salidas</div><div class="val">-$${cashSummary.totalOut}</div></div>
-        <div class="box"><div class="lbl">Libre Hoy</div><div class="val">$${cashSummary.netCash}</div></div>
-        <div class="box"><div class="lbl">Clientes</div><div class="val">${cashSummary.clientsCount}</div></div>
-      </div>
-      <div class="sub">Efectivo: $${cashSummary.byMethod.CASH} • SPEI: $${cashSummary.byMethod.TRANSFER} • Tarjeta: $${cashSummary.byMethod.CARD} • Efectivo físico en cajón: $${cashSummary.cashInDrawer}</div>
+      <p>Corte (${cashSummary.startDate} → ${cashSummary.endDate}) • Libre: $${cashSummary.netCash} MXN</p>
       <table><thead><tr><th>Hora</th><th>Tipo</th><th>Categoría</th><th>Concepto</th><th>Método</th><th style="text-align:right">Monto</th></tr></thead>
-      <tbody>${rowsHtml || '<tr><td colspan="6">Sin movimientos registrados hoy.</td></tr>'}</tbody></table>
+      <tbody>${rowsHtml || '<tr><td colspan="6">Sin movimientos.</td></tr>'}</tbody></table>
       <script>window.onload=function(){window.print();}</script></body></html>`);
     win.document.close();
   }
@@ -721,12 +1130,10 @@ export function OwnerPanelPage() {
           'Se abrió Telegram. Toca "Iniciar / Start" en el chat del bot y luego presiona "Ya vinculé mi Telegram".'
         );
       } else {
-        setMsg(
-          `Token de vinculación generado (${res.token}), pero falta configurar TELEGRAM_BOT_USERNAME en el servidor.`
-        );
+        setMsg(`Token generado (${res.token}), falta TELEGRAM_BOT_USERNAME en servidor.`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo generar el enlace de Telegram.');
+      setError(err instanceof Error ? err.message : 'No se pudo generar enlace de Telegram.');
     } finally {
       setTgBusy(false);
     }
@@ -741,7 +1148,7 @@ export function OwnerPanelPage() {
       setMsg('Telegram desvinculado de tu negocio.');
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo desvincular Telegram.');
+      setError(err instanceof Error ? err.message : 'No se pudo desvincular.');
     } finally {
       setTgBusy(false);
     }
@@ -753,9 +1160,15 @@ export function OwnerPanelPage() {
   }
 
   if (loading || !overview) {
-    return <div className="py-12 text-center text-sm text-stone-500">Cargando panel de tu negocio...</div>;
+    return (
+      <div className="py-12 text-center text-sm text-stone-500">
+        Cargando panel de tu negocio...
+      </div>
+    );
   }
 
+  const caps = overview.shop.capabilities;
+  const activeProducts = products.filter((p) => p.isActive);
   const neighborhoods =
     ZMG_ZONES.find((z) => z.municipality === profMunicipality)?.neighborhoods || [];
 
@@ -766,12 +1179,40 @@ export function OwnerPanelPage() {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-stone-900">{overview.shop.name}</h1>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-200 font-semibold text-stone-700">
-              Plan {overview.shop.planTier === 'FREE' ? 'Gratis ($0)' : overview.shop.planTier}
-            </span>
+            <button
+              type="button"
+              onClick={() => setTab('TEAM')}
+              className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
+                overview.shop.planTier === 'PRO'
+                  ? 'bg-stone-900 text-amber-400 border-stone-900'
+                  : overview.shop.planTier === 'BASIC'
+                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                    : 'bg-stone-100 text-stone-700 border-stone-200'
+              }`}
+            >
+              Plan{' '}
+              {overview.shop.planTier === 'PRO'
+                ? 'Pro ($150)'
+                : overview.shop.planTier === 'BASIC'
+                  ? 'Básico ($50)'
+                  : 'Gratis ($0)'}
+            </button>
+            {overview.shop.inGracePeriod && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900">
+                Vencido (3 días de gracia hasta {overview.shop.graceEndsAt})
+              </span>
+            )}
+            {overview.shop.isExpiredDowngrade && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700">
+                Modo Gratis por renovación pendiente (datos guardados)
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-stone-500">
-            <Link to={`/${overview.shop.slug}`} className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline">
+            <Link
+              to={`/${overview.shop.slug}`}
+              className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
+            >
               Ver mi página pública <ExternalLink className="w-3 h-3" />
             </Link>
             <span>•</span>
@@ -809,7 +1250,9 @@ export function OwnerPanelPage() {
             }`}
           >
             <Power className="w-3.5 h-3.5" />
-            {overview.shop.isClosedRestOfToday ? 'Cerrado hoy (Toca para reabrir)' : 'Cerrar resto de hoy'}
+            {overview.shop.isClosedRestOfToday
+              ? 'Cerrado hoy (Toca para reabrir)'
+              : 'Cerrar resto de hoy'}
           </button>
 
           <button
@@ -822,10 +1265,40 @@ export function OwnerPanelPage() {
         </div>
       </div>
 
+      {/* Sponsored Owner Banner ONLY on FREE Tier */}
+      {caps.showAds && overview.adBanner && (
+        <a
+          href={overview.adBanner.clickUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="block rounded-2xl bg-amber-50/70 border border-amber-200 hover:border-amber-400 p-3.5 transition"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-200/70 text-amber-900 flex items-center justify-center shrink-0">
+                <Megaphone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  Patrocinado GDL ({overview.adBanner.sponsorName}) • Se quita en Básico/Pro
+                </div>
+                <div className="text-xs font-bold text-stone-900 truncate">
+                  {overview.adBanner.headline}
+                </div>
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-semibold shrink-0">
+              {overview.adBanner.ctaLabel} →
+            </span>
+          </div>
+        </a>
+      )}
+
       {tgPendingLink && !overview.shop.telegramConnected && (
         <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <strong>Paso final en Telegram:</strong> Abre el bot, presiona <strong>Iniciar / Start</strong> y luego actualiza aquí.
+            <strong>Paso final en Telegram:</strong> Abre el bot, presiona{' '}
+            <strong>Iniciar / Start</strong> y luego actualiza aquí.
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -864,11 +1337,17 @@ export function OwnerPanelPage() {
       {/* Navigation Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {[
-          { id: 'AGENDA', label: `Agenda (${overview.pendingAppointments.length} por aprobar)`, icon: Calendar },
-          { id: 'CASH', label: `Caja Hoy ($${cashSummary?.netCash ?? 0})`, icon: Wallet },
-          { id: 'SERVICES', label: 'Mis Servicios', icon: Scissors },
+          {
+            id: 'AGENDA',
+            label: `Agenda (${overview.pendingAppointments.length})`,
+            icon: Calendar
+          },
+          { id: 'CASH', label: `Caja ($${cashSummary?.netCash ?? 0})`, icon: Wallet },
+          { id: 'STORE', label: `Mi Tienda (${activeProducts.length})`, icon: ShoppingBag },
+          { id: 'SERVICES', label: 'Servicios', icon: Scissors },
+          { id: 'TEAM', label: `Equipo y Plan`, icon: Users },
           { id: 'SCHEDULES', label: 'Horarios', icon: Clock },
-          { id: 'QR', label: 'Mi Perfil y Código QR', icon: QrCode }
+          { id: 'QR', label: 'Perfil y QR', icon: QrCode }
         ].map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -877,7 +1356,7 @@ export function OwnerPanelPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
                 active
                   ? 'bg-stone-900 text-white border-stone-900'
                   : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
@@ -908,16 +1387,22 @@ export function OwnerPanelPage() {
                 {overview.pendingAppointments.map((a) => {
                   const visits = a.completedVisitsCount || 0;
                   const target = overview.shop.loyaltyTargetVisits || 9;
-                  const hitsReward = overview.shop.loyaltyEnabled && visits > 0 && visits % target === 0;
+                  const hitsReward =
+                    overview.shop.loyaltyEnabled && visits > 0 && visits % target === 0;
                   return (
-                    <div key={a.id} className="p-4 rounded-xl border border-amber-300 bg-amber-50/40 space-y-3">
+                    <div
+                      key={a.id}
+                      className="p-4 rounded-xl border border-amber-300 bg-amber-50/40 space-y-3"
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="font-bold text-sm text-stone-900">
-                            {a.clientName} • {formatDateFriendly(a.date, overview.todayGdl)} {formatTime12(a.startTime)}
+                            {a.clientName} • {formatDateFriendly(a.date, overview.todayGdl)}{' '}
+                            {formatTime12(a.startTime)}
                           </div>
                           <div className="text-xs text-stone-600">
-                            {a.serviceName} ({a.serviceDuration} min) • Tel: {a.clientPhone}
+                            {a.serviceName} ({a.serviceDuration} min) • {a.staffName} • Tel:{' '}
+                            {a.clientPhone}
                           </div>
                           <div className="text-[11px] font-semibold text-amber-800 mt-0.5">
                             {a.isRegisteredClient ? 'Cuenta verificada' : 'Sin cuenta'} •{' '}
@@ -925,27 +1410,69 @@ export function OwnerPanelPage() {
                               ? `${visits} / ${target} cortes (${overview.shop.loyaltyRewardText})`
                               : `Cliente ha venido ${visits} ${visits === 1 ? 'vez' : 'veces'}`}
                           </div>
+                          {a.promoTitle && (
+                            <div className="inline-block mt-1 mr-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold">
+                              ✨ Combo: {a.promoTitle}
+                            </div>
+                          )}
+                          {a.reservedProducts && a.reservedProducts.length > 0 && (
+                            <div className="text-xs font-semibold text-emerald-800 mt-1">
+                              🛍️ Apartó:{' '}
+                              {a.reservedProducts
+                                .map((rp) => `${rp.productName} x${rp.qty}`)
+                                .join(', ')}
+                            </div>
+                          )}
                           {hitsReward && (
                             <div className="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-bold">
                               🎁 ¡Toca premio: {overview.shop.loyaltyRewardText}!
                             </div>
                           )}
+                          {caps.allowNoShowDetector && (a.noShowCount || 0) > 0 && (
+                            <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-red-100 border border-red-300 text-red-900 text-[10px] font-bold">
+                              <AlertTriangle className="w-3 h-3" /> Alerta No-Show: {a.noShowCount}{' '}
+                              inasistencia(s)
+                            </div>
+                          )}
+                          {!caps.allowNoShowDetector && a.noShowHint && (
+                            <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[10px] font-semibold">
+                              <Lock className="w-3 h-3" /> Historial No-Show (Pro)
+                            </div>
+                          )}
                           {a.clientNotes && (
-                            <div className="text-xs text-stone-700 mt-1 italic">"{a.clientNotes}"</div>
+                            <div className="text-xs text-stone-700 mt-1 italic">
+                              "{a.clientNotes}"
+                            </div>
                           )}
                         </div>
-                        <span className="font-bold text-sm text-stone-900">${a.quotedTotalMxn}</span>
+                        <div className="text-right shrink-0">
+                          <span className="font-bold text-sm text-stone-900 block">
+                            ${a.quotedTotalMxn}
+                          </span>
+                          {caps.allowNoShowDetector && !a.isPhoneBlocked && (
+                            <button
+                              type="button"
+                              onClick={() => void blockClientPhone(a.clientPhone)}
+                              className="text-[10px] text-red-600 hover:underline mt-1"
+                            >
+                              Bloquear tel.
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {a.status === 'COUNTER_PROPOSED' ? (
                         <div className="text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 p-2.5 rounded-lg">
-                          Contrapropuesta enviada ({formatTime12(a.proposedStartTime || '')}). Esperando clic del cliente.
+                          Contrapropuesta enviada ({formatTime12(a.proposedStartTime || '')}).
+                          Esperando clic del cliente.
                         </div>
                       ) : (
                         <div className="grid grid-cols-3 gap-2">
                           <button
                             type="button"
-                            onClick={() => decide(a.id, { action: 'ACCEPT' }, `Cita de ${a.clientName} confirmada.`)}
+                            onClick={() =>
+                              decide(a.id, { action: 'ACCEPT' }, `Cita de ${a.clientName} confirmada.`)
+                            }
                             className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
                           >
                             <Check className="w-3.5 h-3.5" /> Aceptar
@@ -973,10 +1500,11 @@ export function OwnerPanelPage() {
                         </div>
                       )}
 
-                      {/* Counter-propose drawer */}
                       {counterId === a.id && (
                         <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-2 text-xs">
-                          <div className="font-semibold text-stone-800">Sugerir nueva hora para {formatDateFriendly(a.date, overview.todayGdl)}:</div>
+                          <div className="font-semibold text-stone-800">
+                            Sugerir nueva hora para {formatDateFriendly(a.date, overview.todayGdl)}:
+                          </div>
                           <div className="flex gap-2">
                             <input
                               type="time"
@@ -989,7 +1517,11 @@ export function OwnerPanelPage() {
                               onClick={() =>
                                 decide(
                                   a.id,
-                                  { action: 'COUNTER', proposedDate: a.date, proposedStartTime: counterTime },
+                                  {
+                                    action: 'COUNTER',
+                                    proposedDate: a.date,
+                                    proposedStartTime: counterTime
+                                  },
                                   `Se sugirió ${formatTime12(counterTime)} a ${a.clientName}.`
                                 )
                               }
@@ -1001,7 +1533,6 @@ export function OwnerPanelPage() {
                         </div>
                       )}
 
-                      {/* Reject drawer */}
                       {rejectId === a.id && (
                         <div className="p-3 rounded-xl bg-white border border-red-200 space-y-2 text-xs">
                           <div className="font-semibold text-stone-800">Motivo rápido:</div>
@@ -1011,8 +1542,12 @@ export function OwnerPanelPage() {
                             className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300"
                           >
                             <option value="Hoy cerramos temprano">Hoy cerramos temprano</option>
-                            <option value="Horario ocupado de último minuto">Horario ocupado de último minuto</option>
-                            <option value="Imprevisto personal, intenta mañana">Imprevisto personal, intenta mañana</option>
+                            <option value="Horario ocupado de último minuto">
+                              Horario ocupado de último minuto
+                            </option>
+                            <option value="Imprevisto personal, intenta mañana">
+                              Imprevisto personal, intenta mañana
+                            </option>
                           </select>
                           <label className="flex items-center gap-2 text-stone-700">
                             <input
@@ -1027,7 +1562,11 @@ export function OwnerPanelPage() {
                             onClick={() =>
                               decide(
                                 a.id,
-                                { action: 'REJECT', reason: rejectReason, closeRestOfToday: rejectCloseToday },
+                                {
+                                  action: 'REJECT',
+                                  reason: rejectReason,
+                                  closeRestOfToday: rejectCloseToday
+                                },
                                 'Solicitud rechazada.'
                               )
                             }
@@ -1061,24 +1600,38 @@ export function OwnerPanelPage() {
 
             {overview.dayAppointments.length === 0 ? (
               <div className="p-6 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500 text-center">
-                No hay citas registradas para {formatDateFriendly(selectedDate || overview.todayGdl, overview.todayGdl)}.
+                No hay citas registradas para{' '}
+                {formatDateFriendly(selectedDate || overview.todayGdl, overview.todayGdl)}.
               </div>
             ) : (
               <div className="space-y-2.5">
                 {overview.dayAppointments.map((a) => {
                   const visits = a.completedVisitsCount || 0;
                   const target = overview.shop.loyaltyTargetVisits || 9;
-                  const hitsReward = overview.shop.loyaltyEnabled && visits > 0 && visits % target === 0;
+                  const hitsReward =
+                    overview.shop.loyaltyEnabled && visits > 0 && visits % target === 0;
                   return (
-                    <div key={a.id} className="p-3.5 rounded-xl border border-stone-200 space-y-2 text-xs">
+                    <div
+                      key={a.id}
+                      className="p-3.5 rounded-xl border border-stone-200 space-y-2 text-xs"
+                    >
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="font-bold text-sm text-stone-900">
                             {formatTime12(a.startTime)} — {a.clientName}
                           </div>
                           <div className="text-stone-500">
-                            {a.serviceName} • ${a.quotedTotalMxn} • Tel: {a.clientPhone}
+                            {a.serviceName} • {a.staffName} • ${a.quotedTotalMxn} • Tel:{' '}
+                            {a.clientPhone}
                           </div>
+                          {a.reservedProducts && a.reservedProducts.length > 0 && (
+                            <div className="text-emerald-700 font-semibold mt-0.5">
+                              🛍️ Apartó:{' '}
+                              {a.reservedProducts
+                                .map((rp) => `${rp.productName} x${rp.qty}`)
+                                .join(', ')}
+                            </div>
+                          )}
                           <div className="text-[11px] font-medium text-stone-600 mt-0.5">
                             {overview.shop.loyaltyEnabled
                               ? `${visits} / ${target} cortes (${overview.shop.loyaltyRewardText})`
@@ -1091,7 +1644,7 @@ export function OwnerPanelPage() {
                           )}
                         </div>
                         <span
-                          className={`px-2.5 py-1 rounded-full font-semibold ${
+                          className={`px-2.5 py-1 rounded-full font-semibold shrink-0 ${
                             a.status === 'CONFIRMED'
                               ? 'bg-emerald-50 text-emerald-700'
                               : a.status === 'PENDING'
@@ -1121,7 +1674,57 @@ export function OwnerPanelPage() {
                         <div className="space-y-2 pt-1 border-t border-stone-100">
                           {chargeId === a.id ? (
                             <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-                              <div className="font-semibold text-stone-800">Confirmar cobro a la Caja de Hoy:</div>
+                              <div className="font-semibold text-stone-800">
+                                Confirmar cobro a la Caja de Hoy:
+                              </div>
+
+                              {/* Quick Upsell Registered Products at Checkout */}
+                              {activeProducts.length > 0 && (
+                                <div className="space-y-1">
+                                  <div className="text-[11px] font-bold text-stone-600">
+                                    + Sumar producto de Mi Tienda en silla:
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {activeProducts.map((p) => {
+                                      const out =
+                                        caps.allowInventory && p.trackInventory && p.stockQty <= 0;
+                                      return (
+                                        <button
+                                          key={p.id}
+                                          type="button"
+                                          disabled={out}
+                                          onClick={() => addExtraProductToCharge(p)}
+                                          className="px-2 py-1 rounded-lg border border-stone-200 bg-white hover:border-stone-900 disabled:opacity-40 text-[11px] font-semibold"
+                                        >
+                                          + {p.name} (${p.priceMxn})
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {chargeExtraProducts.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-800 font-semibold">
+                                  <span>
+                                    Extras:{' '}
+                                    {chargeExtraProducts
+                                      .map((ep) => `${ep.name} x${ep.qty}`)
+                                      .join(', ')}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setChargeExtraProducts([]);
+                                      setChargeAmount(a.quotedTotalMxn);
+                                    }}
+                                    className="text-red-600 underline"
+                                  >
+                                    Limpiar
+                                  </button>
+                                </div>
+                              )}
+
                               <div className="flex flex-wrap gap-2 items-center">
                                 <input
                                   type="number"
@@ -1132,7 +1735,9 @@ export function OwnerPanelPage() {
                                 />
                                 <select
                                   value={chargeMethod}
-                                  onChange={(e) => setChargeMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')}
+                                  onChange={(e) =>
+                                    setChargeMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')
+                                  }
                                   className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
                                 >
                                   <option value="CASH">Efectivo</option>
@@ -1143,8 +1748,8 @@ export function OwnerPanelPage() {
                                   type="text"
                                   value={chargeExtra}
                                   onChange={(e) => setChargeExtra(e.target.value)}
-                                  placeholder="Extra opcional (ej. cera, ceja)"
-                                  className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
+                                  placeholder="Nota extra (ej. ceja)"
+                                  className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
                                 />
                               </div>
                               <div className="flex flex-wrap gap-2 items-center">
@@ -1160,6 +1765,7 @@ export function OwnerPanelPage() {
                                   onClick={() => {
                                     setChargeId(null);
                                     setChargeExtra('');
+                                    setChargeExtraProducts([]);
                                   }}
                                   className="px-2 py-1.5 text-stone-500 underline"
                                 >
@@ -1176,6 +1782,7 @@ export function OwnerPanelPage() {
                                   setChargeAmount(a.quotedTotalMxn);
                                   setChargeMethod('CASH');
                                   setChargeExtra('');
+                                  setChargeExtraProducts([]);
                                 }}
                                 className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white font-semibold"
                               >
@@ -1184,7 +1791,11 @@ export function OwnerPanelPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  decide(a.id, { action: 'NO_SHOW' }, `${a.clientName} marcado como No Asistió.`)
+                                  decide(
+                                    a.id,
+                                    { action: 'NO_SHOW' },
+                                    `${a.clientName} marcado como No Asistió.`
+                                  )
                                 }
                                 className="px-3 py-1.5 rounded-lg border border-stone-200 text-stone-600 hover:text-red-600 font-medium"
                               >
@@ -1203,80 +1814,133 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* TAB 2: DAILY CASH REGISTER */}
+      {/* TAB 2: CASH REGISTER (Diario FREE, Semanal BASIC, Mensual/Anual/Comisiones/CSV PRO + Productos en Caja) */}
       {tab === 'CASH' && cashSummary && (
         <div className="space-y-5">
-          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong>Tu Caja Diaria (Gratis siempre):</strong> registra clientes sin cita y gastos de insumos cada día. Al cerrar la cortina guarda tu respaldo por WhatsApp o PDF.
-            </span>
+          {/* Period Selector + Export Actions */}
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'today', label: 'Hoy', minTier: 'FREE' },
+                  { id: 'week', label: '7 días (Básico+)', minTier: 'BASIC' },
+                  { id: 'month', label: '30 días (Pro)', minTier: 'PRO' },
+                  { id: 'year', label: 'Año (Pro)', minTier: 'PRO' }
+                ] as const
+              ).map((p) => {
+                const allowed = caps.cashPeriods.includes(p.id);
+                const active = cashPeriod === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => void changeCashPeriod(p.id)}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl font-bold border transition ${
+                      active
+                        ? 'bg-stone-900 text-amber-400 border-stone-900'
+                        : allowed
+                          ? 'bg-white text-stone-800 border-amber-300 hover:border-stone-900'
+                          : 'bg-amber-100/60 text-amber-900/70 border-amber-200'
+                    }`}
+                  >
+                    {!allowed && <Lock className="w-3 h-3" />}
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={openWhatsAppClose}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
               >
-                <MessageCircle className="w-3.5 h-3.5" /> Enviar cierre a WhatsApp
+                <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
               </button>
               <button
                 type="button"
                 disabled={pdfBusy}
                 onClick={() => void downloadDailyPdf()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-500 text-white font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-500 text-white font-bold"
               >
-                <FileText className="w-3.5 h-3.5" /> {pdfBusy ? 'Generando PDF...' : 'Descargar PDF del día'}
+                <FileText className="w-3.5 h-3.5" /> {pdfBusy ? 'PDF...' : 'PDF'}
               </button>
               <button
                 type="button"
                 onClick={printDailyPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-stone-800 hover:border-stone-900 font-semibold"
-                title="Abrir vista de impresión"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-stone-800 font-semibold"
               >
                 <Printer className="w-3.5 h-3.5" /> Imprimir
               </button>
+              {caps.allowCsvExport && (
+                <button
+                  type="button"
+                  onClick={() => void downloadCashCsv()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold"
+                >
+                  <Download className="w-3.5 h-3.5" /> CSV Excel
+                </button>
+              )}
             </div>
           </div>
 
           {/* 4 Live Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-white border border-stone-200 rounded-2xl p-4">
-              <div className="text-xs text-stone-500">Entradas Hoy</div>
-              <div className="text-xl font-extrabold text-emerald-700 mt-1">+${cashSummary.totalIn}</div>
+              <div className="text-xs text-stone-500">
+                Entradas ({cashPeriod === 'today' ? 'Hoy' : `${cashSummary.startDate} →`})
+              </div>
+              <div className="text-xl font-extrabold text-emerald-700 mt-1">
+                +${cashSummary.totalIn}
+              </div>
               <div className="text-[11px] text-stone-500 mt-1">
-                Efec: ${cashSummary.byMethod.CASH} • SPEI: ${cashSummary.byMethod.TRANSFER} • Tarj: ${cashSummary.byMethod.CARD}
+                Efec: ${cashSummary.byMethod.CASH} • SPEI: ${cashSummary.byMethod.TRANSFER} • Tarj:
+                ${cashSummary.byMethod.CARD}
               </div>
             </div>
             <div className="bg-white border border-stone-200 rounded-2xl p-4">
               <div className="text-xs text-stone-500">Salidas / Gastos</div>
-              <div className="text-xl font-extrabold text-red-600 mt-1">-${cashSummary.totalOut}</div>
+              <div className="text-xl font-extrabold text-red-600 mt-1">
+                -${cashSummary.totalOut}
+              </div>
               <div className="text-[11px] text-stone-500 mt-1">
-                Efec: ${cashSummary.outByMethod?.CASH ?? cashSummary.totalOut} • Otros: ${(cashSummary.outByMethod?.TRANSFER ?? 0) + (cashSummary.outByMethod?.CARD ?? 0)}
+                Efec: ${cashSummary.outByMethod?.CASH ?? cashSummary.totalOut} • Otros: $
+                {(cashSummary.outByMethod?.TRANSFER ?? 0) + (cashSummary.outByMethod?.CARD ?? 0)}
               </div>
             </div>
             <div className="bg-stone-900 text-white rounded-2xl p-4">
-              <div className="text-xs text-stone-300">Dinero Libre Hoy</div>
-              <div className="text-xl font-extrabold text-amber-400 mt-1">${cashSummary.netCash} MXN</div>
+              <div className="text-xs text-stone-300">Dinero Libre</div>
+              <div className="text-xl font-extrabold text-amber-400 mt-1">
+                ${cashSummary.netCash} MXN
+              </div>
               <div className="text-[11px] text-stone-300 mt-1">
-                Efectivo físico en cajón: ${cashSummary.cashInDrawer} • {cashSummary.date}
+                Efectivo en cajón: ${cashSummary.cashInDrawer} • {cashSummary.date}
               </div>
             </div>
             <div className="bg-white border border-stone-200 rounded-2xl p-4">
               <div className="text-xs text-stone-500">Clientes Atendidos</div>
-              <div className="text-xl font-extrabold text-stone-900 mt-1">{cashSummary.clientsCount}</div>
-              <div className="text-[11px] text-stone-500 mt-1">Citas + servicios sin cita hoy</div>
+              <div className="text-xl font-extrabold text-stone-900 mt-1">
+                {cashSummary.clientsCount}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-1">Citas + cortes sin cita</div>
             </div>
           </div>
 
-          {/* Quick Walk-In & Expense Forms */}
+          {/* Quick Walk-In (with Registered Shop Products!) & Expense Forms */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <form onSubmit={addWalkIn} className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+            <form
+              onSubmit={addWalkIn}
+              className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3"
+            >
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-sm font-bold text-stone-900">+ Venta Rápida</div>
+                <div className="text-sm font-bold text-stone-900">+ Venta Rápida en Caja</div>
                 <div className="inline-flex rounded-lg bg-stone-100 p-0.5 text-[11px] font-semibold">
                   <button
                     type="button"
                     onClick={() => {
                       setWalkInCategory('WALK_IN_SERVICE');
+                      setWalkInProductId('');
                       if (walkInConcept === '' || walkInConcept === 'Venta de producto') {
                         setWalkInConcept('Corte sin cita');
                       }
@@ -1308,57 +1972,151 @@ export function OwnerPanelPage() {
                 </div>
               </div>
 
-              {walkInCategory === 'WALK_IN_SERVICE' ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {services.filter((s) => s.isActive).map((s) => (
+              {/* Registered Products Quick Grid ALWAYS accessible in Caja */}
+              {activeProducts.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-amber-950 flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1">
+                      <ShoppingBag className="w-3.5 h-3.5 text-amber-700" /> Productos registrados en
+                      tu barbería (1 clic):
+                    </span>
                     <button
-                      key={s.id}
                       type="button"
-                      onClick={() => {
-                        setWalkInConcept(`${s.name} (Sin cita)`);
-                        setWalkInAmount(s.priceMxn);
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:border-stone-900 text-[11px] font-semibold"
+                      onClick={() => setTab('STORE')}
+                      className="text-amber-800 underline font-semibold"
                     >
-                      {s.name} (${s.priceMxn})
+                      + Tienda
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { name: 'Cera / Pomada', price: 140 },
-                    { name: 'Aceite de Barba', price: 180 },
-                    { name: 'Shampoo / Minoxidil', price: 220 }
-                  ].map((p) => (
-                    <button
-                      key={p.name}
-                      type="button"
-                      onClick={() => {
-                        setWalkInConcept(p.name);
-                        setWalkInAmount(p.price);
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:border-stone-900 text-[11px] font-semibold"
-                    >
-                      {p.name} (${p.price})
-                    </button>
-                  ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeProducts.map((p) => {
+                      const out = caps.allowInventory && p.trackInventory && p.stockQty <= 0;
+                      const selected = walkInCategory === 'PRODUCT_SALE' && walkInProductId === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={out}
+                          onClick={() => {
+                            setWalkInCategory('PRODUCT_SALE');
+                            setWalkInProductId(p.id);
+                            setWalkInQty(1);
+                            setWalkInConcept(p.name);
+                            setWalkInAmount(p.priceMxn);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                            selected
+                              ? 'bg-stone-900 text-amber-400 border-stone-900'
+                              : out
+                                ? 'bg-stone-100 text-stone-400 border-stone-200'
+                                : 'bg-white text-stone-800 border-amber-300 hover:border-stone-900'
+                          }`}
+                        >
+                          {p.name} (${p.priceMxn})
+                          {caps.allowInventory && p.trackInventory
+                            ? out
+                              ? ' • Agotado'
+                              : ` [${p.stockQty}]`
+                            : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {walkInCategory === 'WALK_IN_SERVICE' ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {services
+                    .filter((s) => s.isActive)
+                    .map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setWalkInProductId('');
+                          setWalkInConcept(`${s.name} (Sin cita)`);
+                          setWalkInAmount(s.priceMxn);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:border-stone-900 text-[11px] font-semibold"
+                      >
+                        {s.name} (${s.priceMxn})
+                      </button>
+                    ))}
+                </div>
+              ) : (
+                activeProducts.length === 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { name: 'Cera / Pomada', price: 140 },
+                      { name: 'Aceite de Barba', price: 180 },
+                      { name: 'Shampoo / Minoxidil', price: 220 }
+                    ].map((p) => (
+                      <button
+                        key={p.name}
+                        type="button"
+                        onClick={() => {
+                          setWalkInConcept(p.name);
+                          setWalkInAmount(p.price);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:border-stone-900 text-[11px] font-semibold"
+                      >
+                        {p.name} (${p.price})
+                      </button>
+                    ))}
+                  </div>
+                )
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <input
                   type="text"
                   required
                   value={walkInConcept}
-                  onChange={(e) => setWalkInConcept(e.target.value)}
-                  placeholder={
-                    walkInCategory === 'PRODUCT_SALE'
-                      ? 'Ej. Cera mate o aceite para barba'
-                      : 'Concepto del servicio'
-                  }
-                  className="sm:col-span-3 px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                  onChange={(e) => {
+                    setWalkInConcept(e.target.value);
+                    if (walkInProductId) setWalkInProductId('');
+                  }}
+                  placeholder="Concepto de servicio o producto"
+                  className="sm:col-span-9 px-3 py-2 rounded-xl border border-stone-300 text-xs"
                 />
+                {walkInProductId ? (
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={walkInQty}
+                    onChange={(e) => {
+                      const q = Math.max(1, Number(e.target.value) || 1);
+                      setWalkInQty(q);
+                      const prod = activeProducts.find((p) => p.id === walkInProductId);
+                      if (prod) setWalkInAmount(Number((prod.priceMxn * q).toFixed(2)));
+                    }}
+                    title="Cantidad"
+                    className="sm:col-span-3 px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold"
+                  />
+                ) : (
+                  <div className="sm:col-span-3 text-[11px] text-stone-400 flex items-center justify-center">
+                    1 pza/serv
+                  </div>
+                )}
+
+                {staffList.filter((s) => s.isActive).length > 1 && (
+                  <select
+                    value={walkInStaffId}
+                    onChange={(e) => setWalkInStaffId(e.target.value)}
+                    className="sm:col-span-12 px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                  >
+                    {staffList
+                      .filter((s) => s.isActive)
+                      .map((st) => (
+                        <option key={st.id} value={st.id}>
+                          Atendió / Vendió: {st.displayName}
+                        </option>
+                      ))}
+                  </select>
+                )}
+
                 <input
                   type="number"
                   required
@@ -1366,24 +2124,30 @@ export function OwnerPanelPage() {
                   value={walkInAmount}
                   onChange={(e) => setWalkInAmount(Number(e.target.value))}
                   placeholder="Monto"
-                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
+                  className="sm:col-span-4 px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
                 />
                 <select
                   value={walkInMethod}
                   onChange={(e) => setWalkInMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')}
-                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                  className="sm:col-span-4 px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
                 >
                   <option value="CASH">Efectivo</option>
                   <option value="TRANSFER">SPEI</option>
                   <option value="CARD">Tarjeta</option>
                 </select>
-                <button type="submit" className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                <button
+                  type="submit"
+                  className="sm:col-span-4 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
                   + Registrar
                 </button>
               </div>
             </form>
 
-            <form onSubmit={addExpense} className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+            <form
+              onSubmit={addExpense}
+              className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3"
+            >
               <div className="text-sm font-bold text-stone-900">- Registrar Gasto / Salida</div>
               <div className="flex flex-wrap gap-1.5">
                 {[
@@ -1443,19 +2207,93 @@ export function OwnerPanelPage() {
                   placeholder="Monto ($)"
                   className="sm:col-span-3 px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
                 />
-                <button type="submit" className="sm:col-span-3 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold">
+                <button
+                  type="submit"
+                  className="sm:col-span-3 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+                >
                   - Descontar
                 </button>
               </div>
             </form>
           </div>
 
-          {/* Today Movements List */}
+          {/* Weekly/Monthly Daily Series + PRO Commissions Breakdown */}
+          {cashPeriod !== 'today' && cashSummary.dailySeries.length > 0 && (
+            <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
+              <div className="text-sm font-bold text-stone-900">Desglose por día del periodo</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 text-xs">
+                {cashSummary.dailySeries.slice(-14).map((d) => (
+                  <div key={d.date} className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                    <div className="font-bold text-stone-800">{d.date.slice(5)}</div>
+                    <div className="text-emerald-700 font-semibold">+${d.totalIn}</div>
+                    {d.totalOut > 0 && <div className="text-red-600">-${d.totalOut}</div>}
+                    <div className="font-extrabold text-stone-900 border-t border-stone-200 mt-1 pt-1">
+                      ${d.netCash}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {caps.allowStaffCommissions && cashSummary.staffBreakdown.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
+                <div className="text-sm font-bold text-stone-900">
+                  Comisiones por Barbero / Silla (PRO)
+                </div>
+                <div className="divide-y divide-stone-100 text-xs">
+                  {cashSummary.staffBreakdown.map((st) => (
+                    <div key={st.staffId} className="py-2 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-stone-900">{st.displayName}</div>
+                        <div className="text-stone-500">
+                          {st.servicesCount} cobros • Esquema {st.commissionPct}%
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-bold text-stone-900">${st.grossInMxn} bruto</div>
+                        <div className="text-emerald-700 font-semibold">
+                          Barbero: ${st.commissionPayableMxn} • Local: ${st.shopRetainedMxn}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
+                <div className="text-sm font-bold text-stone-900">
+                  Productos más vendidos (PRO)
+                </div>
+                {cashSummary.topProducts.length === 0 ? (
+                  <div className="text-xs text-stone-500 py-3">
+                    Aún no se registran ventas de productos en este periodo.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-stone-100 text-xs">
+                    {cashSummary.topProducts.map((tp) => (
+                      <div key={tp.name} className="py-2 flex justify-between gap-2">
+                        <span className="font-semibold text-stone-800">
+                          {tp.name} ({tp.qtySold} pzas)
+                        </span>
+                        <span className="font-bold text-emerald-700">${tp.revenueMxn} MXN</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Movements List */}
           <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
-            <div className="text-sm font-bold text-stone-900">Movimientos de Hoy ({cashSummary.movements.length})</div>
+            <div className="text-sm font-bold text-stone-900">
+              Movimientos ({cashSummary.movements.length})
+            </div>
             {cashSummary.movements.length === 0 ? (
               <div className="text-xs text-stone-500 py-4 text-center">
-                Aún no hay movimientos hoy. Cobra una cita confirmada o usa "+ Venta Rápida".
+                Aún no hay movimientos en este rango. Cobra una cita o usa "+ Venta Rápida".
               </div>
             ) : (
               <div className="divide-y divide-stone-100">
@@ -1464,27 +2302,33 @@ export function OwnerPanelPage() {
                     <div className="space-y-0.5 min-w-0">
                       <div className="font-semibold text-stone-900 truncate">{m.concept}</div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500">
+                        <span>{m.localDate}</span>
                         {m.occurredTimeGdl && <span>{formatTime12(m.occurredTimeGdl)}</span>}
-                        {m.occurredTimeGdl && <span>•</span>}
                         <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 font-medium">
                           {CASH_CATEGORY_LABELS[m.category] || m.category}
                         </span>
-                        <span>•</span>
-                        <span>{PAYMENT_METHOD_LABELS[m.paymentMethod] || 'Efectivo'}</span>
+                        {m.staffName && <span>• {m.staffName}</span>}
+                        <span>• {PAYMENT_METHOD_LABELS[m.paymentMethod] || 'Efectivo'}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
-                      <span className={`font-bold text-sm ${m.type === 'IN' ? 'text-emerald-700' : 'text-red-600'}`}>
+                      <span
+                        className={`font-bold text-sm ${
+                          m.type === 'IN' ? 'text-emerald-700' : 'text-red-600'
+                        }`}
+                      >
                         {m.type === 'IN' ? '+' : '-'}${m.amountMxn}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => deleteCashMovement(m.id)}
-                        className="p-1.5 text-stone-400 hover:text-red-600"
-                        title="Borrar movimiento de hoy"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {m.localDate === overview.todayGdl && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteCashMovement(m.id)}
+                          className="p-1.5 text-stone-400 hover:text-red-600"
+                          title="Borrar movimiento de hoy"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1493,24 +2337,459 @@ export function OwnerPanelPage() {
           </div>
 
           {overview.shop.planTier === 'FREE' && (
-            <div className="p-4 rounded-2xl bg-stone-100 border border-stone-200 text-xs text-stone-700">
-              Esta semana llevas <strong>{cashSummary.weekMovementsCount}</strong> movimiento
-              {cashSummary.weekMovementsCount === 1 ? '' : 's'} registrados. Próximamente con{' '}
-              <strong>Plan Básico ($50 MXN/mes)</strong>: historial semanal de 7 días, sin anuncios y vitrina de productos.
+            <div className="p-4 rounded-2xl bg-stone-100 border border-stone-200 text-xs text-stone-700 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Esta semana llevas <strong>{cashSummary.weekMovementsCount}</strong> movimiento
+                {cashSummary.weekMovementsCount === 1 ? '' : 's'}. Desbloquea resumen de 7 días y Mi
+                Tienda en <strong>Plan Básico ($50 MXN/mes)</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => setTab('TEAM')}
+                className="px-3 py-1.5 rounded-xl bg-stone-900 text-white font-bold"
+              >
+                Ver planes
+              </button>
             </div>
           )}
         </div>
       )}
 
-      {/* TAB 3: SERVICES */}
+      {/* TAB 3: MI TIENDA (Productos + Stock PRO + Promociones PRO) */}
+      {tab === 'STORE' && (
+        <div className="space-y-5">
+          {caps.maxProducts <= 0 ? (
+            <div className="bg-white border border-amber-300 rounded-2xl p-6 text-center space-y-3">
+              <ShoppingBag className="w-8 h-8 text-amber-600 mx-auto" />
+              <h2 className="text-base font-bold text-stone-900">
+                Vitrina de Productos y Ventas en Caja ("Mi Tienda")
+              </h2>
+              <p className="text-xs text-stone-600 max-w-lg mx-auto">
+                Sube tus ceras, geles, pomadas y aceites para que tus clientes los aparten al agendar
+                cita y aparezcan en 1 clic en tu Caja del Día. Disponible desde{' '}
+                <strong>Plan Básico ($50/mes • hasta 5 productos)</strong> y{' '}
+                <strong>Plan Pro ($150/mes • ilimitados + control automático de stock)</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTab('TEAM')}
+                className="px-4 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
+              >
+                Ver cómo subir a Plan Básico o Pro
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+                <form
+                  onSubmit={addProduct}
+                  className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                      <Plus className="w-4 h-4" /> Nuevo producto en tienda
+                    </h2>
+                    <span className="text-[11px] font-semibold text-stone-500">
+                      {activeProducts.length} /{' '}
+                      {caps.maxProducts >= 900 ? '∞' : caps.maxProducts}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Foto cuadrada (comprimida auto a .webp &lt;80 KB)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold cursor-pointer hover:bg-stone-50">
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingProdImg ? 'Subiendo...' : 'Subir foto'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleProductPhoto(f);
+                          }}
+                        />
+                      </label>
+                      {prodImageUrl && (
+                        <img
+                          src={prodImageUrl}
+                          alt="Vista previa"
+                          className="w-10 h-10 rounded-lg object-cover border border-stone-200"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Nombre del producto
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={prodName}
+                      onChange={(e) => setProdName(e.target.value)}
+                      placeholder="Ej. Cera Mate Fijación Fuerte"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-700 mb-1">
+                        Categoría
+                      </label>
+                      <select
+                        value={prodCategory}
+                        onChange={(e) => setProdCategory(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                      >
+                        {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-700 mb-1">
+                        Precio Venta (MXN)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        value={prodPrice}
+                        onChange={(e) => setProdPrice(Number(e.target.value))}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={prodDesc}
+                    onChange={(e) => setProdDesc(e.target.value)}
+                    placeholder="Descripción breve (opcional)"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                  />
+
+                  {caps.allowInventory && (
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2 text-xs">
+                      <label className="flex items-center justify-between gap-2 font-semibold text-stone-800">
+                        <span>Controlar inventario automático (PRO)</span>
+                        <input
+                          type="checkbox"
+                          checked={prodTrackInv}
+                          onChange={(e) => setProdTrackInv(e.target.checked)}
+                          className="w-4 h-4 accent-stone-900"
+                        />
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[11px] text-stone-500">Piezas hoy</label>
+                          <input
+                            type="number"
+                            min={0}
+                            disabled={!prodTrackInv}
+                            value={prodStockQty}
+                            onChange={(e) => setProdStockQty(Number(e.target.value))}
+                            className="w-full px-2 py-1.5 rounded-lg border border-stone-300 bg-white font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-stone-500">Alerta en</label>
+                          <input
+                            type="number"
+                            min={0}
+                            disabled={!prodTrackInv}
+                            value={prodLowAlert}
+                            onChange={(e) => setProdLowAlert(Number(e.target.value))}
+                            className="w-full px-2 py-1.5 rounded-lg border border-stone-300 bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-stone-500">Costo ($)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={prodCost}
+                            onChange={(e) => setProdCost(e.target.value)}
+                            placeholder="Opcional"
+                            className="w-full px-2 py-1.5 rounded-lg border border-stone-300 bg-white"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
+                  >
+                    Guardar producto
+                  </button>
+                </form>
+
+                {/* Active & Archived Products List */}
+                <div className="md:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-stone-900">
+                      Productos en mostrador ({activeProducts.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setTab('CASH')}
+                      className="text-xs font-bold text-emerald-700 hover:underline"
+                    >
+                      Ir a vender en Caja →
+                    </button>
+                  </div>
+
+                  {activeProducts.length === 0 ? (
+                    <div className="p-5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500 text-center">
+                      Aún no agregas productos. Registra ceras, geles o aceites para venderlos en 1
+                      clic desde Caja.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {activeProducts.map((p) => (
+                        <div
+                          key={p.id}
+                          className="p-3 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {p.imageUrl ? (
+                              <img
+                                src={p.imageUrl}
+                                alt={p.name}
+                                className="w-12 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-lg bg-stone-100 text-stone-500 flex items-center justify-center shrink-0">
+                                <ShoppingBag className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-stone-900 truncate">
+                                {p.name}
+                              </div>
+                              <div className="text-stone-500">
+                                ${p.priceMxn} MXN • {PRODUCT_CAT_LABELS[p.category] || p.category}
+                                {p.costMxn !== null && ` • Ganancia: $${p.priceMxn - p.costMxn}`}
+                              </div>
+                              {caps.allowInventory && p.trackInventory && (
+                                <div
+                                  className={`text-[11px] font-bold mt-0.5 ${
+                                    p.stockQty <= 0
+                                      ? 'text-red-600'
+                                      : p.lowStock
+                                        ? 'text-amber-700'
+                                        : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {p.stockQty <= 0
+                                    ? 'Agotado (0 pzas)'
+                                    : p.lowStock
+                                      ? `⚠️ Stock bajo: ${p.stockQty} pzas`
+                                      : `Stock: ${p.stockQty} pzas`}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {caps.allowInventory && p.trackInventory && (
+                              <div className="inline-flex items-center gap-1 border border-stone-200 rounded-lg p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void adjustProductStock(p.id, -1)}
+                                  className="w-6 h-6 rounded bg-stone-100 hover:bg-stone-200 font-bold"
+                                >
+                                  -
+                                </button>
+                                <span className="px-2 font-bold">{p.stockQty}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void adjustProductStock(p.id, 1)}
+                                  className="w-6 h-6 rounded bg-stone-900 text-white font-bold"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void deleteProduct(p.id)}
+                              className="p-2 text-stone-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {products.some((p) => !p.isActive) && (
+                    <div className="pt-3 border-t border-stone-100 space-y-2">
+                      <div className="text-[11px] font-bold text-stone-500 uppercase">
+                        Productos pausados
+                      </div>
+                      {products
+                        .filter((p) => !p.isActive)
+                        .map((p) => (
+                          <div
+                            key={p.id}
+                            className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 flex justify-between items-center text-xs"
+                          >
+                            <span className="font-semibold text-stone-700">
+                              {p.name} (${p.priceMxn})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void reactivateProduct(p.id)}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-stone-300 font-semibold"
+                            >
+                              Reactivar
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Combos / Promociones (Exclusive PRO) */}
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" /> Promociones y Combos (Plan Pro)
+                  </h2>
+                  {!caps.allowPromotions && (
+                    <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                      Exclusivo Plan Pro ($150/mes)
+                    </span>
+                  )}
+                </div>
+
+                {caps.allowPromotions && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <form onSubmit={addPromotion} className="lg:col-span-5 space-y-2.5 text-xs">
+                      <input
+                        type="text"
+                        required
+                        value={promoTitle}
+                        onChange={(e) => setPromoTitle(e.target.value)}
+                        placeholder="Ej. Combo Corte + Barba + Cera"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300"
+                      />
+                      <select
+                        value={promoServiceId}
+                        onChange={(e) => setPromoServiceId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white"
+                      >
+                        {services
+                          .filter((s) => s.isActive)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              Servicio base: {s.name} (${s.priceMxn})
+                            </option>
+                          ))}
+                      </select>
+                      <select
+                        value={promoProductId}
+                        onChange={(e) => setPromoProductId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white"
+                      >
+                        <option value="">Sin producto incluido (solo descuento servicio)</option>
+                        {activeProducts.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            + Incluir producto: {p.name} (${p.priceMxn})
+                          </option>
+                        ))}
+                      </select>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          value={promoPrice}
+                          onChange={(e) => setPromoPrice(Number(e.target.value))}
+                          placeholder="Precio Promo MXN"
+                          className="px-3 py-2 rounded-xl border border-stone-300 font-bold"
+                        />
+                        <input
+                          type="date"
+                          value={promoUntil}
+                          onChange={(e) => setPromoUntil(e.target.value)}
+                          className="px-3 py-2 rounded-xl border border-stone-300"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 rounded-xl bg-stone-900 text-white font-bold"
+                      >
+                        Crear combo promocional
+                      </button>
+                    </form>
+
+                    <div className="lg:col-span-7 space-y-2 text-xs">
+                      {promotions.length === 0 ? (
+                        <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-stone-500">
+                          Aún no creas combos. Combina un servicio + cera o gel a precio especial.
+                        </div>
+                      ) : (
+                        promotions.map((pr) => (
+                          <div
+                            key={pr.id}
+                            className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 flex justify-between items-center gap-3"
+                          >
+                            <div>
+                              <div className="font-bold text-stone-900">{pr.title}</div>
+                              <div className="text-stone-600">
+                                {pr.serviceName}
+                                {pr.includedProductName ? ` + ${pr.includedProductName}` : ''} •{' '}
+                                <span className="line-through">${pr.regularPriceMxn}</span>{' '}
+                                <strong className="text-emerald-700">${pr.promoPriceMxn}</strong>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void deletePromotion(pr.id)}
+                              className="p-1.5 text-stone-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: SERVICES */}
       {tab === 'SERVICES' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-          <form onSubmit={addService} className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit">
+          <form
+            onSubmit={addService}
+            className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit"
+          >
             <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Agregar servicio nuevo
             </h2>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Nombre del servicio</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">
+                Nombre del servicio
+              </label>
               <input
                 type="text"
                 required
@@ -1522,7 +2801,9 @@ export function OwnerPanelPage() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Duración (min)</label>
+                <label className="block text-xs font-medium text-stone-700 mb-1">
+                  Duración (min)
+                </label>
                 <select
                   value={newSvcDuration}
                   onChange={(e) => setNewSvcDuration(Number(e.target.value))}
@@ -1536,7 +2817,9 @@ export function OwnerPanelPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Precio (MXN)</label>
+                <label className="block text-xs font-medium text-stone-700 mb-1">
+                  Precio (MXN)
+                </label>
                 <input
                   type="number"
                   required
@@ -1547,7 +2830,10 @@ export function OwnerPanelPage() {
                 />
               </div>
             </div>
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold">
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold"
+            >
               Guardar servicio
             </button>
           </form>
@@ -1557,22 +2843,27 @@ export function OwnerPanelPage() {
               <h2 className="text-sm font-bold text-stone-900">Catálogo actual</h2>
               {services.filter((s) => s.isActive).length === 0 ? (
                 <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500">
-                  No tienes servicios activos visibles al público. Agrega uno nuevo o reactiva alguno abajo.
+                  No tienes servicios activos visibles al público. Agrega uno nuevo o reactiva alguno
+                  abajo.
                 </div>
               ) : (
                 services
                   .filter((s) => s.isActive)
                   .map((s) => (
-                    <div key={s.id} className="p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2 text-xs">
+                    <div
+                      key={s.id}
+                      className="p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2 text-xs"
+                    >
                       <div>
                         <div className="font-bold text-sm text-stone-900">{s.name}</div>
-                        <div className="text-stone-500">{s.durationMin} min • ${s.priceMxn} MXN</div>
+                        <div className="text-stone-500">
+                          {s.durationMin} min • ${s.priceMxn} MXN
+                        </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => deleteService(s.id)}
+                        onClick={() => void deleteService(s.id)}
                         className="p-2 text-stone-400 hover:text-red-600"
-                        title="Pausar / eliminar servicio"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1589,10 +2880,15 @@ export function OwnerPanelPage() {
                 {services
                   .filter((s) => !s.isActive)
                   .map((s) => (
-                    <div key={s.id} className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center justify-between gap-2 text-xs">
+                    <div
+                      key={s.id}
+                      className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center justify-between gap-2 text-xs"
+                    >
                       <div className="opacity-75">
                         <div className="font-bold text-sm text-stone-800">{s.name}</div>
-                        <div className="text-stone-500">{s.durationMin} min • ${s.priceMxn} MXN</div>
+                        <div className="text-stone-500">
+                          {s.durationMin} min • ${s.priceMxn} MXN
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -1609,7 +2905,228 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* TAB 3: SCHEDULES */}
+      {/* TAB 5: TEAM (/silla) & PLANS ($0 / $50 / $150) */}
+      {tab === 'TEAM' && (
+        <div className="space-y-5">
+          {/* Staff / Chairs */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+            <form
+              onSubmit={addStaffMember}
+              className="md:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                  <Users className="w-4 h-4" /> Barberos / Sillas
+                </h2>
+                <span className="text-[11px] font-semibold text-stone-500">
+                  {staffList.filter((s) => s.isActive).length} /{' '}
+                  {caps.maxStaff >= 900 ? '∞' : caps.maxStaff}
+                </span>
+              </div>
+              <p className="text-xs text-stone-500">
+                Cada silla secundaria puede iniciar sesión por PIN en{' '}
+                <Link
+                  to={`/silla?shop=${overview.shop.slug}`}
+                  className="font-bold text-amber-700 underline"
+                >
+                  /silla?shop={overview.shop.slug}
+                </Link>
+                .
+              </p>
+
+              <input
+                type="text"
+                required
+                value={newStaffName}
+                onChange={(e) => setNewStaffName(e.target.value)}
+                placeholder="Ej. Miguel (Silla 2)"
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-stone-600 mb-1">
+                    PIN acceso /silla (4-6 díg.)
+                  </label>
+                  <input
+                    type="text"
+                    value={newStaffPin}
+                    onChange={(e) => setNewStaffPin(e.target.value)}
+                    placeholder="1234"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-stone-600 mb-1">Comisión (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newStaffComm}
+                    onChange={(e) => setNewStaffComm(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
+              >
+                + Agregar silla / barbero
+              </button>
+            </form>
+
+            <div className="md:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+              <h2 className="text-sm font-bold text-stone-900">Equipo configurado</h2>
+              <div className="space-y-2 text-xs">
+                {staffList.map((st) => (
+                  <div
+                    key={st.id}
+                    className="p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-bold text-stone-900">{st.displayName}</div>
+                      <div className="text-stone-500">
+                        {st.isOwnerChair ? 'Silla Titular' : `PIN: ${st.pinCode || 'Sin PIN'}`} •
+                        Comisión: {st.commissionPct}% •{' '}
+                        {st.isActive ? 'Activa' : 'Pausada'}
+                      </div>
+                    </div>
+                    {!st.isOwnerChair && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteStaffMember(st.id)}
+                        className="p-2 text-stone-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {blockedPhones.length > 0 && (
+                <div className="pt-3 border-t border-stone-100 space-y-2 text-xs">
+                  <div className="font-bold text-stone-700">Teléfonos bloqueados anti-spam</div>
+                  {blockedPhones.map((bp) => (
+                    <div
+                      key={bp.phone}
+                      className="p-2.5 rounded-xl bg-red-50/50 border border-red-200 flex justify-between items-center"
+                    >
+                      <span>{bp.phone}</span>
+                      <button
+                        type="button"
+                        onClick={() => void unblockPhone(bp.phone)}
+                        className="text-red-700 font-semibold underline"
+                      >
+                        Desbloquear
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 3-Tier Plan Comparison */}
+          <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                <Crown className="w-4 h-4 text-amber-600" /> Planes Kortea GDL ($0 / $50 / $150 MXN)
+              </h2>
+              {overview.shop.planExpiresAt && (
+                <span className="text-xs text-stone-500">
+                  Vigencia actual hasta: <strong>{overview.shop.planExpiresAt}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              {[
+                {
+                  tier: 'FREE',
+                  title: 'Plan Gratis — $0/mes',
+                  bullets: [
+                    '1 barbero / silla',
+                    'Buscador ZMG, link y QR espejo',
+                    'Caja del Día + PDF/WhatsApp + Bot Telegram',
+                    '1 banner discreto patrocinado'
+                  ]
+                },
+                {
+                  tier: 'BASIC',
+                  title: 'Plan Básico — $50 MXN/mes',
+                  bullets: [
+                    'Hasta 2 barberos / sillas (+ acceso /silla)',
+                    'Cero anuncios',
+                    'Mi Tienda: hasta 5 productos apartables y en Caja',
+                    'Resumen de Caja diario y semanal (7 días)'
+                  ],
+                  speiText:
+                    'Hola, quiero activar Plan Básico ($50/mes o $135 por 3 meses SPEI) para ' +
+                    overview.shop.name
+                },
+                {
+                  tier: 'PRO',
+                  title: 'Plan Pro — $150 MXN/mes',
+                  bullets: [
+                    'Barberos ilimitados + Comisiones por silla',
+                    'Productos ilimitados + inventario automático',
+                    'Promociones/Combos + Detector No-Show y bloqueo',
+                    'Caja Mensual/Anual + Exportar CSV Excel + Verificado'
+                  ],
+                  speiText:
+                    'Hola, quiero activar Plan Pro ($150/mes o $400 por 3 meses SPEI) para ' +
+                    overview.shop.name
+                }
+              ].map((card) => {
+                const isCurrent = overview.shop.planTier === card.tier;
+                return (
+                  <div
+                    key={card.tier}
+                    className={`p-4 rounded-2xl border space-y-3 flex flex-col justify-between ${
+                      isCurrent
+                        ? 'border-stone-900 bg-stone-900 text-white'
+                        : 'border-stone-200 bg-stone-50 text-stone-800'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm">{card.title}</span>
+                        {isCurrent && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-bold">
+                            ACTIVO
+                          </span>
+                        )}
+                      </div>
+                      <ul className="space-y-1">
+                        {card.bullets.map((b) => (
+                          <li key={b} className="flex items-start gap-1.5">
+                            <span>•</span>
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {card.speiText && !isCurrent && (
+                      <a
+                        href={`https://wa.me/5213314001122?text=${encodeURIComponent(card.speiText)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block text-center py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold"
+                      >
+                        Activar por transferencia SPEI →
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: SCHEDULES */}
       {tab === 'SCHEDULES' && (
         <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -1624,7 +3141,10 @@ export function OwnerPanelPage() {
           </div>
           <div className="space-y-2">
             {schedules.map((sc, idx) => (
-              <div key={sc.day_of_week} className="p-3 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div
+                key={sc.day_of_week}
+                className="p-3 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
                 <div className="flex items-center gap-3 min-w-[140px]">
                   <input
                     type="checkbox"
@@ -1673,7 +3193,7 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* TAB 4: PROFILE & QR */}
+      {/* TAB 7: PROFILE & QR */}
       {tab === 'QR' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
           <div className="md:col-span-5 space-y-5">
@@ -1687,7 +3207,8 @@ export function OwnerPanelPage() {
               <div className="text-xs space-y-1 text-stone-600">
                 {overview.qr.code && (
                   <div>
-                    Sticker asignado: <strong>#{overview.qr.code}</strong> • Escaneos: <strong>{overview.qr.scansCount}</strong>
+                    Sticker asignado: <strong>#{overview.qr.code}</strong> • Escaneos:{' '}
+                    <strong>{overview.qr.scansCount}</strong>
                   </div>
                 )}
                 <div className="font-mono text-[11px] bg-stone-50 p-2 rounded-lg break-all border border-stone-200">
@@ -1749,26 +3270,42 @@ export function OwnerPanelPage() {
                   onClick={connectTelegram}
                   className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold disabled:opacity-60"
                 >
-                  <Send className="w-3.5 h-3.5" /> {tgBusy ? 'Generando enlace...' : 'Conectar Telegram en 1 clic'}
+                  <Send className="w-3.5 h-3.5" />{' '}
+                  {tgBusy ? 'Generando enlace...' : 'Conectar Telegram en 1 clic'}
                 </button>
               )}
 
               <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-700 space-y-1">
                 <div className="font-bold text-stone-900">Comandos rápidos en el chat:</div>
-                <div><code>/hoy</code> • Agenda del día</div>
-                <div><code>/caja</code> • Resumen de entradas/salidas</div>
-                <div><code>/venta 150 Corte</code> • Venta rápida sin cita</div>
-                <div><code>/gasto 80 Navajas</code> • Registrar gasto</div>
-                <div><code>/cerrar</code> y <code>/abrir</code> • Cierre de emergencia</div>
+                <div>
+                  <code>/hoy</code> • Agenda del día
+                </div>
+                <div>
+                  <code>/caja</code> • Resumen de entradas/salidas
+                </div>
+                <div>
+                  <code>/venta 150 Corte</code> • Venta rápida sin cita
+                </div>
+                <div>
+                  <code>/gasto 80 Navajas</code> • Registrar gasto
+                </div>
+                <div>
+                  <code>/cerrar</code> y <code>/abrir</code> • Cierre de emergencia
+                </div>
               </div>
             </div>
           </div>
 
-          <form onSubmit={saveProfile} className="md:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+          <form
+            onSubmit={saveProfile}
+            className="md:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3"
+          >
             <h2 className="text-sm font-bold text-stone-900">Datos del negocio</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Nombre público</label>
+                <label className="block text-xs font-medium text-stone-700 mb-1">
+                  Nombre público
+                </label>
                 <input
                   type="text"
                   required
@@ -1797,7 +3334,9 @@ export function OwnerPanelPage() {
                   value={profMunicipality}
                   onChange={(e) => {
                     setProfMunicipality(e.target.value);
-                    const first = ZMG_ZONES.find((z) => z.municipality === e.target.value)?.neighborhoods[0] || '';
+                    const first =
+                      ZMG_ZONES.find((z) => z.municipality === e.target.value)?.neighborhoods[0] ||
+                      '';
                     setProfNeighborhood(first);
                   }}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white"
@@ -1871,7 +3410,9 @@ export function OwnerPanelPage() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Descripción breve</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">
+                Descripción breve
+              </label>
               <textarea
                 rows={2}
                 value={profDesc}
@@ -1882,7 +3423,9 @@ export function OwnerPanelPage() {
 
             <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5 text-xs">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span className="font-bold text-stone-900">Tarjeta de Lealtad para clientes (Opcional)</span>
+                <span className="font-bold text-stone-900">
+                  Tarjeta de Lealtad para clientes (Opcional)
+                </span>
                 <input
                   type="checkbox"
                   checked={profLoyaltyEnabled}
@@ -1891,12 +3434,15 @@ export function OwnerPanelPage() {
                 />
               </label>
               <p className="text-stone-500">
-                Si la activas, tus clientes verán una tarjeta de sellos en "Mis Citas". Si la dejas apagada, solo tú verás cuántas veces han venido.
+                Si la activas, tus clientes verán una tarjeta de sellos en "Mis Citas". Si la dejas
+                apagada, solo tú verás cuántas veces han venido.
               </p>
               {profLoyaltyEnabled && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   <div>
-                    <label className="block font-medium text-stone-700 mb-1">Cortes para premio</label>
+                    <label className="block font-medium text-stone-700 mb-1">
+                      Cortes para premio
+                    </label>
                     <input
                       type="number"
                       min={2}
@@ -1907,7 +3453,9 @@ export function OwnerPanelPage() {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-stone-700 mb-1">Beneficio / Premio</label>
+                    <label className="block font-medium text-stone-700 mb-1">
+                      Beneficio / Premio
+                    </label>
                     <input
                       type="text"
                       value={profLoyaltyReward}
@@ -1920,7 +3468,10 @@ export function OwnerPanelPage() {
               )}
             </div>
 
-            <button type="submit" className="px-4 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold">
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold"
+            >
               Guardar perfil
             </button>
           </form>

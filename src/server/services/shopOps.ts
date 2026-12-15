@@ -1,4 +1,5 @@
 import { batch, nowIso, query } from '../db.js';
+import { resolveEffectivePlan, type CashPeriod } from '../plans.js';
 import { addDaysToDateStr, getGdlNow, minutesToTime, parseTimeToMinutes } from '../slots.js';
 
 export class HttpError extends Error {
@@ -27,6 +28,11 @@ export function formatTimestampTimeGdl(isoOrDate: string | Date): string {
   return `${hour}:${map.minute}`;
 }
 
+export interface ExtraProductSaleInput {
+  productId: string;
+  qty?: number;
+}
+
 export async function completeAppointmentOp(params: {
   db: D1Database;
   shopId: string;
@@ -34,20 +40,33 @@ export async function completeAppointmentOp(params: {
   finalAmountMxn?: number;
   paymentMethod?: string;
   extraNote?: string;
-}): Promise<{ status: 'COMPLETED'; amountMxn: number; paymentMethod: string }> {
+  extraProducts?: ExtraProductSaleInput[];
+}): Promise<{
+  status: 'COMPLETED';
+  amountMxn: number;
+  paymentMethod: string;
+  stockDeductedCount: number;
+}> {
   const apptRes = await query<{
     id: string;
     status: string;
     quoted_total_mxn: number;
     client_name: string;
     staff_id: string;
+    promotion_id: string | null;
     service_name: string;
+    included_product_id: string | null;
+    plan_tier: string;
+    plan_expires_at: string | null;
   }>(
     params.db,
-    `SELECT a.id, a.status, a.quoted_total_mxn, a.client_name, a.staff_id,
-            sv.name AS service_name
+    `SELECT a.id, a.status, a.quoted_total_mxn, a.client_name, a.staff_id, a.promotion_id,
+            sv.name AS service_name, pr.included_product_id,
+            sh.plan_tier, sh.plan_expires_at
      FROM appointments a
      JOIN services sv ON sv.id = a.service_id
+     JOIN shops sh ON sh.id = a.shop_id
+     LEFT JOIN promotions pr ON pr.id = a.promotion_id
      WHERE a.id = ? AND a.shop_id = ?
      LIMIT 1`,
     [params.appointmentId, params.shopId]
@@ -61,25 +80,110 @@ export async function completeAppointmentOp(params: {
     throw new HttpError(400, 'No se puede cobrar una cita cancelada o rechazada.');
   }
 
+  const todayGdl = getGdlNow().date;
+  const planInfo = resolveEffectivePlan(
+    { plan_tier: appt.plan_tier, plan_expires_at: appt.plan_expires_at },
+    todayGdl
+  );
+
+  // Consolidate extra products sold at chair during checkout
+  const extraQtyMap = new Map<string, number>();
+  for (const item of params.extraProducts || []) {
+    const pid = item.productId?.trim();
+    if (!pid) continue;
+    const qty = Math.max(1, Math.min(20, Math.round(Number(item.qty) || 1)));
+    extraQtyMap.set(pid, (extraQtyMap.get(pid) || 0) + qty);
+  }
+
+  const extraProductRows: Array<{
+    id: string;
+    name: string;
+    priceMxn: number;
+    qty: number;
+    trackInventory: boolean;
+    stockQty: number;
+  }> = [];
+
+  if (extraQtyMap.size > 0) {
+    for (const [productId, qty] of extraQtyMap.entries()) {
+      const pRes = await query<{
+        id: string;
+        name: string;
+        price_mxn: number;
+        track_inventory: number;
+        stock_qty: number;
+      }>(
+        params.db,
+        `SELECT id, name, price_mxn, track_inventory, stock_qty
+         FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [productId, params.shopId]
+      );
+      const prod = pRes.rows[0];
+      if (!prod) {
+        throw new HttpError(404, 'Uno de los productos extra no pertenece a tu negocio.');
+      }
+      if (
+        appt.status !== 'COMPLETED' &&
+        planInfo.effectiveTier === 'PRO' &&
+        Boolean(prod.track_inventory) &&
+        Number(prod.stock_qty) < qty
+      ) {
+        throw new HttpError(
+          400,
+          `Stock insuficiente para "${prod.name}" (quedan ${prod.stock_qty}).`
+        );
+      }
+      extraProductRows.push({
+        id: prod.id,
+        name: prod.name,
+        priceMxn: Number(prod.price_mxn),
+        qty,
+        trackInventory: Boolean(prod.track_inventory),
+        stockQty: Number(prod.stock_qty)
+      });
+    }
+  }
+
+  const reservedRes = await query<{ product_id: string; product_name: string; qty: number }>(
+    params.db,
+    `SELECT product_id, product_name, qty FROM appointment_products WHERE appointment_id = ?`,
+    [params.appointmentId]
+  );
+
+  const extraProductsTotal = extraProductRows.reduce((sum, p) => sum + p.priceMxn * p.qty, 0);
   const rawFinal = params.finalAmountMxn;
   const parsedAmount =
     rawFinal !== undefined && Number.isFinite(Number(rawFinal)) && Number(rawFinal) > 0
       ? Number(Number(rawFinal).toFixed(2))
-      : Number(appt.quoted_total_mxn);
+      : Number((Number(appt.quoted_total_mxn) + extraProductsTotal).toFixed(2));
 
   const method = ['CASH', 'TRANSFER', 'CARD'].includes(params.paymentMethod || '')
     ? params.paymentMethod!
     : 'CASH';
-  const extraNote = params.extraNote?.trim();
-  const concept =
-    `Cita: ${appt.client_name} (${appt.service_name})${extraNote ? ` + ${extraNote}` : ''}`.slice(
-      0,
-      140
-    );
-  const now = nowIso();
-  const todayGdl = getGdlNow().date;
 
-  const statements: Array<{ sql: string; params: unknown[] }> = [
+  const productTags: string[] = [];
+  if (reservedRes.rows.length > 0) {
+    productTags.push(
+      ...reservedRes.rows.map((r) => (r.qty > 1 ? `${r.product_name} x${r.qty}` : r.product_name))
+    );
+  }
+  if (extraProductRows.length > 0) {
+    productTags.push(
+      ...extraProductRows.map((p) => (p.qty > 1 ? `${p.name} x${p.qty}` : p.name))
+    );
+  }
+  const extraNote = params.extraNote?.trim();
+  const suffixParts: string[] = [];
+  if (productTags.length > 0) suffixParts.push(productTags.join(', '));
+  if (extraNote) suffixParts.push(extraNote);
+  const concept =
+    `Cita: ${appt.client_name} (${appt.service_name})${suffixParts.length ? ` + ${suffixParts.join(' • ')}` : ''}`.slice(
+      0,
+      150
+    );
+
+  const now = nowIso();
+  const statements: Array<{ sql: string; params?: unknown[] }> = [
     {
       sql: `UPDATE appointments
             SET status = 'COMPLETED', quoted_total_mxn = ?, responded_at = ?
@@ -87,6 +191,41 @@ export async function completeAppointmentOp(params: {
       params: [parsedAmount, now, params.appointmentId, params.shopId]
     }
   ];
+
+  for (const ep of extraProductRows) {
+    statements.push({
+      sql: `INSERT INTO appointment_products (appointment_id, product_id, product_name, qty, unit_price_mxn)
+            VALUES (?, ?, ?, ?, ?)`,
+      params: [params.appointmentId, ep.id, ep.name, ep.qty, ep.priceMxn]
+    });
+  }
+
+  let stockDeductedCount = 0;
+  if (appt.status !== 'COMPLETED' && planInfo.effectiveTier === 'PRO') {
+    const deductByProduct = new Map<string, number>();
+    for (const rp of reservedRes.rows) {
+      deductByProduct.set(rp.product_id, (deductByProduct.get(rp.product_id) || 0) + Number(rp.qty));
+    }
+    if (appt.included_product_id) {
+      deductByProduct.set(
+        appt.included_product_id,
+        (deductByProduct.get(appt.included_product_id) || 0) + 1
+      );
+    }
+    for (const ep of extraProductRows) {
+      deductByProduct.set(ep.id, (deductByProduct.get(ep.id) || 0) + ep.qty);
+    }
+
+    for (const [productId, totalQty] of deductByProduct.entries()) {
+      statements.push({
+        sql: `UPDATE products
+              SET stock_qty = MAX(0, stock_qty - ?)
+              WHERE id = ? AND shop_id = ? AND track_inventory = 1`,
+        params: [totalQty, productId, params.shopId]
+      });
+      stockDeductedCount += totalQty;
+    }
+  }
 
   if (parsedAmount > 0) {
     statements.push({
@@ -113,7 +252,7 @@ export async function completeAppointmentOp(params: {
   }
 
   await batch(params.db, statements);
-  return { status: 'COMPLETED', amountMxn: parsedAmount, paymentMethod: method };
+  return { status: 'COMPLETED', amountMxn: parsedAmount, paymentMethod: method, stockDeductedCount };
 }
 
 export interface DecisionAppointmentSummary {
@@ -142,8 +281,9 @@ export async function applyAppointmentDecisionOp(params: {
   finalAmountMxn?: number;
   paymentMethod?: 'CASH' | 'TRANSFER' | 'CARD';
   extraNote?: string;
+  extraProducts?: ExtraProductSaleInput[];
 }): Promise<
-  | { status: 'COMPLETED'; amountMxn: number; paymentMethod: string }
+  | { status: 'COMPLETED'; amountMxn: number; paymentMethod: string; stockDeductedCount: number }
   | { status: 'CONFIRMED'; appointment: DecisionAppointmentSummary }
   | {
       status: 'REJECTED';
@@ -167,7 +307,8 @@ export async function applyAppointmentDecisionOp(params: {
       appointmentId: params.appointmentId,
       finalAmountMxn: params.finalAmountMxn,
       paymentMethod: params.paymentMethod,
-      extraNote: params.extraNote
+      extraNote: params.extraNote,
+      extraProducts: params.extraProducts
     });
   }
 
@@ -289,13 +430,27 @@ export async function setShopClosedTodayOp(
   return { isClosedRestOfToday: nextClosed, todayGdl: nowGdl.date };
 }
 
-export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
+export async function getCashSummaryOp(
+  db: D1Database,
+  shopId: string,
+  period: CashPeriod = 'today'
+) {
   const todayGdl = getGdlNow().date;
   const weekStartGdl = addDaysToDateStr(todayGdl, -6);
+  const startDate =
+    period === 'today'
+      ? todayGdl
+      : period === 'week'
+        ? weekStartGdl
+        : period === 'month'
+          ? addDaysToDateStr(todayGdl, -29)
+          : addDaysToDateStr(todayGdl, -364);
 
-  const [rowsRes, weekRes] = await Promise.all([
+  const [rowsRes, weekRes, staffRes, apptProdRes] = await Promise.all([
     query<{
       id: string;
+      staff_id: string | null;
+      staff_name: string | null;
       appointment_id: string | null;
       movement_type: 'IN' | 'OUT';
       source_category: string;
@@ -306,11 +461,14 @@ export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
       local_date: string;
     }>(
       db,
-      `SELECT id, appointment_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date
-       FROM cash_movements
-       WHERE shop_id = ? AND local_date = ?
-       ORDER BY occurred_at DESC`,
-      [shopId, todayGdl]
+      `SELECT cm.id, cm.staff_id, st.display_name AS staff_name, cm.appointment_id,
+              cm.movement_type, cm.source_category, cm.concept, cm.amount_mxn,
+              cm.payment_method, cm.occurred_at, cm.local_date
+       FROM cash_movements cm
+       LEFT JOIN shop_staff st ON st.id = cm.staff_id
+       WHERE cm.shop_id = ? AND cm.local_date >= ? AND cm.local_date <= ?
+       ORDER BY cm.occurred_at DESC`,
+      [shopId, startDate, todayGdl]
     ),
     query<{ count: number }>(
       db,
@@ -318,6 +476,37 @@ export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
        FROM cash_movements
        WHERE shop_id = ? AND local_date >= ? AND local_date <= ?`,
       [shopId, weekStartGdl, todayGdl]
+    ),
+    query<{
+      id: string;
+      display_name: string;
+      is_owner_chair: number;
+      commission_pct: number;
+      is_active: number;
+    }>(
+      db,
+      `SELECT id, display_name, is_owner_chair, commission_pct, is_active
+       FROM shop_staff
+       WHERE shop_id = ?
+       ORDER BY is_owner_chair DESC, created_at ASC`,
+      [shopId]
+    ),
+    query<{
+      product_id: string;
+      product_name: string;
+      total_qty: number;
+      total_mxn: number;
+    }>(
+      db,
+      `SELECT ap.product_id, ap.product_name,
+              SUM(ap.qty) AS total_qty,
+              SUM(ap.qty * ap.unit_price_mxn) AS total_mxn
+       FROM appointment_products ap
+       JOIN appointments a ON a.id = ap.appointment_id
+       WHERE a.shop_id = ? AND a.status = 'COMPLETED'
+         AND a.appointment_date >= ? AND a.appointment_date <= ?
+       GROUP BY ap.product_id, ap.product_name`,
+      [shopId, startDate, todayGdl]
     )
   ]);
 
@@ -335,25 +524,115 @@ export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
     CARD: 0
   };
 
+  const dailyMap = new Map<
+    string,
+    { date: string; totalIn: number; totalOut: number; netCash: number; movementsCount: number }
+  >();
+  const expenseMap = new Map<string, number>();
+
+  const staffTotalsMap = new Map<
+    string,
+    {
+      staffId: string;
+      displayName: string;
+      isOwnerChair: boolean;
+      commissionPct: number;
+      grossInMxn: number;
+      servicesCount: number;
+    }
+  >();
+  for (const st of staffRes.rows) {
+    if (st.is_active) {
+      staffTotalsMap.set(st.id, {
+        staffId: st.id,
+        displayName: st.display_name,
+        isOwnerChair: Boolean(st.is_owner_chair),
+        commissionPct: Number(st.commission_pct ?? 50),
+        grossInMxn: 0,
+        servicesCount: 0
+      });
+    }
+  }
+  const staffMetaById = new Map(staffRes.rows.map((s) => [s.id, s]));
+
+  const topProductsMap = new Map<string, { name: string; qtySold: number; revenueMxn: number }>();
+  for (const row of apptProdRes.rows) {
+    topProductsMap.set(row.product_name, {
+      name: row.product_name,
+      qtySold: Number(row.total_qty || 0),
+      revenueMxn: Number(row.total_mxn || 0)
+    });
+  }
+
   const movements = rowsRes.rows.map((r) => {
     const amount = Number(r.amount_mxn);
+    const dayBucket = dailyMap.get(r.local_date) || {
+      date: r.local_date,
+      totalIn: 0,
+      totalOut: 0,
+      netCash: 0,
+      movementsCount: 0
+    };
+    dayBucket.movementsCount += 1;
+
     if (r.movement_type === 'IN') {
       totalIn += amount;
+      dayBucket.totalIn += amount;
       if (r.source_category === 'APPOINTMENT' || r.source_category === 'WALK_IN_SERVICE') {
         clientsCount += 1;
       }
       if (r.payment_method === 'TRANSFER') byMethod.TRANSFER += amount;
       else if (r.payment_method === 'CARD') byMethod.CARD += amount;
       else byMethod.CASH += amount;
+
+      if (r.staff_id) {
+        let sBucket = staffTotalsMap.get(r.staff_id);
+        if (!sBucket) {
+          const meta = staffMetaById.get(r.staff_id);
+          sBucket = {
+            staffId: r.staff_id,
+            displayName: meta?.display_name || r.staff_name || 'Barbero',
+            isOwnerChair: Boolean(meta?.is_owner_chair),
+            commissionPct: Number(meta?.commission_pct ?? 50),
+            grossInMxn: 0,
+            servicesCount: 0
+          };
+          staffTotalsMap.set(r.staff_id, sBucket);
+        }
+        sBucket.grossInMxn += amount;
+        sBucket.servicesCount += 1;
+      }
+
+      if (r.source_category === 'PRODUCT_SALE') {
+        const matchQty = r.concept.match(/^(.*?)\s+x(\d+)$/);
+        const prodLabel = (matchQty ? matchQty[1] : r.concept).trim();
+        const qty = matchQty ? Math.max(1, Number(matchQty[2])) : 1;
+        const prev = topProductsMap.get(prodLabel) || {
+          name: prodLabel,
+          qtySold: 0,
+          revenueMxn: 0
+        };
+        prev.qtySold += qty;
+        prev.revenueMxn += amount;
+        topProductsMap.set(prodLabel, prev);
+      }
     } else {
       totalOut += amount;
+      dayBucket.totalOut += amount;
       if (r.payment_method === 'TRANSFER') outByMethod.TRANSFER += amount;
       else if (r.payment_method === 'CARD') outByMethod.CARD += amount;
       else outByMethod.CASH += amount;
+
+      expenseMap.set(r.source_category, (expenseMap.get(r.source_category) || 0) + amount);
     }
+
+    dayBucket.netCash = Number((dayBucket.totalIn - dayBucket.totalOut).toFixed(2));
+    dailyMap.set(r.local_date, dayBucket);
 
     return {
       id: r.id,
+      staffId: r.staff_id,
+      staffName: r.staff_name,
       appointmentId: r.appointment_id,
       type: r.movement_type,
       category: r.source_category,
@@ -379,8 +658,45 @@ export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
   const cashInDrawer = Number((byMethod.CASH - outByMethod.CASH).toFixed(2));
   const weekMovementsCount = Number(weekRes.rows[0]?.count || 0);
 
+  const dailySeries = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((d) => ({
+      ...d,
+      totalIn: Number(d.totalIn.toFixed(2)),
+      totalOut: Number(d.totalOut.toFixed(2))
+    }));
+
+  const staffBreakdown = Array.from(staffTotalsMap.values()).map((s) => {
+    const gross = Number(s.grossInMxn.toFixed(2));
+    const commissionPayableMxn = s.isOwnerChair
+      ? gross
+      : Number(((gross * s.commissionPct) / 100).toFixed(2));
+    const shopRetainedMxn = Number((gross - commissionPayableMxn).toFixed(2));
+    return {
+      ...s,
+      grossInMxn: gross,
+      commissionPayableMxn,
+      shopRetainedMxn
+    };
+  });
+
+  const expenseByCategory = Array.from(expenseMap.entries())
+    .map(([category, amountMxn]) => ({
+      category,
+      amountMxn: Number(amountMxn.toFixed(2))
+    }))
+    .sort((a, b) => b.amountMxn - a.amountMxn);
+
+  const topProducts = Array.from(topProductsMap.values())
+    .map((p) => ({ ...p, revenueMxn: Number(p.revenueMxn.toFixed(2)) }))
+    .sort((a, b) => b.revenueMxn - a.revenueMxn || b.qtySold - a.qtySold)
+    .slice(0, 10);
+
   return {
     date: todayGdl,
+    period,
+    startDate,
+    endDate: todayGdl,
     totalIn,
     totalOut,
     netCash,
@@ -389,8 +705,16 @@ export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
     byMethod,
     outByMethod,
     weekMovementsCount,
-    movements
+    movements,
+    dailySeries,
+    staffBreakdown,
+    expenseByCategory,
+    topProducts
   };
+}
+
+export async function getTodayCashSummaryOp(db: D1Database, shopId: string) {
+  return getCashSummaryOp(db, shopId, 'today');
 }
 
 export async function recordWalkInOp(
@@ -401,30 +725,140 @@ export async function recordWalkInOp(
     amountMxn?: number;
     paymentMethod?: string;
     category?: string;
+    productId?: string;
+    qty?: number;
+    staffId?: string;
   }
 ) {
+  const method = ['CASH', 'TRANSFER', 'CARD'].includes(params.paymentMethod || '')
+    ? params.paymentMethod!
+    : 'CASH';
+  const todayGdl = getGdlNow().date;
+  const id = crypto.randomUUID();
+
+  let cleanStaffId: string | null = null;
+  if (params.staffId?.trim()) {
+    const stRes = await query<{ id: string }>(
+      db,
+      `SELECT id FROM shop_staff WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [params.staffId.trim(), params.shopId]
+    );
+    cleanStaffId = stRes.rows[0]?.id || null;
+  }
+
+  const productId = params.productId?.trim();
+  if (productId) {
+    const [prodRes, shopRes] = await Promise.all([
+      query<{
+        id: string;
+        name: string;
+        price_mxn: number;
+        track_inventory: number;
+        stock_qty: number;
+      }>(
+        db,
+        `SELECT id, name, price_mxn, track_inventory, stock_qty
+         FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [productId, params.shopId]
+      ),
+      query<{ plan_tier: string; plan_expires_at: string | null }>(
+        db,
+        `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+        [params.shopId]
+      )
+    ]);
+
+    const product = prodRes.rows[0];
+    if (!product) {
+      throw new HttpError(404, 'Producto no encontrado en tu tienda.');
+    }
+
+    const cleanQty = Math.max(1, Math.min(50, Math.round(Number(params.qty) || 1)));
+    const shopRow = shopRes.rows[0];
+    const planInfo = resolveEffectivePlan(shopRow || {}, todayGdl);
+    const shouldDeductStock =
+      planInfo.effectiveTier === 'PRO' && Boolean(product.track_inventory);
+
+    if (shouldDeductStock && Number(product.stock_qty) < cleanQty) {
+      throw new HttpError(
+        400,
+        `Stock insuficiente para "${product.name}" (quedan ${product.stock_qty} piezas).`
+      );
+    }
+
+    const computedAmount = Number((Number(product.price_mxn) * cleanQty).toFixed(2));
+    const amountMxn =
+      params.amountMxn !== undefined &&
+      Number.isFinite(Number(params.amountMxn)) &&
+      Number(params.amountMxn) > 0
+        ? Number(Number(params.amountMxn).toFixed(2))
+        : computedAmount;
+    const rawConcept =
+      params.concept?.trim() || (cleanQty > 1 ? `${product.name} x${cleanQty}` : product.name);
+    const cleanConcept = rawConcept.slice(0, 140);
+
+    const statements: Array<{ sql: string; params?: unknown[] }> = [
+      {
+        sql: `INSERT INTO cash_movements (id, shop_id, staff_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
+              VALUES (?, ?, ?, 'IN', 'PRODUCT_SALE', ?, ?, ?, ?, ?)`,
+        params: [id, params.shopId, cleanStaffId, cleanConcept, amountMxn, method, nowIso(), todayGdl]
+      }
+    ];
+
+    let stockRemaining: number | null = shouldDeductStock
+      ? Math.max(0, Number(product.stock_qty) - cleanQty)
+      : null;
+
+    if (shouldDeductStock) {
+      statements.push({
+        sql: `UPDATE products
+              SET stock_qty = MAX(0, stock_qty - ?)
+              WHERE id = ? AND shop_id = ? AND track_inventory = 1`,
+        params: [cleanQty, product.id, params.shopId]
+      });
+    }
+
+    await batch(db, statements);
+    return {
+      id,
+      localDate: todayGdl,
+      amountMxn,
+      concept: cleanConcept,
+      paymentMethod: method,
+      category: 'PRODUCT_SALE' as const,
+      productId: product.id,
+      qty: cleanQty,
+      stockRemaining
+    };
+  }
+
   const concept = params.concept?.trim();
   const amountMxn = Number(Number(params.amountMxn).toFixed(2));
   if (!concept || !Number.isFinite(amountMxn) || amountMxn <= 0) {
     throw new HttpError(400, 'Indica el servicio o producto y un monto mayor a 0.');
   }
 
-  const method = ['CASH', 'TRANSFER', 'CARD'].includes(params.paymentMethod || '')
-    ? params.paymentMethod!
-    : 'CASH';
   const category = params.category === 'PRODUCT_SALE' ? 'PRODUCT_SALE' : 'WALK_IN_SERVICE';
-  const todayGdl = getGdlNow().date;
-  const id = crypto.randomUUID();
   const cleanConcept = concept.slice(0, 140);
 
   await query(
     db,
-    `INSERT INTO cash_movements (id, shop_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
-     VALUES (?, ?, 'IN', ?, ?, ?, ?, ?, ?)`,
-    [id, params.shopId, category, cleanConcept, amountMxn, method, nowIso(), todayGdl]
+    `INSERT INTO cash_movements (id, shop_id, staff_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
+     VALUES (?, ?, ?, 'IN', ?, ?, ?, ?, ?, ?)`,
+    [id, params.shopId, cleanStaffId, category, cleanConcept, amountMxn, method, nowIso(), todayGdl]
   );
 
-  return { id, localDate: todayGdl, amountMxn, concept: cleanConcept, paymentMethod: method, category };
+  return {
+    id,
+    localDate: todayGdl,
+    amountMxn,
+    concept: cleanConcept,
+    paymentMethod: method,
+    category,
+    productId: null,
+    qty: 1,
+    stockRemaining: null
+  };
 }
 
 export async function recordExpenseOp(

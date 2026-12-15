@@ -2,16 +2,33 @@ import type { Hono } from 'hono';
 import QRCode from 'qrcode/lib/browser.js';
 import { batch, query, type Env } from '../db.js';
 import { requireOwnerAuth } from '../auth.js';
+import { resolveEffectivePlan, type CashPeriod } from '../plans.js';
 import { getGdlNow } from '../slots.js';
 import {
   applyAppointmentDecisionOp,
   completeAppointmentOp,
-  getTodayCashSummaryOp,
+  getCashSummaryOp,
   HttpError,
   recordExpenseOp,
   recordWalkInOp,
-  setShopClosedTodayOp
+  setShopClosedTodayOp,
+  type ExtraProductSaleInput
 } from '../services/shopOps.js';
+
+function csvEscape(val: unknown): string {
+  const s = String(val ?? '');
+  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function normalizePhone10(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('52')) return digits.slice(2);
+  if (digits.length === 13 && digits.startsWith('521')) return digits.slice(3);
+  return digits.slice(-10);
+}
 
 export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/api/panel/overview', async (c) => {
@@ -28,6 +45,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       name: string;
       category: string;
       plan_tier: string;
+      plan_expires_at: string | null;
       is_verified: number;
       municipality: string;
       neighborhood: string;
@@ -46,7 +64,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     const shop = shopRes.rows[0];
     if (!shop) return c.json({ error: 'Negocio no encontrado.' }, 404);
 
-    const [qrRes, pendingRes, dayRes] = await Promise.all([
+    const planInfo = resolveEffectivePlan(shop, nowGdl.date);
+
+    const [qrRes, pendingRes, dayRes, blockedRes] = await Promise.all([
       query<{ code: string; scans_count: number }>(
         c.env.DB,
         `SELECT code, scans_count FROM qr_codes WHERE shop_id = ? LIMIT 1`,
@@ -67,6 +87,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         service_name: string;
         service_duration: number;
         staff_name: string;
+        promo_title: string | null;
         created_at: string;
         is_registered_client: number;
         completed_visits_count: number;
@@ -78,6 +99,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            a.status, a.proposed_date, a.proposed_start_time, a.created_at,
            sv.name AS service_name, sv.duration_min AS service_duration,
            st.display_name AS staff_name,
+           pr.title AS promo_title,
            (a.client_user_id IS NOT NULL) AS is_registered_client,
            (SELECT COUNT(*) FROM appointments prev
             WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
@@ -86,6 +108,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
          FROM appointments a
          JOIN services sv ON sv.id = a.service_id
          JOIN shop_staff st ON st.id = a.staff_id
+         LEFT JOIN promotions pr ON pr.id = a.promotion_id
          WHERE a.shop_id = ? AND a.status IN ('PENDING', 'COUNTER_PROPOSED')
            AND a.appointment_date >= ?
          ORDER BY a.appointment_date ASC, a.start_time ASC`,
@@ -105,6 +128,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         service_name: string;
         service_duration: number;
         staff_name: string;
+        promo_title: string | null;
         is_registered_client: number;
         completed_visits_count: number;
       }>(
@@ -115,6 +139,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            a.status, a.rejection_reason,
            sv.name AS service_name, sv.duration_min AS service_duration,
            st.display_name AS staff_name,
+           pr.title AS promo_title,
            (a.client_user_id IS NOT NULL) AS is_registered_client,
            (SELECT COUNT(*) FROM appointments prev
             WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
@@ -123,11 +148,129 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
          FROM appointments a
          JOIN services sv ON sv.id = a.service_id
          JOIN shop_staff st ON st.id = a.staff_id
+         LEFT JOIN promotions pr ON pr.id = a.promotion_id
          WHERE a.shop_id = ? AND a.appointment_date = ?
          ORDER BY a.start_time ASC`,
         [shop.id, targetDate]
+      ),
+      query<{ phone: string }>(
+        c.env.DB,
+        `SELECT phone FROM blocked_phones WHERE shop_id = ?`,
+        [shop.id]
       )
     ]);
+
+    const blockedSet = new Set(blockedRes.rows.map((r) => r.phone));
+    const apptIds = Array.from(
+      new Set([...pendingRes.rows.map((r) => r.id), ...dayRes.rows.map((r) => r.id)])
+    );
+    const phones = Array.from(
+      new Set([
+        ...pendingRes.rows.map((r) => r.client_phone),
+        ...dayRes.rows.map((r) => r.client_phone)
+      ])
+    ).filter(Boolean);
+
+    const reservedByAppt = new Map<
+      string,
+      Array<{ productId: string; productName: string; qty: number; unitPriceMxn: number }>
+    >();
+    if (apptIds.length > 0) {
+      const ph = apptIds.map(() => '?').join(',');
+      const apRes = await query<{
+        appointment_id: string;
+        product_id: string;
+        product_name: string;
+        qty: number;
+        unit_price_mxn: number;
+      }>(
+        c.env.DB,
+        `SELECT appointment_id, product_id, product_name, qty, unit_price_mxn
+         FROM appointment_products WHERE appointment_id IN (${ph})`,
+        apptIds
+      );
+      for (const r of apRes.rows) {
+        const list = reservedByAppt.get(r.appointment_id) || [];
+        list.push({
+          productId: r.product_id,
+          productName: r.product_name,
+          qty: Number(r.qty),
+          unitPriceMxn: Number(r.unit_price_mxn)
+        });
+        reservedByAppt.set(r.appointment_id, list);
+      }
+    }
+
+    const noShowByPhone = new Map<string, number>();
+    if (phones.length > 0) {
+      const ph = phones.map(() => '?').join(',');
+      const nsRes = await query<{ client_phone: string; cnt: number }>(
+        c.env.DB,
+        `SELECT client_phone, COUNT(*) AS cnt
+         FROM appointments
+         WHERE status = 'NO_SHOW' AND client_phone IN (${ph})
+         GROUP BY client_phone`,
+        phones
+      );
+      for (const r of nsRes.rows) {
+        noShowByPhone.set(r.client_phone, Number(r.cnt || 0));
+      }
+    }
+
+    // Sponsored banner ONLY on FREE tier
+    let adBanner: {
+      id: string;
+      sponsorName: string;
+      headline: string;
+      subtext: string | null;
+      ctaLabel: string;
+      imageUrl: string | null;
+      clickUrl: string;
+    } | null = null;
+
+    if (planInfo.capabilities.showAds) {
+      const bannerRes = await query<{
+        id: string;
+        sponsor_name: string;
+        headline: string;
+        subtext: string | null;
+        cta_label: string;
+        image_url: string | null;
+      }>(
+        c.env.DB,
+        `SELECT id, sponsor_name, headline, subtext, cta_label, image_url
+         FROM ad_banners
+         WHERE placement = 'OWNER_FREE_DASHBOARD'
+           AND is_active = 1
+           AND (active_until IS NULL OR active_until >= ?)
+           AND (municipality_filter IS NULL OR municipality_filter = ?)
+         ORDER BY CASE WHEN municipality_filter = ? THEN 0 ELSE 1 END, impressions_count ASC
+         LIMIT 1`,
+        [nowGdl.date, shop.municipality, shop.municipality]
+      );
+      const b = bannerRes.rows[0];
+      if (b) {
+        adBanner = {
+          id: b.id,
+          sponsorName: b.sponsor_name,
+          headline: b.headline,
+          subtext: b.subtext,
+          ctaLabel: b.cta_label,
+          imageUrl: b.image_url,
+          clickUrl: `/api/public/banners/${b.id}/click`
+        };
+        const impPromise = query(
+          c.env.DB,
+          `UPDATE ad_banners SET impressions_count = impressions_count + 1 WHERE id = ?`,
+          [b.id]
+        );
+        try {
+          c.executionCtx.waitUntil(impPromise);
+        } catch {
+          void impPromise;
+        }
+      }
+    }
 
     const qrRow = qrRes.rows[0] || null;
     const reqUrl = new URL(c.req.url);
@@ -147,6 +290,15 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     const telegramBotUsername =
       c.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '') || null;
 
+    const mapApptExtras = (phone: string) => {
+      const globalNoShows = noShowByPhone.get(phone) || 0;
+      return {
+        noShowCount: planInfo.capabilities.allowNoShowDetector ? globalNoShows : 0,
+        noShowHint: globalNoShows > 0,
+        isPhoneBlocked: blockedSet.has(phone)
+      };
+    };
+
     return c.json({
       todayGdl: nowGdl.date,
       selectedDate: targetDate,
@@ -155,8 +307,14 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         slug: shop.slug,
         name: shop.name,
         category: shop.category,
-        planTier: shop.plan_tier,
-        isVerified: Boolean(shop.is_verified),
+        planTier: planInfo.effectiveTier,
+        storedPlanTier: planInfo.storedTier,
+        planExpiresAt: planInfo.planExpiresAt,
+        graceEndsAt: planInfo.graceEndsAt,
+        inGracePeriod: planInfo.inGracePeriod,
+        isExpiredDowngrade: planInfo.isExpiredDowngrade,
+        capabilities: planInfo.capabilities,
+        isVerified: planInfo.isExpiredDowngrade ? false : Boolean(shop.is_verified),
         municipality: shop.municipality,
         neighborhood: shop.neighborhood,
         addressLine: shop.address_line,
@@ -171,6 +329,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         loyaltyEnabled: Boolean(shop.loyalty_enabled),
         loyaltyRewardText: shop.loyalty_reward_text || '10° corte gratis'
       },
+      adBanner,
       qr: {
         code: qrRow?.code || null,
         scansCount: qrRow?.scans_count || 0,
@@ -193,9 +352,12 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         serviceName: r.service_name,
         serviceDuration: r.service_duration,
         staffName: r.staff_name,
+        promoTitle: r.promo_title,
+        reservedProducts: reservedByAppt.get(r.id) || [],
         createdAt: r.created_at,
         isRegisteredClient: Boolean(r.is_registered_client),
-        completedVisitsCount: Number(r.completed_visits_count) || 0
+        completedVisitsCount: Number(r.completed_visits_count) || 0,
+        ...mapApptExtras(r.client_phone)
       })),
       dayAppointments: dayRes.rows.map((r) => ({
         id: r.id,
@@ -211,8 +373,11 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         serviceName: r.service_name,
         serviceDuration: r.service_duration,
         staffName: r.staff_name,
+        promoTitle: r.promo_title,
+        reservedProducts: reservedByAppt.get(r.id) || [],
         isRegisteredClient: Boolean(r.is_registered_client),
-        completedVisitsCount: Number(r.completed_visits_count) || 0
+        completedVisitsCount: Number(r.completed_visits_count) || 0,
+        ...mapApptExtras(r.client_phone)
       }))
     });
   });
@@ -269,6 +434,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       finalAmountMxn?: number;
       paymentMethod?: 'CASH' | 'TRANSFER' | 'CARD';
       extraNote?: string;
+      extraProducts?: ExtraProductSaleInput[];
     };
 
     try {
@@ -283,7 +449,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         proposedStartTime: body.proposedStartTime,
         finalAmountMxn: body.finalAmountMxn,
         paymentMethod: body.paymentMethod,
-        extraNote: body.extraNote
+        extraNote: body.extraNote,
+        extraProducts: body.extraProducts
       });
 
       if (result.status === 'COMPLETED') {
@@ -318,6 +485,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       finalAmountMxn?: number;
       paymentMethod?: 'CASH' | 'TRANSFER' | 'CARD';
       extraNote?: string;
+      extraProducts?: ExtraProductSaleInput[];
     };
 
     try {
@@ -327,7 +495,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         appointmentId: id,
         finalAmountMxn: body.finalAmountMxn,
         paymentMethod: body.paymentMethod,
-        extraNote: body.extraNote
+        extraNote: body.extraNote,
+        extraProducts: body.extraProducts
       });
       return c.json(result);
     } catch (err) {
@@ -452,6 +621,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     return c.json({ ok: true });
   });
 
+  // --- SERVICES ---
   app.get('/api/panel/services', async (c) => {
     const authRes = await requireOwnerAuth(c);
     if (!authRes.ok) return authRes.res;
@@ -582,6 +752,753 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     return c.json({ ok: true, archived: false });
   });
 
+  // --- STAFF / CHAIRS (Plan gated: FREE=1, BASIC=2, PRO=unlimited) ---
+  app.get('/api/panel/staff', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const res = await query<{
+      id: string;
+      display_name: string;
+      is_owner_chair: number;
+      is_active: number;
+      pin_code: string | null;
+      commission_pct: number;
+    }>(
+      c.env.DB,
+      `SELECT id, display_name, is_owner_chair, is_active, pin_code, commission_pct
+       FROM shop_staff
+       WHERE shop_id = ?
+       ORDER BY is_owner_chair DESC, created_at ASC`,
+      [auth.shopId]
+    );
+
+    return c.json({
+      staff: res.rows.map((s) => ({
+        id: s.id,
+        displayName: s.display_name,
+        isOwnerChair: Boolean(s.is_owner_chair),
+        isActive: Boolean(s.is_active),
+        pinCode: s.pin_code || '',
+        commissionPct: Number(s.commission_pct ?? 50)
+      }))
+    });
+  });
+
+  app.post('/api/panel/staff', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const [shopRes, activeStaffRes] = await Promise.all([
+      query<{ plan_tier: string; plan_expires_at: string | null }>(
+        c.env.DB,
+        `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+        [auth.shopId]
+      ),
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM shop_staff WHERE shop_id = ? AND is_active = 1`,
+        [auth.shopId]
+      )
+    ]);
+
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    const activeCount = Number(activeStaffRes.rows[0]?.count || 0);
+    if (activeCount >= planInfo.capabilities.maxStaff) {
+      return c.json(
+        {
+          error:
+            planInfo.effectiveTier === 'FREE'
+              ? 'Tu Plan Gratis incluye 1 barbero. Sube a Plan Básico ($50/mes) para 2 sillas o Pro ($150/mes) para sillas ilimitadas.'
+              : 'Tu Plan Básico permite máximo 2 barberos activos. Sube a Plan Pro ($150/mes) para agregar barberos ilimitados.'
+        },
+        403
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      displayName?: string;
+      pinCode?: string;
+      commissionPct?: number;
+    };
+
+    const displayName = body.displayName?.trim();
+    if (!displayName) {
+      return c.json({ error: 'Escribe el nombre del barbero o silla.' }, 400);
+    }
+    const pinCode = body.pinCode?.replace(/\D/g, '').slice(0, 6) || null;
+    if (pinCode && pinCode.length < 4) {
+      return c.json({ error: 'El PIN de acceso debe tener entre 4 y 6 dígitos.' }, 400);
+    }
+    const commissionPct =
+      body.commissionPct !== undefined
+        ? Math.max(0, Math.min(100, Number(body.commissionPct) || 0))
+        : 50;
+
+    const id = crypto.randomUUID();
+    await query(
+      c.env.DB,
+      `INSERT INTO shop_staff (id, shop_id, display_name, is_owner_chair, is_active, pin_code, commission_pct)
+       VALUES (?, ?, ?, 0, 1, ?, ?)`,
+      [id, auth.shopId, displayName, pinCode, commissionPct]
+    );
+    return c.json({ id }, 201);
+  });
+
+  app.put('/api/panel/staff/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    const existingRes = await query<{
+      id: string;
+      is_owner_chair: number;
+      is_active: number;
+      pin_code: string | null;
+      commission_pct: number;
+    }>(
+      c.env.DB,
+      `SELECT id, is_owner_chair, is_active, pin_code, commission_pct
+       FROM shop_staff WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) return c.json({ error: 'Barbero/silla no encontrado.' }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      displayName?: string;
+      pinCode?: string | null;
+      commissionPct?: number;
+      isActive?: boolean;
+    };
+
+    if (existing.is_owner_chair && body.isActive === false) {
+      return c.json({ error: 'No puedes desactivar la silla principal del dueño.' }, 400);
+    }
+
+    if (body.isActive === true && !existing.is_active) {
+      const [shopRes, activeStaffRes] = await Promise.all([
+        query<{ plan_tier: string; plan_expires_at: string | null }>(
+          c.env.DB,
+          `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+          [auth.shopId]
+        ),
+        query<{ count: number }>(
+          c.env.DB,
+          `SELECT COUNT(*) AS count FROM shop_staff WHERE shop_id = ? AND is_active = 1`,
+          [auth.shopId]
+        )
+      ]);
+      const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+      if (Number(activeStaffRes.rows[0]?.count || 0) >= planInfo.capabilities.maxStaff) {
+        return c.json(
+          { error: 'Ya alcanzaste el límite de barberos activos de tu plan actual.' },
+          403
+        );
+      }
+    }
+
+    const nextPin =
+      body.pinCode !== undefined
+        ? body.pinCode?.replace(/\D/g, '').slice(0, 6) || null
+        : existing.pin_code;
+    if (nextPin && nextPin.length < 4) {
+      return c.json({ error: 'El PIN debe tener entre 4 y 6 dígitos.' }, 400);
+    }
+
+    const nextComm =
+      body.commissionPct !== undefined
+        ? Math.max(0, Math.min(100, Number(body.commissionPct) || 0))
+        : Number(existing.commission_pct ?? 50);
+
+    await query(
+      c.env.DB,
+      `UPDATE shop_staff
+       SET display_name = COALESCE(?, display_name),
+           pin_code = ?,
+           commission_pct = ?,
+           is_active = COALESCE(?, is_active)
+       WHERE id = ? AND shop_id = ?`,
+      [
+        body.displayName?.trim() || null,
+        nextPin,
+        nextComm,
+        body.isActive !== undefined ? (body.isActive ? 1 : 0) : null,
+        id,
+        auth.shopId
+      ]
+    );
+    return c.json({ ok: true });
+  });
+
+  app.delete('/api/panel/staff/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    const stRes = await query<{ id: string; is_owner_chair: number }>(
+      c.env.DB,
+      `SELECT id, is_owner_chair FROM shop_staff WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const st = stRes.rows[0];
+    if (!st) return c.json({ error: 'Silla no encontrada.' }, 404);
+    if (st.is_owner_chair) {
+      return c.json({ error: 'No se puede eliminar la silla principal del dueño.' }, 400);
+    }
+
+    const usedRes = await query<{ count: number }>(
+      c.env.DB,
+      `SELECT COUNT(*) AS count FROM appointments WHERE staff_id = ?`,
+      [id]
+    );
+    if (Number(usedRes.rows[0]?.count || 0) > 0) {
+      await query(c.env.DB, `UPDATE shop_staff SET is_active = 0 WHERE id = ? AND shop_id = ?`, [
+        id,
+        auth.shopId
+      ]);
+      return c.json({ ok: true, archived: true });
+    }
+
+    await query(c.env.DB, `DELETE FROM shop_staff WHERE id = ? AND shop_id = ?`, [id, auth.shopId]);
+    return c.json({ ok: true, archived: false });
+  });
+
+  // --- MI TIENDA: PRODUCTS (FREE=0, BASIC=5, PRO=unlimited + stock) ---
+  app.get('/api/panel/products', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const [shopRes, prodRes] = await Promise.all([
+      query<{ plan_tier: string; plan_expires_at: string | null }>(
+        c.env.DB,
+        `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+        [auth.shopId]
+      ),
+      query<{
+        id: string;
+        name: string;
+        category: string;
+        description: string | null;
+        image_url: string | null;
+        price_mxn: number;
+        cost_mxn: number | null;
+        track_inventory: number;
+        stock_qty: number;
+        low_stock_alert: number;
+        is_active: number;
+        created_at: string;
+      }>(
+        c.env.DB,
+        `SELECT * FROM products WHERE shop_id = ? ORDER BY is_active DESC, created_at DESC`,
+        [auth.shopId]
+      )
+    ]);
+
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+
+    return c.json({
+      effectivePlanTier: planInfo.effectiveTier,
+      maxProducts: planInfo.capabilities.maxProducts,
+      allowInventory: planInfo.capabilities.allowInventory,
+      products: prodRes.rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        description: p.description,
+        imageUrl: p.image_url,
+        priceMxn: Number(p.price_mxn),
+        costMxn: p.cost_mxn !== null && p.cost_mxn !== undefined ? Number(p.cost_mxn) : null,
+        trackInventory: Boolean(p.track_inventory),
+        stockQty: Number(p.stock_qty || 0),
+        lowStockAlert: Number(p.low_stock_alert ?? 2),
+        isActive: Boolean(p.is_active),
+        lowStock:
+          planInfo.capabilities.allowInventory &&
+          Boolean(p.track_inventory) &&
+          Number(p.stock_qty || 0) <= Number(p.low_stock_alert ?? 2)
+      }))
+    });
+  });
+
+  app.post('/api/panel/products', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const [shopRes, countRes] = await Promise.all([
+      query<{ plan_tier: string; plan_expires_at: string | null }>(
+        c.env.DB,
+        `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+        [auth.shopId]
+      ),
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM products WHERE shop_id = ? AND is_active = 1`,
+        [auth.shopId]
+      )
+    ]);
+
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    const activeCount = Number(countRes.rows[0]?.count || 0);
+    if (planInfo.capabilities.maxProducts <= 0) {
+      return c.json(
+        {
+          error:
+            'Mi Tienda está disponible en Plan Básico ($50/mes, hasta 5 productos) y Plan Pro ($150/mes, ilimitados + inventario).'
+        },
+        403
+      );
+    }
+    if (activeCount >= planInfo.capabilities.maxProducts) {
+      return c.json(
+        {
+          error:
+            'Tu Plan Básico permite máximo 5 productos activos. Sube a Plan Pro ($150/mes) para productos ilimitados e inventario automático.'
+        },
+        403
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      category?: string;
+      description?: string;
+      imageUrl?: string;
+      priceMxn?: number;
+      costMxn?: number;
+      trackInventory?: boolean;
+      stockQty?: number;
+      lowStockAlert?: number;
+    };
+
+    const name = body.name?.trim();
+    const priceMxn = Number(body.priceMxn);
+    if (!name || !Number.isFinite(priceMxn) || priceMxn < 0) {
+      return c.json({ error: 'Indica el nombre del producto y un precio válido.' }, 400);
+    }
+
+    const allowedCats = ['STYLING', 'BEARD', 'HAIR', 'SKINCARE', 'OTHER'];
+    const category = allowedCats.includes(body.category || '') ? body.category! : 'STYLING';
+    const trackInventory =
+      planInfo.capabilities.allowInventory && Boolean(body.trackInventory);
+    const stockQty = trackInventory ? Math.max(0, Math.round(Number(body.stockQty) || 0)) : 0;
+    const lowStockAlert = Math.max(0, Math.round(Number(body.lowStockAlert) || 2));
+    const costMxn =
+      body.costMxn !== undefined && Number.isFinite(Number(body.costMxn))
+        ? Math.max(0, Number(Number(body.costMxn).toFixed(2)))
+        : null;
+
+    const id = crypto.randomUUID();
+    await query(
+      c.env.DB,
+      `INSERT INTO products (
+         id, shop_id, name, category, description, image_url, price_mxn, cost_mxn,
+         track_inventory, stock_qty, low_stock_alert, is_active
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        id,
+        auth.shopId,
+        name.slice(0, 120),
+        category,
+        body.description?.trim().slice(0, 280) || null,
+        body.imageUrl?.trim() || null,
+        Number(priceMxn.toFixed(2)),
+        costMxn,
+        trackInventory ? 1 : 0,
+        stockQty,
+        lowStockAlert
+      ]
+    );
+    return c.json({ id }, 201);
+  });
+
+  app.put('/api/panel/products/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    const [shopRes, prodRes, countRes] = await Promise.all([
+      query<{ plan_tier: string; plan_expires_at: string | null }>(
+        c.env.DB,
+        `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+        [auth.shopId]
+      ),
+      query<{
+        id: string;
+        description: string | null;
+        image_url: string | null;
+        cost_mxn: number | null;
+        track_inventory: number;
+        is_active: number;
+      }>(
+        c.env.DB,
+        `SELECT id, description, image_url, cost_mxn, track_inventory, is_active
+         FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [id, auth.shopId]
+      ),
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM products WHERE shop_id = ? AND is_active = 1`,
+        [auth.shopId]
+      )
+    ]);
+
+    const existing = prodRes.rows[0];
+    if (!existing) return c.json({ error: 'Producto no encontrado.' }, 404);
+
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      category?: string;
+      description?: string | null;
+      imageUrl?: string | null;
+      priceMxn?: number;
+      costMxn?: number | null;
+      trackInventory?: boolean;
+      stockQty?: number;
+      lowStockAlert?: number;
+      isActive?: boolean;
+    };
+
+    if (body.isActive === true && !existing.is_active) {
+      const activeCount = Number(countRes.rows[0]?.count || 0);
+      if (activeCount >= planInfo.capabilities.maxProducts) {
+        return c.json(
+          { error: 'Ya alcanzaste el límite de productos activos para tu plan actual.' },
+          403
+        );
+      }
+    }
+
+    const allowedCats = ['STYLING', 'BEARD', 'HAIR', 'SKINCARE', 'OTHER'];
+    const nextTrack =
+      body.trackInventory !== undefined
+        ? planInfo.capabilities.allowInventory && Boolean(body.trackInventory)
+        : Boolean(existing.track_inventory);
+
+    await query(
+      c.env.DB,
+      `UPDATE products
+       SET name = COALESCE(?, name),
+           category = COALESCE(?, category),
+           description = ?,
+           image_url = ?,
+           price_mxn = COALESCE(?, price_mxn),
+           cost_mxn = ?,
+           track_inventory = ?,
+           stock_qty = COALESCE(?, stock_qty),
+           low_stock_alert = COALESCE(?, low_stock_alert),
+           is_active = COALESCE(?, is_active)
+       WHERE id = ? AND shop_id = ?`,
+      [
+        body.name?.trim().slice(0, 120) || null,
+        allowedCats.includes(body.category || '') ? body.category! : null,
+        body.description !== undefined ? body.description?.trim() || null : existing.description,
+        body.imageUrl !== undefined ? body.imageUrl?.trim() || null : existing.image_url,
+        body.priceMxn !== undefined ? Math.max(0, Number(body.priceMxn)) : null,
+        body.costMxn !== undefined
+          ? body.costMxn === null
+            ? null
+            : Math.max(0, Number(body.costMxn))
+          : existing.cost_mxn,
+        nextTrack ? 1 : 0,
+        body.stockQty !== undefined ? Math.max(0, Math.round(Number(body.stockQty))) : null,
+        body.lowStockAlert !== undefined
+          ? Math.max(0, Math.round(Number(body.lowStockAlert)))
+          : null,
+        body.isActive !== undefined ? (body.isActive ? 1 : 0) : null,
+        id,
+        auth.shopId
+      ]
+    );
+    return c.json({ ok: true });
+  });
+
+  app.patch('/api/panel/products/:id/stock', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    if (!planInfo.capabilities.allowInventory) {
+      return c.json(
+        { error: 'El control automático de inventario está disponible en Plan Pro ($150/mes).' },
+        403
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as { delta?: number; stockQty?: number };
+    const prodRes = await query<{ id: string; stock_qty: number }>(
+      c.env.DB,
+      `SELECT id, stock_qty FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const prod = prodRes.rows[0];
+    if (!prod) return c.json({ error: 'Producto no encontrado.' }, 404);
+
+    const nextQty =
+      body.stockQty !== undefined
+        ? Math.max(0, Math.round(Number(body.stockQty) || 0))
+        : Math.max(0, Number(prod.stock_qty || 0) + Math.round(Number(body.delta) || 0));
+
+    await query(
+      c.env.DB,
+      `UPDATE products SET stock_qty = ?, track_inventory = 1 WHERE id = ? AND shop_id = ?`,
+      [nextQty, id, auth.shopId]
+    );
+    return c.json({ ok: true, stockQty: nextQty });
+  });
+
+  app.delete('/api/panel/products/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    const [usedAppt, usedPromo] = await Promise.all([
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM appointment_products WHERE product_id = ?`,
+        [id]
+      ),
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM promotions WHERE included_product_id = ?`,
+        [id]
+      )
+    ]);
+
+    if (Number(usedAppt.rows[0]?.count || 0) > 0 || Number(usedPromo.rows[0]?.count || 0) > 0) {
+      await query(c.env.DB, `UPDATE products SET is_active = 0 WHERE id = ? AND shop_id = ?`, [
+        id,
+        auth.shopId
+      ]);
+      return c.json({ ok: true, archived: true });
+    }
+
+    await query(c.env.DB, `DELETE FROM products WHERE id = ? AND shop_id = ?`, [id, auth.shopId]);
+    return c.json({ ok: true, archived: false });
+  });
+
+  // --- PROMOTIONS / COMBOS (Exclusive PRO) ---
+  app.get('/api/panel/promotions', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const res = await query<{
+      id: string;
+      title: string;
+      description: string | null;
+      service_id: string;
+      service_name: string;
+      included_product_id: string | null;
+      included_product_name: string | null;
+      regular_price_mxn: number;
+      promo_price_mxn: number;
+      valid_days: string | null;
+      valid_until: string | null;
+      is_active: number;
+    }>(
+      c.env.DB,
+      `SELECT pr.*, sv.name AS service_name, p.name AS included_product_name
+       FROM promotions pr
+       JOIN services sv ON sv.id = pr.service_id
+       LEFT JOIN products p ON p.id = pr.included_product_id
+       WHERE pr.shop_id = ?
+       ORDER BY pr.is_active DESC, pr.created_at DESC`,
+      [auth.shopId]
+    );
+
+    return c.json({
+      promotions: res.rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        description: r.description,
+        serviceId: r.service_id,
+        serviceName: r.service_name,
+        includedProductId: r.included_product_id,
+        includedProductName: r.included_product_name,
+        regularPriceMxn: Number(r.regular_price_mxn),
+        promoPriceMxn: Number(r.promo_price_mxn),
+        validDays: r.valid_days ? (JSON.parse(r.valid_days) as number[]) : null,
+        validUntil: r.valid_until,
+        isActive: Boolean(r.is_active)
+      }))
+    });
+  });
+
+  app.post('/api/panel/promotions', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    if (!planInfo.capabilities.allowPromotions) {
+      return c.json(
+        { error: 'Los combos y promociones están disponibles exclusivamente en Plan Pro ($150/mes).' },
+        403
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      title?: string;
+      description?: string;
+      serviceId?: string;
+      includedProductId?: string | null;
+      promoPriceMxn?: number;
+      validDays?: number[] | null;
+      validUntil?: string | null;
+    };
+
+    const title = body.title?.trim();
+    const serviceId = body.serviceId?.trim();
+    const promoPrice = Number(body.promoPriceMxn);
+    if (!title || !serviceId || !Number.isFinite(promoPrice) || promoPrice < 0) {
+      return c.json({ error: 'Completa el título, servicio base y precio promo.' }, 400);
+    }
+
+    const svcRes = await query<{ price_mxn: number }>(
+      c.env.DB,
+      `SELECT price_mxn FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [serviceId, auth.shopId]
+    );
+    const svc = svcRes.rows[0];
+    if (!svc) return c.json({ error: 'Servicio base no encontrado.' }, 404);
+
+    let includedProductId: string | null = null;
+    let prodPrice = 0;
+    if (body.includedProductId?.trim()) {
+      const pRes = await query<{ id: string; price_mxn: number }>(
+        c.env.DB,
+        `SELECT id, price_mxn FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [body.includedProductId.trim(), auth.shopId]
+      );
+      if (!pRes.rows[0]) return c.json({ error: 'Producto incluido no encontrado.' }, 404);
+      includedProductId = pRes.rows[0].id;
+      prodPrice = Number(pRes.rows[0].price_mxn);
+    }
+
+    const regularPrice = Number((Number(svc.price_mxn) + prodPrice).toFixed(2));
+    const validDaysJson =
+      Array.isArray(body.validDays) && body.validDays.length > 0
+        ? JSON.stringify(body.validDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+        : null;
+
+    const id = crypto.randomUUID();
+    await query(
+      c.env.DB,
+      `INSERT INTO promotions (
+         id, shop_id, title, description, service_id, included_product_id,
+         regular_price_mxn, promo_price_mxn, valid_days, valid_until, is_active
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        id,
+        auth.shopId,
+        title.slice(0, 140),
+        body.description?.trim().slice(0, 280) || null,
+        serviceId,
+        includedProductId,
+        regularPrice,
+        Number(promoPrice.toFixed(2)),
+        validDaysJson,
+        body.validUntil?.trim() || null
+      ]
+    );
+    return c.json({ id }, 201);
+  });
+
+  app.delete('/api/panel/promotions/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    await query(c.env.DB, `DELETE FROM promotions WHERE id = ? AND shop_id = ?`, [
+      id,
+      auth.shopId
+    ]);
+    return c.json({ ok: true });
+  });
+
+  // --- BLOCKED PHONES (Anti-Spam PRO) ---
+  app.get('/api/panel/blocked-phones', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const res = await query<{ phone: string; reason: string | null; created_at: string }>(
+      c.env.DB,
+      `SELECT phone, reason, created_at FROM blocked_phones WHERE shop_id = ? ORDER BY created_at DESC`,
+      [auth.shopId]
+    );
+    return c.json({ blockedPhones: res.rows });
+  });
+
+  app.post('/api/panel/blocked-phones', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    if (!planInfo.capabilities.allowNoShowDetector) {
+      return c.json(
+        { error: 'El bloqueo de números y detector No-Show están disponibles en Plan Pro ($150/mes).' },
+        403
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as { phone?: string; reason?: string };
+    const phone = normalizePhone10(body.phone || '');
+    if (phone.length !== 10) {
+      return c.json({ error: 'Teléfono a 10 dígitos inválido.' }, 400);
+    }
+
+    await query(
+      c.env.DB,
+      `INSERT OR REPLACE INTO blocked_phones (shop_id, phone, reason) VALUES (?, ?, ?)`,
+      [auth.shopId, phone, body.reason?.trim() || 'Bloqueado desde agenda']
+    );
+    return c.json({ ok: true, phone }, 201);
+  });
+
+  app.delete('/api/panel/blocked-phones/:phone', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const phone = normalizePhone10(c.req.param('phone') || '');
+    await query(c.env.DB, `DELETE FROM blocked_phones WHERE shop_id = ? AND phone = ?`, [
+      auth.shopId,
+      phone
+    ]);
+    return c.json({ ok: true });
+  });
+
+  // --- SCHEDULES ---
   app.get('/api/panel/schedules', async (c) => {
     const authRes = await requireOwnerAuth(c);
     if (!authRes.ok) return authRes.res;
@@ -656,32 +1573,94 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     return c.json({ ok: true });
   });
 
-  // --- CAJA REGISTRADORA DIARIA (Disponible desde Plan Gratis) ---
+  // --- CAJA REGISTRADORA (Diario en FREE, Semanal en BASIC, Mensual/Anual/Comisiones/CSV en PRO) ---
   app.get('/api/panel/cash/summary', async (c) => {
     const authRes = await requireOwnerAuth(c);
     if (!authRes.ok) return authRes.res;
     const auth = authRes.auth;
 
-    const period = (c.req.query('period') || 'today').toLowerCase();
-    if (period !== 'today') {
-      const shopTierRes = await query<{ plan_tier: string }>(
-        c.env.DB,
-        `SELECT plan_tier FROM shops WHERE id = ? LIMIT 1`,
-        [auth.shopId]
-      );
-      const planTier = shopTierRes.rows[0]?.plan_tier || 'FREE';
-      if (planTier === 'FREE') {
-        return c.json(
-          {
-            error:
-              'El resumen semanal y mensual está disponible en Plan Básico ($50/mes) y Plan Pro ($150/mes).'
-          },
-          403
-        );
-      }
+    const rawPeriod = (c.req.query('period') || 'today').toLowerCase();
+    const period: CashPeriod = ['today', 'week', 'month', 'year'].includes(rawPeriod)
+      ? (rawPeriod as CashPeriod)
+      : 'today';
+
+    const shopTierRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const planInfo = resolveEffectivePlan(shopTierRes.rows[0] || {}, getGdlNow().date);
+
+    if (!planInfo.capabilities.cashPeriods.includes(period)) {
+      const msg =
+        period === 'week'
+          ? 'El resumen semanal está disponible en Plan Básico ($50/mes) y Plan Pro ($150/mes).'
+          : 'El historial mensual, anual y comisiones por barbero están disponibles en Plan Pro ($150/mes).';
+      return c.json({ error: msg }, 403);
     }
 
-    return c.json(await getTodayCashSummaryOp(c.env.DB, auth.shopId!));
+    const summary = await getCashSummaryOp(c.env.DB, auth.shopId!, period);
+    return c.json({
+      ...summary,
+      effectivePlanTier: planInfo.effectiveTier,
+      staffBreakdown: planInfo.capabilities.allowStaffCommissions ? summary.staffBreakdown : [],
+      expenseByCategory: planInfo.effectiveTier === 'PRO' ? summary.expenseByCategory : [],
+      topProducts: planInfo.effectiveTier === 'PRO' ? summary.topProducts : []
+    });
+  });
+
+  app.get('/api/panel/cash/export.csv', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const rawPeriod = (c.req.query('period') || 'month').toLowerCase();
+    const period: CashPeriod = ['today', 'week', 'month', 'year'].includes(rawPeriod)
+      ? (rawPeriod as CashPeriod)
+      : 'month';
+
+    const shopTierRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const planInfo = resolveEffectivePlan(shopTierRes.rows[0] || {}, getGdlNow().date);
+    if (!planInfo.capabilities.allowCsvExport) {
+      return c.json(
+        { error: 'La exportación a Excel/CSV es exclusiva del Plan Pro ($150/mes).' },
+        403
+      );
+    }
+
+    const summary = await getCashSummaryOp(c.env.DB, auth.shopId!, period);
+    const lines = [
+      ['Fecha', 'Hora', 'Tipo', 'Categoria', 'Concepto', 'Barbero', 'Metodo', 'Monto_MXN'].join(
+        ','
+      )
+    ];
+    for (const m of summary.movements) {
+      lines.push(
+        [
+          csvEscape(m.localDate),
+          csvEscape(m.occurredTimeGdl || ''),
+          csvEscape(m.type === 'IN' ? 'Entrada' : 'Salida'),
+          csvEscape(m.category),
+          csvEscape(m.concept),
+          csvEscape(m.staffName || ''),
+          csvEscape(m.paymentMethod),
+          csvEscape(m.amountMxn)
+        ].join(',')
+      );
+    }
+
+    const csvContent = `\uFEFF${lines.join('\r\n')}`;
+    return new Response(csvContent, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="kortea-caja-${period}-${summary.date}.csv"`
+      }
+    });
   });
 
   app.post('/api/panel/cash/walk-in', async (c) => {
@@ -694,6 +1673,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       amountMxn?: number;
       paymentMethod?: string;
       category?: string;
+      productId?: string;
+      qty?: number;
+      staffId?: string;
     };
 
     try {
@@ -702,12 +1684,15 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         concept: body.concept,
         amountMxn: body.amountMxn,
         paymentMethod: body.paymentMethod,
-        category: body.category
+        category: body.category,
+        productId: body.productId,
+        qty: body.qty,
+        staffId: body.staffId
       });
-      return c.json({ id: saved.id, localDate: saved.localDate }, 201);
+      return c.json(saved, 201);
     } catch (err) {
       if (err instanceof HttpError) {
-        return c.json({ error: err.message }, err.statusCode as 400);
+        return c.json({ error: err.message }, err.statusCode as 400 | 404);
       }
       throw err;
     }

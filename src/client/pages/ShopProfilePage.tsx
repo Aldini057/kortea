@@ -8,7 +8,10 @@ import {
   ExternalLink,
   Scissors,
   Calendar,
-  UserCheck
+  UserCheck,
+  ShoppingBag,
+  Sparkles,
+  Megaphone
 } from 'lucide-react';
 import {
   apiRequest,
@@ -45,6 +48,44 @@ interface ServiceItem {
   priceMxn: number;
 }
 
+interface ProductItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string | null;
+  imageUrl: string | null;
+  priceMxn: number;
+  trackInventory: boolean;
+  stockQty: number | null;
+  outOfStock: boolean;
+}
+
+interface PromotionItem {
+  id: string;
+  title: string;
+  description: string | null;
+  serviceId: string;
+  serviceName: string;
+  serviceDuration: number;
+  includedProductId: string | null;
+  includedProductName: string | null;
+  includedProductOutOfStock: boolean;
+  regularPriceMxn: number;
+  promoPriceMxn: number;
+  validDays: number[] | null;
+  validUntil: string | null;
+}
+
+interface AdBannerItem {
+  id: string;
+  sponsorName: string;
+  headline: string;
+  subtext: string | null;
+  ctaLabel: string;
+  imageUrl: string | null;
+  clickUrl: string;
+}
+
 interface StaffItem {
   id: string;
   displayName: string;
@@ -71,17 +112,30 @@ interface ClientMe {
   phone: string | null;
 }
 
+const PRODUCT_CAT_LABELS: Record<string, string> = {
+  STYLING: 'Cera / Gel',
+  BEARD: 'Barba',
+  HAIR: 'Cabello',
+  SKINCARE: 'Facial',
+  OTHER: 'Otro'
+};
+
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
 
   const [shop, setShop] = useState<ShopDetail | null>(null);
   const [services, setServices] = useState<ServiceItem[]>([]);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [promotions, setPromotions] = useState<PromotionItem[]>([]);
+  const [adBanner, setAdBanner] = useState<AdBannerItem | null>(null);
   const [staff, setStaff] = useState<StaffItem[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [todayGdl, setTodayGdl] = useState('');
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
+  const [selectedPromoId, setSelectedPromoId] = useState('');
+  const [productCart, setProductCart] = useState<Record<string, number>>({});
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
@@ -130,9 +184,14 @@ export function ShopProfilePage() {
     if (!slug) return;
     setLoading(true);
     setError('');
+    setSelectedPromoId('');
+    setProductCart({});
     apiRequest<{
       shop: ShopDetail;
       services: ServiceItem[];
+      products: ProductItem[];
+      promotions: PromotionItem[];
+      adBanner: AdBannerItem | null;
       staff: StaffItem[];
       schedules: ScheduleItem[];
       todayGdl: string;
@@ -140,6 +199,9 @@ export function ShopProfilePage() {
       .then((res) => {
         setShop(res.shop);
         setServices(res.services);
+        setProducts(res.products || []);
+        setPromotions(res.promotions || []);
+        setAdBanner(res.adBanner || null);
         setStaff(res.staff);
         setSchedules(res.schedules);
         setTodayGdl(res.todayGdl);
@@ -177,7 +239,40 @@ export function ShopProfilePage() {
   }, [slug, selectedDate, selectedServiceId, selectedStaffId]);
 
   const selectedService = services.find((s) => s.id === selectedServiceId);
+  const selectedPromo = promotions.find((pr) => pr.id === selectedPromoId) || null;
   const dateChips = todayGdl ? getUpcomingDates(todayGdl, 14) : [];
+
+  const cartItems = Object.entries(productCart)
+    .filter(([, qty]) => qty > 0)
+    .map(([productId, qty]) => {
+      const product = products.find((p) => p.id === productId);
+      return product ? { product, qty } : null;
+    })
+    .filter((x): x is { product: ProductItem; qty: number } => Boolean(x));
+
+  const basePriceMxn = selectedPromo
+    ? selectedPromo.promoPriceMxn
+    : selectedService?.priceMxn || 0;
+  const productsTotalMxn = cartItems.reduce(
+    (sum, item) => sum + item.product.priceMxn * item.qty,
+    0
+  );
+  const totalQuotedMxn = Number((basePriceMxn + productsTotalMxn).toFixed(2));
+
+  function updateProductQty(product: ProductItem, delta: number) {
+    setProductCart((prev) => {
+      const current = prev[product.id] || 0;
+      const maxQty =
+        product.trackInventory && product.stockQty !== null
+          ? Math.min(3, product.stockQty)
+          : 3;
+      const next = Math.max(0, Math.min(maxQty, current + delta));
+      const copy = { ...prev };
+      if (next === 0) delete copy[product.id];
+      else copy[product.id] = next;
+      return copy;
+    });
+  }
 
   async function loginDemoClientInline() {
     setError('');
@@ -200,7 +295,6 @@ export function ShopProfilePage() {
     setError('');
 
     try {
-      // Ensure the client has a valid session before sending the appointment
       if (!clientMe) {
         if (authTab === 'register') {
           const reg = await apiRequest<{ token: string; client: ClientMe }>('/api/client/register', {
@@ -233,6 +327,8 @@ export function ShopProfilePage() {
           slug,
           serviceId: selectedServiceId,
           staffId: selectedStaffId,
+          promotionId: selectedPromoId || undefined,
+          products: cartItems.map((i) => ({ productId: i.product.id, qty: i.qty })),
           date: selectedDate,
           startTime: selectedTime,
           clientNotes: clientNotes.trim()
@@ -248,15 +344,24 @@ export function ShopProfilePage() {
   }
 
   if (loading) {
-    return <div className="py-12 text-center text-sm text-stone-500">Cargando horarios de la barbería...</div>;
+    return (
+      <div className="py-12 text-center text-sm text-stone-500">
+        Cargando horarios de la barbería...
+      </div>
+    );
   }
 
   if (!shop) {
     return (
       <div className="max-w-md mx-auto bg-white border border-stone-200 rounded-2xl p-6 text-center space-y-3">
         <div className="font-bold text-lg text-stone-900">Negocio no encontrado</div>
-        <p className="text-sm text-stone-500">{error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}</p>
-        <Link to="/" className="inline-block px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold">
+        <p className="text-sm text-stone-500">
+          {error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}
+        </p>
+        <Link
+          to="/"
+          className="inline-block px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold"
+        >
           Ir al buscador
         </Link>
       </div>
@@ -265,7 +370,10 @@ export function ShopProfilePage() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
-      <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900">
+      <Link
+        to="/"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900"
+      >
         <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
       </Link>
 
@@ -280,6 +388,11 @@ export function ShopProfilePage() {
               {shop.isVerified && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
+                </span>
+              )}
+              {shop.planTier === 'PRO' && (
+                <span className="text-[11px] font-bold bg-stone-900 text-amber-400 px-2 py-0.5 rounded-full">
+                  PRO
                 </span>
               )}
             </div>
@@ -317,8 +430,107 @@ export function ShopProfilePage() {
         </div>
       </div>
 
+      {/* Discreet Sponsored Banner ONLY on FREE shops */}
+      {adBanner && (
+        <a
+          href={adBanner.clickUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="block rounded-2xl bg-stone-100 border border-stone-200 hover:border-stone-400 p-4 transition"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {adBanner.imageUrl ? (
+                <img
+                  src={adBanner.imageUrl}
+                  alt={adBanner.sponsorName}
+                  className="w-16 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                  <Megaphone className="w-4 h-4" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  Patrocinado en GDL • {adBanner.sponsorName}
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-stone-900 truncate">
+                  {adBanner.headline}
+                </div>
+                {adBanner.subtext && (
+                  <div className="text-[11px] text-stone-600 truncate">{adBanner.subtext}</div>
+                )}
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-semibold shrink-0">
+              {adBanner.ctaLabel} →
+            </span>
+          </div>
+        </a>
+      )}
+
       {/* Booking Form */}
-      <form onSubmit={handleSubmit} className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6"
+      >
+        {/* Optional PRO Combos / Promotions */}
+        {promotions.length > 0 && (
+          <div className="space-y-2.5">
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-600" /> Promociones y Combos
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {promotions.map((pr) => {
+                const active = pr.id === selectedPromoId;
+                return (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    disabled={pr.includedProductOutOfStock}
+                    onClick={() => {
+                      if (active) {
+                        setSelectedPromoId('');
+                      } else {
+                        setSelectedPromoId(pr.id);
+                        setSelectedServiceId(pr.serviceId);
+                      }
+                    }}
+                    className={`p-3.5 rounded-xl border text-left transition ${
+                      active
+                        ? 'border-amber-600 bg-amber-50 text-stone-900 shadow-sm'
+                        : 'border-amber-200 bg-amber-50/40 hover:border-amber-500'
+                    } disabled:opacity-50`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-sm text-stone-900">{pr.title}</span>
+                      <div className="text-right shrink-0">
+                        <div className="text-[11px] line-through text-stone-400">
+                          ${pr.regularPriceMxn}
+                        </div>
+                        <div className="font-extrabold text-sm text-emerald-700">
+                          ${pr.promoPriceMxn}
+                        </div>
+                      </div>
+                    </div>
+                    {pr.description && (
+                      <p className="text-xs text-stone-600 mt-1">{pr.description}</p>
+                    )}
+                    <div className="text-[11px] text-amber-900 font-semibold mt-1.5">
+                      {pr.includedProductOutOfStock
+                        ? 'Combo agotado temporalmente'
+                        : active
+                          ? '✓ Combo aplicado'
+                          : 'Toca para aplicar combo'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Step 1: Service */}
         <div className="space-y-2.5">
           <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
@@ -326,30 +538,46 @@ export function ShopProfilePage() {
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {services.map((svc) => {
-              const active = svc.id === selectedServiceId;
+              const active = svc.id === selectedServiceId && !selectedPromoId;
+              const activeByPromo = svc.id === selectedServiceId && Boolean(selectedPromoId);
               return (
                 <button
                   key={svc.id}
                   type="button"
-                  onClick={() => setSelectedServiceId(svc.id)}
+                  onClick={() => {
+                    setSelectedServiceId(svc.id);
+                    setSelectedPromoId('');
+                  }}
                   className={`p-3.5 rounded-xl border text-left transition ${
                     active
                       ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
-                      : 'border-stone-200 hover:border-stone-400 bg-white'
+                      : activeByPromo
+                        ? 'border-amber-500 bg-amber-50 text-stone-900'
+                        : 'border-stone-200 hover:border-stone-400 bg-white'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold text-sm">{svc.name}</span>
-                    <span className={`font-bold text-sm ${active ? 'text-amber-400' : 'text-stone-900'}`}>
+                    <span
+                      className={`font-bold text-sm ${
+                        active ? 'text-amber-400' : 'text-stone-900'
+                      }`}
+                    >
                       ${svc.priceMxn}
                     </span>
                   </div>
                   {svc.description && (
-                    <p className={`text-xs mt-1 ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                    <p
+                      className={`text-xs mt-1 ${active ? 'text-stone-300' : 'text-stone-500'}`}
+                    >
                       {svc.description}
                     </p>
                   )}
-                  <div className={`text-xs mt-2 flex items-center gap-1 ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                  <div
+                    className={`text-xs mt-2 flex items-center gap-1 ${
+                      active ? 'text-stone-300' : 'text-stone-500'
+                    }`}
+                  >
                     <Clock className="w-3 h-3" /> {svc.durationMin} min
                   </div>
                 </button>
@@ -357,6 +585,97 @@ export function ShopProfilePage() {
             })}
           </div>
         </div>
+
+        {/* Optional Product Showcase (BASIC / PRO) */}
+        {products.length > 0 && (
+          <div className="space-y-2.5 pt-2 border-t border-stone-100">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-amber-600" /> Aparta productos para tu cita
+                (Opcional)
+              </h2>
+              <span className="text-[11px] text-stone-500">Pagas en el local</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {products.map((prod) => {
+                const qty = productCart[prod.id] || 0;
+                return (
+                  <div
+                    key={prod.id}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                      qty > 0
+                        ? 'border-amber-500 bg-amber-50/50'
+                        : 'border-stone-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {prod.imageUrl ? (
+                        <img
+                          src={prod.imageUrl}
+                          alt={prod.name}
+                          className="w-12 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-lg bg-stone-100 text-stone-500 flex items-center justify-center shrink-0">
+                          <ShoppingBag className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-stone-900 truncate">{prod.name}</div>
+                        <div className="text-[11px] text-stone-500">
+                          {PRODUCT_CAT_LABELS[prod.category] || prod.category} •{' '}
+                          <strong className="text-stone-800">${prod.priceMxn} MXN</strong>
+                        </div>
+                        {prod.outOfStock ? (
+                          <div className="text-[10px] font-bold text-red-600 mt-0.5">Agotado</div>
+                        ) : prod.trackInventory && prod.stockQty !== null ? (
+                          <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                            {prod.stockQty} disp.
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {prod.outOfStock ? (
+                        <span className="text-[11px] px-2 py-1 rounded-lg bg-stone-100 text-stone-400 font-semibold">
+                          Agotado
+                        </span>
+                      ) : qty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => updateProductQty(prod, 1)}
+                          className="px-2.5 py-1.5 rounded-lg border border-stone-300 hover:border-stone-900 text-xs font-semibold text-stone-800"
+                        >
+                          + Apartar
+                        </button>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5 bg-white border border-amber-400 rounded-lg px-1.5 py-1 text-xs font-bold">
+                          <button
+                            type="button"
+                            onClick={() => updateProductQty(prod, -1)}
+                            className="w-5 h-5 rounded bg-stone-100 hover:bg-stone-200"
+                          >
+                            -
+                          </button>
+                          <span>{qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateProductQty(prod, 1)}
+                            className="w-5 h-5 rounded bg-stone-900 text-white"
+                          >
+                            +
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Staff selector if > 1 */}
         {staff.length > 1 && (
@@ -401,7 +720,9 @@ export function ShopProfilePage() {
                   }`}
                 >
                   <div className="text-xs font-bold">{dc.label}</div>
-                  <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>{dc.sub}</div>
+                  <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                    {dc.sub}
+                  </div>
                 </button>
               );
             })}
@@ -479,7 +800,9 @@ export function ShopProfilePage() {
                     type="button"
                     onClick={() => setAuthTab('register')}
                     className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
-                      authTab === 'register' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600'
+                      authTab === 'register'
+                        ? 'bg-white text-stone-900 shadow-sm'
+                        : 'text-stone-600'
                     }`}
                   >
                     Soy nuevo (Cuenta rápida)
@@ -507,7 +830,9 @@ export function ShopProfilePage() {
               {authTab === 'register' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">Tu nombre</label>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Tu nombre
+                    </label>
                     <input
                       type="text"
                       required
@@ -518,7 +843,9 @@ export function ShopProfilePage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">Celular (10 dígitos)</label>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Celular (10 dígitos)
+                    </label>
                     <input
                       type="tel"
                       required
@@ -529,7 +856,9 @@ export function ShopProfilePage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">Crea una contraseña (mín. 6)</label>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Crea una contraseña (mín. 6)
+                    </label>
                     <input
                       type="password"
                       required
@@ -541,7 +870,9 @@ export function ShopProfilePage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">Correo (opcional)</label>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Correo (opcional)
+                    </label>
                     <input
                       type="email"
                       value={clientEmail}
@@ -554,7 +885,9 @@ export function ShopProfilePage() {
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">Celular o Correo</label>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Celular o Correo
+                    </label>
                     <input
                       type="text"
                       required
@@ -565,7 +898,9 @@ export function ShopProfilePage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">Contraseña</label>
+                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                      Contraseña
+                    </label>
                     <input
                       type="password"
                       required
@@ -601,11 +936,21 @@ export function ShopProfilePage() {
         )}
 
         <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-stone-100">
-          <div className="text-xs text-stone-600">
+          <div className="text-xs text-stone-600 space-y-0.5">
             {selectedService ? (
               <>
-                Pagas directo en el local: <strong className="text-stone-900 text-sm">${selectedService.priceMxn} MXN</strong>
-                {selectedTime && <> • {formatTime12(selectedTime)}</>}
+                <div>
+                  Pagas directo en el local:{' '}
+                  <strong className="text-stone-900 text-sm">${totalQuotedMxn} MXN</strong>
+                  {selectedTime && <> • {formatTime12(selectedTime)}</>}
+                </div>
+                {(selectedPromo || cartItems.length > 0) && (
+                  <div className="text-[11px] text-amber-800 font-medium">
+                    {selectedPromo ? `${selectedPromo.title} ($${selectedPromo.promoPriceMxn})` : `${selectedService.name} ($${selectedService.priceMxn})`}
+                    {cartItems.length > 0 &&
+                      ` + ${cartItems.map((i) => `${i.product.name} x${i.qty}`).join(', ')}`}
+                  </div>
+                )}
               </>
             ) : (
               'Selecciona un servicio'

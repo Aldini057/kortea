@@ -8,13 +8,16 @@ import { registerClientRoutes } from './routes/clientRoutes.js';
 import { registerPublicRoutes } from './routes/publicRoutes.js';
 import { registerPanelRoutes } from './routes/panelRoutes.js';
 import { registerTelegramRoutes } from './routes/telegramRoutes.js';
+import { registerMediaRoutes } from './routes/mediaRoutes.js';
+import { registerStaffRoutes } from './routes/staffRoutes.js';
+import { registerAdminRoutes } from './routes/adminRoutes.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.use('*', cors());
 
 app.use('/api/*', async (c, next) => {
-  if (c.req.path !== '/api/health') {
+  if (c.req.path !== '/api/health' && !c.req.path.startsWith('/api/media/')) {
     await ensureInitialized(c.env.DB);
   }
   await next();
@@ -75,6 +78,9 @@ registerClientRoutes(app);
 registerPublicRoutes(app);
 registerPanelRoutes(app);
 registerTelegramRoutes(app);
+registerMediaRoutes(app);
+registerStaffRoutes(app);
+registerAdminRoutes(app);
 
 app.all('/api/*', (c) => c.json({ error: 'Endpoint no encontrado.' }, 404));
 

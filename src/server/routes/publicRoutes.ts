@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
-import { nowIso, query, type Env } from '../db.js';
+import { batch, nowIso, query, type Env } from '../db.js';
 import { requireClientAuth } from '../auth.js';
+import { resolveEffectivePlan } from '../plans.js';
 import { notifyShopNewAppointmentTelegram } from '../telegram.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 import {
@@ -35,6 +36,26 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     return c.json({ zones: ZMG_ZONES, todayGdl: getGdlNow().date });
   });
 
+  app.get('/api/public/banners/:id/click', async (c) => {
+    const id = c.req.param('id').trim();
+    const res = await query<{ target_url: string }>(
+      c.env.DB,
+      `SELECT target_url FROM ad_banners WHERE id = ? LIMIT 1`,
+      [id]
+    );
+    const banner = res.rows[0];
+    if (!banner) {
+      return c.redirect('/', 302);
+    }
+
+    await query(c.env.DB, `UPDATE ad_banners SET clicks_count = clicks_count + 1 WHERE id = ?`, [
+      id
+    ]);
+
+    const target = /^https?:\/\//i.test(banner.target_url) ? banner.target_url : '/';
+    return c.redirect(target, 302);
+  });
+
   app.get('/api/public/shops', async (c) => {
     const qParams = c.req.query();
 
@@ -63,18 +84,15 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const sql = `
       SELECT
-        s.id, s.slug, s.name, s.category, s.plan_tier, s.is_verified,
+        s.id, s.slug, s.name, s.category, s.plan_tier, s.plan_expires_at, s.is_verified,
         s.municipality, s.neighborhood, s.address_line, s.slot_interval_min,
-        s.closed_today_override,
+        s.closed_today_override, s.created_at,
         (SELECT MIN(price_mxn) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_price_mxn,
         (SELECT MIN(duration_min) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_duration_min
       FROM shops s
       WHERE ${conditions.join(' AND ')}
-      ORDER BY
-        CASE s.plan_tier WHEN 'PRO' THEN 1 WHEN 'BASIC' THEN 2 ELSE 3 END ASC,
-        s.is_verified DESC,
-        s.created_at ASC
-      LIMIT 40
+      ORDER BY s.created_at ASC
+      LIMIT 60
     `;
 
     const shopsRes = await query<{
@@ -83,12 +101,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       name: string;
       category: string;
       plan_tier: string;
+      plan_expires_at: string | null;
       is_verified: number;
       municipality: string;
       neighborhood: string;
       address_line: string;
       slot_interval_min: number;
       closed_today_override: string | null;
+      created_at: string;
       min_price_mxn: number | null;
       min_duration_min: number | null;
     }>(c.env.DB, sql, values);
@@ -130,8 +150,11 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       }
     }
 
+    const tierRank: Record<string, number> = { PRO: 1, BASIC: 2, FREE: 3 };
     const enriched = shopsRes.rows
       .map((s) => {
+        const planInfo = resolveEffectivePlan(s, nowGdl.date);
+        const effectiveVerified = planInfo.isExpiredDowngrade ? false : Boolean(s.is_verified);
         const sched = schedulesByShop.get(s.id);
         const calc = calculateAvailableSlots({
           targetDate: nowGdl.date,
@@ -148,19 +171,29 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
           slug: s.slug,
           name: s.name,
           category: s.category,
-          planTier: s.plan_tier,
-          isVerified: Boolean(s.is_verified),
+          planTier: planInfo.effectiveTier,
+          isVerified: effectiveVerified,
           municipality: s.municipality,
           neighborhood: s.neighborhood,
           addressLine: s.address_line,
-          minPriceMxn: s.min_price_mxn !== null && s.min_price_mxn !== undefined ? Number(s.min_price_mxn) : 150,
+          minPriceMxn:
+            s.min_price_mxn !== null && s.min_price_mxn !== undefined ? Number(s.min_price_mxn) : 150,
           slotsToday: calc.slots.length,
           closedReason: calc.closedReason,
           todayHours:
-            sched && !sched.is_closed ? `${sched.open_time} - ${sched.close_time}` : null
+            sched && !sched.is_closed ? `${sched.open_time} - ${sched.close_time}` : null,
+          _createdAt: s.created_at
         };
       })
-      .filter((item) => (qParams.openToday === 'true' ? item.slotsToday > 0 : true));
+      .filter((item) => (qParams.openToday === 'true' ? item.slotsToday > 0 : true))
+      .sort((a, b) => {
+        const rDiff = (tierRank[a.planTier] || 3) - (tierRank[b.planTier] || 3);
+        if (rDiff !== 0) return rDiff;
+        if (a.isVerified !== b.isVerified) return a.isVerified ? -1 : 1;
+        return a._createdAt.localeCompare(b._createdAt);
+      })
+      .slice(0, 40)
+      .map(({ _createdAt, ...rest }) => rest);
 
     return c.json({ shops: enriched, todayGdl: nowGdl.date });
   });
@@ -173,6 +206,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       name: string;
       category: string;
       plan_tier: string;
+      plan_expires_at: string | null;
       is_verified: number;
       municipality: string;
       neighborhood: string;
@@ -184,7 +218,9 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       closed_today_override: string | null;
     }>(
       c.env.DB,
-      `SELECT id, slug, name, category, plan_tier, is_verified, municipality, neighborhood, address_line, maps_url, phone_whatsapp, description, slot_interval_min, closed_today_override
+      `SELECT id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality,
+              neighborhood, address_line, maps_url, phone_whatsapp, description,
+              slot_interval_min, closed_today_override
        FROM shops
        WHERE slug = ? AND is_published = 1
        LIMIT 1`,
@@ -196,7 +232,10 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'Negocio no encontrado en Kortea.' }, 404);
     }
 
-    const [servicesRes, staffRes, schedulesRes] = await Promise.all([
+    const nowGdl = getGdlNow();
+    const planInfo = resolveEffectivePlan(shop, nowGdl.date);
+
+    const [servicesRes, staffRes, schedulesRes, productsRes, promotionsRes] = await Promise.all([
       query<{
         id: string;
         name: string;
@@ -213,7 +252,9 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       ),
       query<{ id: string; display_name: string }>(
         c.env.DB,
-        `SELECT id, display_name FROM shop_staff WHERE shop_id = ? AND is_active = 1 ORDER BY is_owner_chair DESC, created_at ASC`,
+        `SELECT id, display_name FROM shop_staff
+         WHERE shop_id = ? AND is_active = 1
+         ORDER BY is_owner_chair DESC, created_at ASC`,
         [shop.id]
       ),
       query<RawScheduleRow>(
@@ -223,18 +264,123 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
          WHERE shop_id = ?
          ORDER BY day_of_week ASC`,
         [shop.id]
-      )
+      ),
+      planInfo.capabilities.maxProducts > 0
+        ? query<{
+            id: string;
+            name: string;
+            category: string;
+            description: string | null;
+            image_url: string | null;
+            price_mxn: number;
+            track_inventory: number;
+            stock_qty: number;
+          }>(
+            c.env.DB,
+            `SELECT id, name, category, description, image_url, price_mxn, track_inventory, stock_qty
+             FROM products
+             WHERE shop_id = ? AND is_active = 1
+             ORDER BY created_at DESC
+             LIMIT ?`,
+            [shop.id, planInfo.capabilities.maxProducts]
+          )
+        : Promise.resolve({ rows: [] }),
+      planInfo.capabilities.allowPromotions
+        ? query<{
+            id: string;
+            title: string;
+            description: string | null;
+            service_id: string;
+            service_name: string;
+            service_duration: number;
+            included_product_id: string | null;
+            included_product_name: string | null;
+            included_product_track: number | null;
+            included_product_stock: number | null;
+            regular_price_mxn: number;
+            promo_price_mxn: number;
+            valid_days: string | null;
+            valid_until: string | null;
+          }>(
+            c.env.DB,
+            `SELECT pr.*, sv.name AS service_name, sv.duration_min AS service_duration,
+                    p.name AS included_product_name, p.track_inventory AS included_product_track,
+                    p.stock_qty AS included_product_stock
+             FROM promotions pr
+             JOIN services sv ON sv.id = pr.service_id AND sv.is_active = 1
+             LEFT JOIN products p ON p.id = pr.included_product_id
+             WHERE pr.shop_id = ? AND pr.is_active = 1
+               AND (pr.valid_until IS NULL OR pr.valid_until >= ?)
+             ORDER BY pr.created_at DESC`,
+            [shop.id, nowGdl.date]
+          )
+        : Promise.resolve({ rows: [] })
     ]);
 
-    const nowGdl = getGdlNow();
+    let adBanner: {
+      id: string;
+      sponsorName: string;
+      headline: string;
+      subtext: string | null;
+      ctaLabel: string;
+      imageUrl: string | null;
+      clickUrl: string;
+    } | null = null;
+
+    if (planInfo.capabilities.showAds) {
+      const bannerRes = await query<{
+        id: string;
+        sponsor_name: string;
+        headline: string;
+        subtext: string | null;
+        cta_label: string;
+        image_url: string | null;
+      }>(
+        c.env.DB,
+        `SELECT id, sponsor_name, headline, subtext, cta_label, image_url
+         FROM ad_banners
+         WHERE placement = 'PUBLIC_FREE_SHOP'
+           AND is_active = 1
+           AND (active_until IS NULL OR active_until >= ?)
+           AND (municipality_filter IS NULL OR municipality_filter = ?)
+         ORDER BY CASE WHEN municipality_filter = ? THEN 0 ELSE 1 END, impressions_count ASC
+         LIMIT 1`,
+        [nowGdl.date, shop.municipality, shop.municipality]
+      );
+      const b = bannerRes.rows[0];
+      if (b) {
+        adBanner = {
+          id: b.id,
+          sponsorName: b.sponsor_name,
+          headline: b.headline,
+          subtext: b.subtext,
+          ctaLabel: b.cta_label,
+          imageUrl: b.image_url,
+          clickUrl: `/api/public/banners/${b.id}/click`
+        };
+        const impPromise = query(
+          c.env.DB,
+          `UPDATE ad_banners SET impressions_count = impressions_count + 1 WHERE id = ?`,
+          [b.id]
+        );
+        try {
+          c.executionCtx.waitUntil(impPromise);
+        } catch {
+          void impPromise;
+        }
+      }
+    }
+
+    const cappedStaff = staffRes.rows.slice(0, planInfo.capabilities.maxStaff);
+
     return c.json({
       shop: {
         id: shop.id,
         slug: shop.slug,
         name: shop.name,
         category: shop.category,
-        planTier: shop.plan_tier,
-        isVerified: Boolean(shop.is_verified),
+        planTier: planInfo.effectiveTier,
+        isVerified: planInfo.isExpiredDowngrade ? false : Boolean(shop.is_verified),
         municipality: shop.municipality,
         neighborhood: shop.neighborhood,
         addressLine: shop.address_line,
@@ -250,7 +396,39 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         durationMin: sv.duration_min,
         priceMxn: Number(sv.price_mxn)
       })),
-      staff: staffRes.rows.map((st) => ({
+      products: productsRes.rows.map((p) => {
+        const tracks = planInfo.effectiveTier === 'PRO' && Boolean(p.track_inventory);
+        const stockQty = Number(p.stock_qty || 0);
+        return {
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          description: p.description,
+          imageUrl: p.image_url,
+          priceMxn: Number(p.price_mxn),
+          trackInventory: tracks,
+          stockQty: tracks ? stockQty : null,
+          outOfStock: tracks && stockQty <= 0
+        };
+      }),
+      promotions: promotionsRes.rows.map((pr) => ({
+        id: pr.id,
+        title: pr.title,
+        description: pr.description,
+        serviceId: pr.service_id,
+        serviceName: pr.service_name,
+        serviceDuration: pr.service_duration,
+        includedProductId: pr.included_product_id,
+        includedProductName: pr.included_product_name,
+        includedProductOutOfStock:
+          Boolean(pr.included_product_track) && Number(pr.included_product_stock || 0) <= 0,
+        regularPriceMxn: Number(pr.regular_price_mxn),
+        promoPriceMxn: Number(pr.promo_price_mxn),
+        validDays: pr.valid_days ? (JSON.parse(pr.valid_days) as number[]) : null,
+        validUntil: pr.valid_until
+      })),
+      adBanner,
+      staff: cappedStaff.map((st) => ({
         id: st.id,
         displayName: st.display_name
       })),
@@ -360,6 +538,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       slug?: string;
       serviceId?: string;
       staffId?: string;
+      promotionId?: string;
+      products?: Array<{ productId: string; qty?: number }>;
       date?: string;
       startTime?: string;
       clientName?: string;
@@ -388,16 +568,34 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     const shopRes = await query<{
       id: string;
       name: string;
+      plan_tier: string;
+      plan_expires_at: string | null;
       slot_interval_min: number;
       closed_today_override: string | null;
       telegram_chat_id: string | null;
     }>(
       c.env.DB,
-      `SELECT id, name, slot_interval_min, closed_today_override, telegram_chat_id FROM shops WHERE slug = ?`,
+      `SELECT id, name, plan_tier, plan_expires_at, slot_interval_min, closed_today_override, telegram_chat_id
+       FROM shops WHERE slug = ?`,
       [slug]
     );
     const shop = shopRes.rows[0];
     if (!shop) return c.json({ error: 'Negocio no encontrado.' }, 404);
+
+    // Check blocked_phones anti-spam list
+    const blockedRes = await query<{ phone: string }>(
+      c.env.DB,
+      `SELECT phone FROM blocked_phones WHERE shop_id = ? AND phone = ? LIMIT 1`,
+      [shop.id, clientPhone]
+    );
+    if (blockedRes.rows[0]) {
+      return c.json(
+        { error: 'Por el momento este negocio no acepta solicitudes desde tu número.' },
+        403
+      );
+    }
+
+    const planInfo = resolveEffectivePlan(shop, getGdlNow().date);
 
     const svcRes = await query<{ id: string; name: string; duration_min: number; price_mxn: number }>(
       c.env.DB,
@@ -408,13 +606,16 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!service) return c.json({ error: 'Servicio no disponible.' }, 404);
 
     let staffId = body.staffId?.trim();
-    if (!staffId) {
-      const stRes = await query<{ id: string }>(
-        c.env.DB,
-        `SELECT id FROM shop_staff WHERE shop_id = ? AND is_active = 1 ORDER BY is_owner_chair DESC LIMIT 1`,
-        [shop.id]
-      );
-      staffId = stRes.rows[0]?.id;
+    const staffListRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM shop_staff WHERE shop_id = ? AND is_active = 1 ORDER BY is_owner_chair DESC, created_at ASC`,
+      [shop.id]
+    );
+    const allowedStaffIds = staffListRes.rows
+      .slice(0, planInfo.capabilities.maxStaff)
+      .map((s) => s.id);
+    if (!staffId || !allowedStaffIds.includes(staffId)) {
+      staffId = allowedStaffIds[0];
     }
     if (!staffId) return c.json({ error: 'Sin personal disponible.' }, 400);
 
@@ -434,8 +635,118 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       );
     }
 
-    // Re-verify slot availability to prevent double-booking
+    // Validate optional promotion (PRO only)
+    let promotionId: string | null = null;
+    let promotionTitle: string | null = null;
+    let basePriceMxn = Number(service.price_mxn);
     const dow = getDayOfWeekFromDateStr(date);
+
+    if (body.promotionId?.trim()) {
+      if (!planInfo.capabilities.allowPromotions) {
+        return c.json({ error: 'Las promociones combo están disponibles en Plan Pro.' }, 403);
+      }
+      const promoRes = await query<{
+        id: string;
+        title: string;
+        service_id: string;
+        included_product_id: string | null;
+        promo_price_mxn: number;
+        valid_days: string | null;
+        valid_until: string | null;
+      }>(
+        c.env.DB,
+        `SELECT id, title, service_id, included_product_id, promo_price_mxn, valid_days, valid_until
+         FROM promotions WHERE id = ? AND shop_id = ? AND is_active = 1 LIMIT 1`,
+        [body.promotionId.trim(), shop.id]
+      );
+      const promo = promoRes.rows[0];
+      if (!promo || promo.service_id !== service.id) {
+        return c.json({ error: 'Promoción no válida o no corresponde a este servicio.' }, 400);
+      }
+      if (promo.valid_until && date > promo.valid_until) {
+        return c.json({ error: 'La vigencia de esa promoción ya venció para esa fecha.' }, 400);
+      }
+      if (promo.valid_days) {
+        const allowedDays = JSON.parse(promo.valid_days) as number[];
+        if (Array.isArray(allowedDays) && allowedDays.length > 0 && !allowedDays.includes(dow)) {
+          return c.json({ error: 'Esta promoción no aplica en el día seleccionado.' }, 400);
+        }
+      }
+      if (promo.included_product_id) {
+        const incProdRes = await query<{ name: string; track_inventory: number; stock_qty: number }>(
+          c.env.DB,
+          `SELECT name, track_inventory, stock_qty FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+          [promo.included_product_id, shop.id]
+        );
+        const inc = incProdRes.rows[0];
+        if (inc && Boolean(inc.track_inventory) && Number(inc.stock_qty) < 1) {
+          return c.json(
+            { error: `El producto del combo (${inc.name}) se encuentra agotado.` },
+            409
+          );
+        }
+      }
+      promotionId = promo.id;
+      promotionTitle = promo.title;
+      basePriceMxn = Number(promo.promo_price_mxn);
+    }
+
+    // Validate optional reserved products (BASIC / PRO)
+    const productQtyMap = new Map<string, number>();
+    for (const item of body.products || []) {
+      const pid = item.productId?.trim();
+      if (!pid) continue;
+      const qty = Math.max(1, Math.min(10, Math.round(Number(item.qty) || 1)));
+      productQtyMap.set(pid, (productQtyMap.get(pid) || 0) + qty);
+    }
+
+    const reservedProducts: Array<{ id: string; name: string; qty: number; priceMxn: number }> = [];
+    if (productQtyMap.size > 0) {
+      if (planInfo.capabilities.maxProducts <= 0) {
+        return c.json({ error: 'Este negocio no tiene tienda de productos activa.' }, 403);
+      }
+      for (const [productId, qty] of productQtyMap.entries()) {
+        const prodRes = await query<{
+          id: string;
+          name: string;
+          price_mxn: number;
+          track_inventory: number;
+          stock_qty: number;
+        }>(
+          c.env.DB,
+          `SELECT id, name, price_mxn, track_inventory, stock_qty
+           FROM products WHERE id = ? AND shop_id = ? AND is_active = 1 LIMIT 1`,
+          [productId, shop.id]
+        );
+        const prod = prodRes.rows[0];
+        if (!prod) {
+          return c.json({ error: 'Uno de los productos elegidos ya no está disponible.' }, 404);
+        }
+        if (
+          planInfo.effectiveTier === 'PRO' &&
+          Boolean(prod.track_inventory) &&
+          Number(prod.stock_qty) < qty
+        ) {
+          return c.json(
+            {
+              error: `Solo quedan ${prod.stock_qty} piezas disponibles de "${prod.name}".`
+            },
+            409
+          );
+        }
+        reservedProducts.push({
+          id: prod.id,
+          name: prod.name,
+          qty,
+          priceMxn: Number(prod.price_mxn)
+        });
+      }
+    }
+
+    const productsTotal = reservedProducts.reduce((sum, p) => sum + p.priceMxn * p.qty, 0);
+    const quotedTotalMxn = Number((basePriceMxn + productsTotal).toFixed(2));
+
+    // Re-verify slot availability to prevent double-booking
     const [schedRes, apptsRes] = await Promise.all([
       query<RawScheduleRow>(
         c.env.DB,
@@ -474,27 +785,50 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     const apptId = crypto.randomUUID();
-    await query(
-      c.env.DB,
-      `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_user_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status, client_ack_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'PENDING')`,
-      [
-        apptId,
-        shop.id,
-        staffId,
-        service.id,
-        clientUser.id,
-        clientName,
-        clientPhone,
-        clientNotes,
-        date,
-        chosenSlot.startTime,
-        chosenSlot.endTime,
-        Number(service.price_mxn)
-      ]
-    );
+    const statements: Array<{ sql: string; params?: unknown[] }> = [
+      {
+        sql: `INSERT INTO appointments (
+                id, shop_id, staff_id, service_id, promotion_id, client_user_id,
+                client_name, client_phone, client_notes, appointment_date,
+                start_time, end_time, quoted_total_mxn, status, client_ack_status
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'PENDING')`,
+        params: [
+          apptId,
+          shop.id,
+          staffId,
+          service.id,
+          promotionId,
+          clientUser.id,
+          clientName,
+          clientPhone,
+          clientNotes,
+          date,
+          chosenSlot.startTime,
+          chosenSlot.endTime,
+          quotedTotalMxn
+        ]
+      }
+    ];
+
+    for (const rp of reservedProducts) {
+      statements.push({
+        sql: `INSERT INTO appointment_products (appointment_id, product_id, product_name, qty, unit_price_mxn)
+              VALUES (?, ?, ?, ?, ?)`,
+        params: [apptId, rp.id, rp.name, rp.qty, rp.priceMxn]
+      });
+    }
+
+    await batch(c.env.DB, statements);
 
     if (shop.telegram_chat_id && c.env.TELEGRAM_BOT_TOKEN?.trim()) {
+      const extraParts: string[] = [];
+      if (promotionTitle) extraParts.push(promotionTitle);
+      if (reservedProducts.length > 0) {
+        extraParts.push(
+          reservedProducts.map((p) => (p.qty > 1 ? `${p.name} x${p.qty}` : p.name)).join(', ')
+        );
+      }
+
       const tgPromise = notifyShopNewAppointmentTelegram(c.env, {
         chatId: shop.telegram_chat_id,
         shopName: shop.name,
@@ -503,10 +837,11 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         clientPhone,
         clientNotes,
         serviceName: service.name,
-        quotedTotalMxn: Number(service.price_mxn),
+        quotedTotalMxn,
         date,
         startTime: chosenSlot.startTime,
-        endTime: chosenSlot.endTime
+        endTime: chosenSlot.endTime,
+        extrasText: extraParts.length > 0 ? extraParts.join(' • ') : null
       });
       try {
         c.executionCtx.waitUntil(tgPromise);
@@ -521,7 +856,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         status: 'PENDING',
         date,
         startTime: chosenSlot.startTime,
-        endTime: chosenSlot.endTime
+        endTime: chosenSlot.endTime,
+        quotedTotalMxn
       },
       201
     );
@@ -529,49 +865,65 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.get('/api/public/appointments/:id', async (c) => {
     const id = c.req.param('id');
-    const res = await query<{
-      id: string;
-      status: string;
-      client_name: string;
-      client_phone: string;
-      client_notes: string | null;
-      appointment_date: string;
-      start_time: string;
-      end_time: string;
-      quoted_total_mxn: number;
-      rejection_reason: string | null;
-      proposed_date: string | null;
-      proposed_start_time: string | null;
-      proposed_end_time: string | null;
-      created_at: string;
-      responded_at: string | null;
-      shop_name: string;
-      shop_slug: string;
-      shop_address: string;
-      shop_maps_url: string | null;
-      shop_phone: string;
-      service_name: string;
-      service_duration: number;
-      staff_name: string;
-    }>(
-      c.env.DB,
-      `SELECT
-         a.id, a.status, a.client_name, a.client_phone, a.client_notes,
-         a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
-         a.rejection_reason, a.proposed_date, a.proposed_start_time, a.proposed_end_time,
-         a.created_at, a.responded_at,
-         s.name AS shop_name, s.slug AS shop_slug, s.address_line AS shop_address,
-         s.maps_url AS shop_maps_url, s.phone_whatsapp AS shop_phone,
-         sv.name AS service_name, sv.duration_min AS service_duration,
-         st.display_name AS staff_name
-       FROM appointments a
-       JOIN shops s ON s.id = a.shop_id
-       JOIN services sv ON sv.id = a.service_id
-       JOIN shop_staff st ON st.id = a.staff_id
-       WHERE a.id = ?
-       LIMIT 1`,
-      [id]
-    );
+    const [res, prodRes] = await Promise.all([
+      query<{
+        id: string;
+        status: string;
+        client_name: string;
+        client_phone: string;
+        client_notes: string | null;
+        appointment_date: string;
+        start_time: string;
+        end_time: string;
+        quoted_total_mxn: number;
+        rejection_reason: string | null;
+        proposed_date: string | null;
+        proposed_start_time: string | null;
+        proposed_end_time: string | null;
+        created_at: string;
+        responded_at: string | null;
+        promo_title: string | null;
+        shop_name: string;
+        shop_slug: string;
+        shop_address: string;
+        shop_maps_url: string | null;
+        shop_phone: string;
+        service_name: string;
+        service_duration: number;
+        staff_name: string;
+      }>(
+        c.env.DB,
+        `SELECT
+           a.id, a.status, a.client_name, a.client_phone, a.client_notes,
+           a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
+           a.rejection_reason, a.proposed_date, a.proposed_start_time, a.proposed_end_time,
+           a.created_at, a.responded_at,
+           pr.title AS promo_title,
+           s.name AS shop_name, s.slug AS shop_slug, s.address_line AS shop_address,
+           s.maps_url AS shop_maps_url, s.phone_whatsapp AS shop_phone,
+           sv.name AS service_name, sv.duration_min AS service_duration,
+           st.display_name AS staff_name
+         FROM appointments a
+         JOIN shops s ON s.id = a.shop_id
+         JOIN services sv ON sv.id = a.service_id
+         JOIN shop_staff st ON st.id = a.staff_id
+         LEFT JOIN promotions pr ON pr.id = a.promotion_id
+         WHERE a.id = ?
+         LIMIT 1`,
+        [id]
+      ),
+      query<{
+        product_id: string;
+        product_name: string;
+        qty: number;
+        unit_price_mxn: number;
+      }>(
+        c.env.DB,
+        `SELECT product_id, product_name, qty, unit_price_mxn
+         FROM appointment_products WHERE appointment_id = ?`,
+        [id]
+      )
+    ]);
 
     const row = res.rows[0];
     if (!row) {
@@ -595,6 +947,13 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         proposedEndTime: row.proposed_end_time,
         createdAt: row.created_at,
         respondedAt: row.responded_at,
+        promotionTitle: row.promo_title,
+        reservedProducts: prodRes.rows.map((p) => ({
+          productId: p.product_id,
+          productName: p.product_name,
+          qty: Number(p.qty),
+          unitPriceMxn: Number(p.unit_price_mxn)
+        })),
         shop: {
           name: row.shop_name,
           slug: row.shop_slug,

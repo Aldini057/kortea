@@ -50,13 +50,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     }
   }
 
-  async function loginDemo() {
+  async function loginDemoAccount(emailIdentifier: string) {
     setLoading(true);
     setError('');
     try {
       const res = await apiRequest<AuthResponse>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier: 'demo@kortea.mx', password: 'kortea123' })
+        body: JSON.stringify({ identifier: emailIdentifier, password: 'kortea123' })
       });
       setAuthToken(res.token);
       navigate('/panel');
@@ -99,21 +99,37 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   if (mode === 'login') {
     return (
       <div className="max-w-md mx-auto space-y-4">
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
           <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
-            <Sparkles className="w-4 h-4 text-amber-600" /> Prueba rápida sin escribir nada
+            <Sparkles className="w-4 h-4 text-amber-600" /> Entrar a Demostraciones en 1 clic
           </div>
           <p className="text-xs text-amber-900">
-            Entra directo al panel del dueño de ejemplo (<strong>Barbería Imperial Chapultepec</strong>) para aprobar citas y ver tu QR.
+            Prueba al instante el <strong>Plan Pro ($150/mes)</strong> con Mi Tienda, productos en Caja y Sillas, o el <strong>Plan Gratis ($0)</strong> con banner discreto.
           </p>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={loginDemo}
-            className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-bold transition"
-          >
-            Entrar al Panel Demo en 1 clic
-          </button>
+          <div className="grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loginDemoAccount('demo@kortea.mx')}
+              className="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-bold transition"
+            >
+              Barbería Imperial (Demo Plan Pro — Tienda + Caja)
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loginDemoAccount('estetica@kortea.mx')}
+              className="w-full py-2 px-3 rounded-xl bg-white border border-amber-300 hover:border-stone-900 text-stone-800 text-xs font-semibold transition"
+            >
+              Estética Providencia (Demo Plan Gratis $0 — Banner)
+            </button>
+          </div>
+          <div className="text-[11px] text-amber-900 pt-0.5">
+            ¿Atiendes una segunda silla?{' '}
+            <Link to="/silla" className="font-bold underline">
+              Entra con tu PIN en /silla →
+            </Link>
+          </div>
         </div>
 
         <form onSubmit={handleLogin} className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm space-y-4">

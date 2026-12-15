@@ -17,6 +17,13 @@ interface AppointmentDetail {
   proposedDate: string | null;
   proposedStartTime: string | null;
   proposedEndTime: string | null;
+  promotionTitle?: string | null;
+  reservedProducts?: Array<{
+    productId: string;
+    productName: string;
+    qty: number;
+    unitPriceMxn: number;
+  }>;
   staffName: string;
   shop: {
     name: string;
@@ -263,6 +270,21 @@ export function AppointmentTrackPage() {
               <div className="font-semibold text-stone-900 mt-0.5">{appt.staffName}</div>
             </div>
           </div>
+
+          {appt.promotionTitle && (
+            <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">
+              <strong>Promo / Combo aplicado:</strong> {appt.promotionTitle}
+            </div>
+          )}
+
+          {appt.reservedProducts && appt.reservedProducts.length > 0 && (
+            <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
+              <strong>Productos apartados:</strong>{' '}
+              {appt.reservedProducts
+                .map((p) => `${p.productName} x${p.qty} ($${p.unitPriceMxn * p.qty})`)
+                .join(', ')}
+            </div>
+          )}
 
           {appt.clientNotes && (
             <div className="text-xs text-stone-600 bg-stone-50 p-3 rounded-xl">

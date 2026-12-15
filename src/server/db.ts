@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  MEDIA_BUCKET?: R2Bucket;
+  MEDIA_KV?: KVNamespace;
   JWT_SECRET?: string;
   TZ?: string;
   TELEGRAM_BOT_TOKEN?: string;

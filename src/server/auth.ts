@@ -10,6 +10,7 @@ export interface AuthPayload {
   userId: string;
   role: string;
   shopId?: string | null;
+  staffId?: string | null;
   exp: number;
 }
 
@@ -228,6 +229,89 @@ export async function requireClientAuth(
     return {
       ok: false,
       res: c.json({ error: 'Inicia sesión con tu cuenta de cliente para continuar.' }, 401)
+    };
+  }
+  return { ok: true, auth: payload };
+}
+
+export async function requireStaffAuth(
+  c: Context<{ Bindings: Env }>
+): Promise<{ ok: true; auth: AuthPayload } | { ok: false; res: Response }> {
+  const authHeader = c.req.header('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Sesión de silla requerida. Inicia sesión con tu PIN.' }, 401)
+    };
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = await verifyToken(token, getJwtSecret(c.env));
+  if (!payload) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Tu sesión de silla expiró. Ingresa tu PIN de nuevo.' }, 401)
+    };
+  }
+  if (payload.role !== 'STAFF' || !payload.shopId || !payload.staffId) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Acceso exclusivo para cuentas de silla / barbero.' }, 403)
+    };
+  }
+  return { ok: true, auth: payload };
+}
+
+export async function requireAdminAuth(
+  c: Context<{ Bindings: Env }>
+): Promise<{ ok: true; auth: AuthPayload } | { ok: false; res: Response }> {
+  const authHeader = c.req.header('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Sesión de administrador requerida.' }, 401)
+    };
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = await verifyToken(token, getJwtSecret(c.env));
+  if (!payload) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Tu sesión de administrador expiró o es inválida.' }, 401)
+    };
+  }
+  if (payload.role !== 'SUPER_ADMIN') {
+    return {
+      ok: false,
+      res: c.json({ error: 'Acceso exclusivo para Super Admin de Kortea.' }, 403)
+    };
+  }
+  return { ok: true, auth: payload };
+}
+
+export async function requireMediaUploadAuth(
+  c: Context<{ Bindings: Env }>
+): Promise<{ ok: true; auth: AuthPayload } | { ok: false; res: Response }> {
+  const authHeader = c.req.header('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Sesión requerida para subir imágenes.' }, 401)
+    };
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = await verifyToken(token, getJwtSecret(c.env));
+  if (!payload) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Tu sesión expiró o es inválida.' }, 401)
+    };
+  }
+  const isOwner = Boolean(payload.shopId) && payload.role !== 'CLIENT' && payload.role !== 'STAFF';
+  const isAdmin = payload.role === 'SUPER_ADMIN';
+  if (!isOwner && !isAdmin) {
+    return {
+      ok: false,
+      res: c.json({ error: 'Sin permiso para subir archivos.' }, 403)
     };
   }
   return { ok: true, auth: payload };

@@ -1,6 +1,8 @@
 const TOKEN_KEY = 'kortea_owner_token';
 const CLIENT_TOKEN_KEY = 'kortea_client_token';
 const CLIENT_INFO_KEY = 'kortea_client_info';
+const STAFF_TOKEN_KEY = 'kortea_staff_token';
+const ADMIN_TOKEN_KEY = 'kortea_admin_token';
 
 function emitAuthChange(): void {
   window.dispatchEvent(new Event('kortea-auth-change'));
@@ -30,6 +32,26 @@ export function setClientToken(token: string | null): void {
   emitAuthChange();
 }
 
+export function getStaffToken(): string | null {
+  return localStorage.getItem(STAFF_TOKEN_KEY);
+}
+
+export function setStaffToken(token: string | null): void {
+  if (token) localStorage.setItem(STAFF_TOKEN_KEY, token);
+  else localStorage.removeItem(STAFF_TOKEN_KEY);
+  emitAuthChange();
+}
+
+export function getAdminToken(): string | null {
+  return localStorage.getItem(ADMIN_TOKEN_KEY);
+}
+
+export function setAdminToken(token: string | null): void {
+  if (token) localStorage.setItem(ADMIN_TOKEN_KEY, token);
+  else localStorage.removeItem(ADMIN_TOKEN_KEY);
+  emitAuthChange();
+}
+
 export function getSavedClientInfo(): { name: string; phone: string } {
   try {
     const raw = localStorage.getItem(CLIENT_INFO_KEY);
@@ -48,10 +70,14 @@ export function saveClientInfo(name: string, phone: string): void {
 export async function apiRequest<T>(
   url: string,
   options: RequestInit = {},
-  authRole: boolean | 'owner' | 'client' = false
+  authRole: boolean | 'owner' | 'client' | 'staff' | 'admin' = false
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
-  if (options.body && !headers.has('Content-Type')) {
+  const isBinaryOrForm =
+    options.body instanceof FormData ||
+    options.body instanceof Blob ||
+    options.body instanceof ArrayBuffer;
+  if (options.body && !isBinaryOrForm && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -61,6 +87,12 @@ export async function apiRequest<T>(
     if (token) headers.set('Authorization', `Bearer ${token}`);
   } else if (resolvedRole === 'client') {
     const token = getClientToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  } else if (resolvedRole === 'staff') {
+    const token = getStaffToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  } else if (resolvedRole === 'admin') {
+    const token = getAdminToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
 
@@ -74,6 +106,14 @@ export async function apiRequest<T>(
 
 export function clientApiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   return apiRequest<T>(url, options, 'client');
+}
+
+export function staffApiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  return apiRequest<T>(url, options, 'staff');
+}
+
+export function adminApiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  return apiRequest<T>(url, options, 'admin');
 }
 
 export function formatTime12(hhmm: string): string {

@@ -23,6 +23,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "MEDIA_KV",
+      "id": "88463d9054df4b008e1208f3817f0fcc"
+    }
+  ],
   "routes": [
     {
       "pattern": "kortea.adgg.uk",

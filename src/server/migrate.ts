@@ -37,6 +37,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         name TEXT NOT NULL,
         category TEXT NOT NULL DEFAULT 'BARBERSHOP',
         plan_tier TEXT NOT NULL DEFAULT 'FREE',
+        plan_expires_at TEXT,
         is_verified INTEGER NOT NULL DEFAULT 0,
         municipality TEXT NOT NULL,
         neighborhood TEXT NOT NULL,
@@ -62,6 +63,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         display_name TEXT NOT NULL,
         is_owner_chair INTEGER NOT NULL DEFAULT 1,
         is_active INTEGER NOT NULL DEFAULT 1,
+        pin_code TEXT,
+        commission_pct REAL NOT NULL DEFAULT 50,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -91,6 +94,39 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       )`
     },
     {
+      sql: `CREATE TABLE IF NOT EXISTS products (
+        id TEXT PRIMARY KEY,
+        shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'STYLING',
+        description TEXT,
+        image_url TEXT,
+        price_mxn REAL NOT NULL CHECK (price_mxn >= 0),
+        cost_mxn REAL,
+        track_inventory INTEGER NOT NULL DEFAULT 0,
+        stock_qty INTEGER NOT NULL DEFAULT 0,
+        low_stock_alert INTEGER NOT NULL DEFAULT 2,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS promotions (
+        id TEXT PRIMARY KEY,
+        shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        description TEXT,
+        service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+        included_product_id TEXT REFERENCES products(id) ON DELETE SET NULL,
+        regular_price_mxn REAL NOT NULL,
+        promo_price_mxn REAL NOT NULL,
+        valid_days TEXT,
+        valid_until TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    },
+    {
       sql: `CREATE TABLE IF NOT EXISTS qr_codes (
         code TEXT PRIMARY KEY,
         shop_id TEXT REFERENCES shops(id) ON DELETE SET NULL,
@@ -104,6 +140,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
         staff_id TEXT NOT NULL REFERENCES shop_staff(id),
         service_id TEXT NOT NULL REFERENCES services(id),
+        promotion_id TEXT REFERENCES promotions(id) ON DELETE SET NULL,
         client_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
         client_name TEXT NOT NULL,
         client_phone TEXT NOT NULL,
@@ -123,6 +160,16 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       )`
     },
     {
+      sql: `CREATE TABLE IF NOT EXISTS appointment_products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        appointment_id TEXT NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+        product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        product_name TEXT NOT NULL,
+        qty INTEGER NOT NULL DEFAULT 1 CHECK (qty > 0),
+        unit_price_mxn REAL NOT NULL
+      )`
+    },
+    {
       sql: `CREATE TABLE IF NOT EXISTS cash_movements (
         id TEXT PRIMARY KEY,
         shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
@@ -135,6 +182,47 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         payment_method TEXT NOT NULL DEFAULT 'CASH',
         occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
         local_date TEXT NOT NULL
+      )`
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS subscriptions_log (
+        id TEXT PRIMARY KEY,
+        shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        plan_tier TEXT NOT NULL,
+        months_paid INTEGER NOT NULL DEFAULT 1,
+        amount_mxn REAL NOT NULL DEFAULT 0,
+        payment_channel TEXT NOT NULL DEFAULT 'SPEI_MANUAL',
+        external_ref TEXT,
+        approved_at TEXT,
+        expires_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS blocked_phones (
+        shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+        phone TEXT NOT NULL,
+        reason TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (shop_id, phone)
+      )`
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS ad_banners (
+        id TEXT PRIMARY KEY,
+        placement TEXT NOT NULL,
+        sponsor_name TEXT NOT NULL,
+        headline TEXT NOT NULL,
+        subtext TEXT,
+        cta_label TEXT NOT NULL DEFAULT 'Ver oferta',
+        image_url TEXT,
+        target_url TEXT NOT NULL,
+        municipality_filter TEXT,
+        impressions_count INTEGER NOT NULL DEFAULT 0,
+        clicks_count INTEGER NOT NULL DEFAULT 0,
+        active_until TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
     {
@@ -154,10 +242,45 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     },
     {
       sql: `CREATE INDEX IF NOT EXISTS idx_shops_telegram_token ON shops(telegram_link_token)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_products_shop ON products(shop_id, is_active)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_promotions_shop ON promotions(shop_id, is_active)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_appointment_products_appt ON appointment_products(appointment_id)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_subscriptions_shop ON subscriptions_log(shop_id, created_at DESC)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_ad_banners_placement ON ad_banners(placement, is_active)`
     }
   ];
 
   await batch(db, schemaStatements);
+
+  // Ensure Phase 4 columns exist on legacy tables without failing on SQLite
+  const ensureColumn = async (table: string, column: string, ddl: string) => {
+    const info = await query<{ name: string }>(db, `PRAGMA table_info(${table})`);
+    if (!info.rows.some((r) => r.name === column)) {
+      await query(db, `ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    }
+  };
+  await ensureColumn('shops', 'plan_expires_at', 'plan_expires_at TEXT');
+  await ensureColumn('shop_staff', 'pin_code', 'pin_code TEXT');
+  await ensureColumn(
+    'shop_staff',
+    'commission_pct',
+    'commission_pct REAL NOT NULL DEFAULT 50'
+  );
+  await ensureColumn(
+    'appointments',
+    'promotion_id',
+    'promotion_id TEXT REFERENCES promotions(id) ON DELETE SET NULL'
+  );
 
   // Pre-seed QR codes 001..020
   const qrStatements: Array<{ sql: string; params: unknown[] }> = [];
@@ -182,7 +305,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
        )`
   );
 
-  // Idempotent seed for Demo Client (Diego Ramírez)
+  // Idempotent seed for Demo Client (Diego Ramírez) & Super Admin (admin@kortea.mx)
   let demoClientId: string;
   const existingClient = await query<{ id: string }>(
     db,
@@ -205,6 +328,47 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     [demoClientId]
   );
 
+  const existingAdmin = await query<{ id: string }>(
+    db,
+    `SELECT id FROM users WHERE email = 'admin@kortea.mx' LIMIT 1`
+  );
+  if (!existingAdmin.rows[0]) {
+    await query(
+      db,
+      `INSERT INTO users (id, role, full_name, phone, email, password_hash)
+       VALUES ('11111111-1111-4111-8111-111111111199', 'SUPER_ADMIN', 'Admin Kortea GDL', '3310000000', 'admin@kortea.mx', ?)`,
+      [await hashPassword('kortea123')]
+    );
+  }
+
+  // Idempotent seed for sponsored banners on FREE tier
+  await batch(db, [
+    {
+      sql: `INSERT OR IGNORE INTO ad_banners (
+              id, placement, sponsor_name, headline, subtext, cta_label, image_url, target_url, municipality_filter, is_active
+            ) VALUES (?, 'OWNER_FREE_DASHBOARD', ?, ?, ?, 'Cotizar por WhatsApp', NULL, ?, NULL, 1)`,
+      params: [
+        '99999999-9999-4999-8999-999999999901',
+        'Distribuidora Tapatía Barber Supply',
+        'Surte navajas, ceras y capas con envío mismo día en ZMG',
+        '10% de descuento por mayoreo en tu primer pedido desde Guadalajara Centro.',
+        'https://wa.me/5213314001122?text=Hola%20vi%20el%20anuncio%20en%20Kortea%20GDL%20para%20insumos'
+      ]
+    },
+    {
+      sql: `INSERT OR IGNORE INTO ad_banners (
+              id, placement, sponsor_name, headline, subtext, cta_label, image_url, target_url, municipality_filter, is_active
+            ) VALUES (?, 'PUBLIC_FREE_SHOP', ?, ?, ?, 'Ver catálogo', NULL, ?, NULL, 1)`,
+      params: [
+        '99999999-9999-4999-8999-999999999902',
+        'Academia Jalisco Barber & Styling',
+        'Cuidado capilar profesional y kits de regalo en Providencia',
+        'Pregunta por kits de styling y tratamientos recomendados en Guadalajara.',
+        'https://wa.me/5213319882233?text=Hola%20vi%20el%20banner%20en%20Kortea%20GDL'
+      ]
+    }
+  ]);
+
   const existingShops = await query<{ count: number }>(
     db,
     `SELECT COUNT(*) AS count FROM shops`
@@ -218,30 +382,32 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
   const demoHash = await hashPassword('kortea123');
   const assignedAt = nowIso();
 
-  // Demo 1: Barbería Imperial Chapultepec
-  const owner1Id = crypto.randomUUID();
-  const shop1Id = crypto.randomUUID();
-  const staff1Id = crypto.randomUUID();
-  const svc1Id = crypto.randomUUID();
-  const svc2Id = crypto.randomUUID();
-  const svc3Id = crypto.randomUUID();
+  // Demo 1: Barbería Imperial Chapultepec (Plan PRO demo)
+  const owner1Id = '11111111-1111-4111-8111-111111111101';
+  const shop1Id = '22222222-2222-4222-8222-222222222201';
+  const staff1Id = '33333333-3333-4333-8333-333333333301';
+  const staff3Id = '33333333-3333-4333-8333-333333333303';
+  const svc1Id = '44444444-4444-4444-8444-444444444401';
+  const svc2Id = '44444444-4444-4444-8444-444444444402';
+  const svc3Id = '44444444-4444-4444-8444-444444444403';
+  const prod1Id = '66666666-6666-4666-8666-666666666601';
 
-  // Demo 2: Studio & Estética Providencia
-  const owner2Id = crypto.randomUUID();
-  const shop2Id = crypto.randomUUID();
-  const staff2Id = crypto.randomUUID();
-  const svc4Id = crypto.randomUUID();
-  const svc5Id = crypto.randomUUID();
+  // Demo 2: Studio & Estética Providencia (Plan FREE demo)
+  const owner2Id = '11111111-1111-4111-8111-111111111102';
+  const shop2Id = '22222222-2222-4222-8222-222222222202';
+  const staff2Id = '33333333-3333-4333-8333-333333333302';
+  const svc4Id = '44444444-4444-4444-8444-444444444404';
+  const svc5Id = '44444444-4444-4444-8444-444444444405';
 
   const seedStatements: Array<{ sql: string; params?: unknown[] }> = [
     {
-      sql: `INSERT INTO users (id, role, full_name, phone, email, password_hash)
+      sql: `INSERT OR IGNORE INTO users (id, role, full_name, phone, email, password_hash)
             VALUES (?, 'OWNER', ?, ?, ?, ?)`,
       params: [owner1Id, 'Carlos Mendoza', '3314001122', 'demo@kortea.mx', demoHash]
     },
     {
-      sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, is_verified, municipality, neighborhood, address_line, maps_url, phone_whatsapp, description, slot_interval_min)
-            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'FREE', 1, ?, ?, ?, ?, ?, ?, 30)`,
+      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, phone_whatsapp, description, slot_interval_min)
+            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, ?, ?, 30)`,
       params: [
         shop1Id,
         owner1Id,
@@ -256,14 +422,23 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       ]
     },
     {
-      sql: `INSERT INTO shop_staff (id, shop_id, display_name, is_owner_chair) VALUES (?, ?, ?, 1)`,
+      sql: `INSERT OR IGNORE INTO shop_staff (id, shop_id, display_name, is_owner_chair, commission_pct) VALUES (?, ?, ?, 1, 100)`,
       params: [staff1Id, shop1Id, 'Carlos (Dueño)']
+    },
+    {
+      sql: `INSERT OR IGNORE INTO shop_staff (id, shop_id, display_name, is_owner_chair, is_active, pin_code, commission_pct) VALUES (?, ?, ?, 0, 1, '1234', 50)`,
+      params: [staff3Id, shop1Id, 'Miguel (Silla 2)']
+    },
+    {
+      sql: `INSERT OR IGNORE INTO subscriptions_log (id, shop_id, plan_tier, months_paid, amount_mxn, payment_channel, external_ref, approved_at, expires_at)
+            VALUES ('88888888-8888-4888-8888-888888888801', ?, 'PRO', 3, 400, 'SPEI_MANUAL', 'SPEI-DEMO-GDL-001', ?, '2027-12-31')`,
+      params: [shop1Id, assignedAt]
     }
   ];
 
   for (let dow = 0; dow <= 6; dow++) {
     seedStatements.push({
-      sql: `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)
+      sql: `INSERT OR IGNORE INTO shop_schedules (shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)
             VALUES (?, ?, '10:00', '20:00', '14:30', '15:30', ?)`,
       params: [shop1Id, dow, dow === 0 ? 1 : 0]
     });
@@ -271,25 +446,38 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
 
   seedStatements.push(
     {
-      sql: `INSERT INTO services (id, shop_id, name, description, duration_min, price_mxn, sort_order) VALUES
+      sql: `INSERT OR IGNORE INTO services (id, shop_id, name, description, duration_min, price_mxn, sort_order) VALUES
             (?, ?, 'Corte Clásico / Fade', 'Desvanecido con máquina, tijera y terminado a navaja.', 30, 150, 1),
             (?, ?, 'Corte + Barba Toalla Caliente', 'Corte completo más perfilado de barba con vapor y aceite.', 45, 220, 2),
             (?, ?, 'Delineado de Barba', 'Perfilado de contorno a navaja y bálsamo hidratante.', 30, 110, 3)`,
       params: [svc1Id, shop1Id, svc2Id, shop1Id, svc3Id, shop1Id]
     },
     {
+      sql: `INSERT OR IGNORE INTO products (id, shop_id, name, category, description, price_mxn, cost_mxn, track_inventory, stock_qty, low_stock_alert, is_active) VALUES
+            (?, ?, 'Cera Mate Fijación Fuerte 120g', 'STYLING', 'Acabado natural sin brillo y fijación todo el día para fade o crop.', 140, 65, 1, 8, 2, 1),
+            ('66666666-6666-4666-8666-666666666602', ?, 'Gel Ultra Hold Barber 250ml', 'STYLING', 'Sin residuos blancos ni alcohol, aroma fresco cítrico.', 110, 45, 1, 10, 3, 1),
+            ('66666666-6666-4666-8666-666666666603', ?, 'Aceite Hidratante de Barba 30ml', 'BEARD', 'Argán y jojoba orgánica para suavizar la barba y evitar picazón.', 180, 80, 1, 5, 2, 1),
+            ('66666666-6666-4666-8666-666666666604', ?, 'Polvo Texturizador Volumen', 'HAIR', 'Volumen inmediato y textura seca en 3 segundos.', 190, 85, 1, 2, 2, 1)`,
+      params: [prod1Id, shop1Id, shop1Id, shop1Id, shop1Id]
+    },
+    {
+      sql: `INSERT OR IGNORE INTO promotions (id, shop_id, title, description, service_id, included_product_id, regular_price_mxn, promo_price_mxn, valid_until, is_active)
+            VALUES ('77777777-7777-4777-8777-777777777701', ?, 'Combo Corte Clásico + Cera Mate', 'Llévate tu Corte Clásico / Fade más una Cera Mate 120g con $40 de ahorro.', ?, ?, 290, 250, '2027-12-31', 1)`,
+      params: [shop1Id, svc1Id, prod1Id]
+    },
+    {
       sql: `UPDATE qr_codes SET shop_id = ?, assigned_at = ? WHERE code = '001'`,
       params: [shop1Id, assignedAt]
     },
     {
-      sql: `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_user_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status)
+      sql: `INSERT OR IGNORE INTO appointments (id, shop_id, staff_id, service_id, client_user_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status)
             VALUES (?, ?, ?, ?, ?, 'Diego Ramírez', '3318429910', 'Fade medio con navaja', ?, '17:00', '17:45', 220, 'PENDING')`,
-      params: [crypto.randomUUID(), shop1Id, staff1Id, svc2Id, demoClientId, tomorrowGdl]
+      params: ['55555555-5555-4555-8555-555555555501', shop1Id, staff1Id, svc2Id, demoClientId, tomorrowGdl]
     },
     {
-      sql: `INSERT INTO appointments (id, shop_id, staff_id, service_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status, responded_at)
+      sql: `INSERT OR IGNORE INTO appointments (id, shop_id, staff_id, service_id, client_name, client_phone, client_notes, appointment_date, start_time, end_time, quoted_total_mxn, status, responded_at)
             VALUES (?, ?, ?, ?, 'Marco Antonio', '3320914412', 'Corte escolar limpio', ?, '12:00', '12:30', 150, 'CONFIRMED', ?)`,
-      params: [crypto.randomUUID(), shop1Id, staff1Id, svc1Id, tomorrowGdl, assignedAt]
+      params: ['55555555-5555-4555-8555-555555555502', shop1Id, staff1Id, svc1Id, tomorrowGdl, assignedAt]
     },
     {
       sql: `INSERT INTO users (id, role, full_name, phone, email, password_hash)
