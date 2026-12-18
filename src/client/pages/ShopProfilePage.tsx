@@ -368,8 +368,10 @@ export function ShopProfilePage() {
     );
   }
 
+  const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
+
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
+    <div className="max-w-3xl mx-auto space-y-5" data-shop-theme={shop.category}>
       <Link
         to="/"
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900"
@@ -378,43 +380,60 @@ export function ShopProfilePage() {
       </Link>
 
       {/* Shop Header */}
-      <div className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-3">
+      <div
+        className="rounded-2xl p-5 sm:p-6 shadow-md space-y-3 border border-stone-800/40"
+        style={{
+          backgroundColor: 'var(--kortea-hero-bg)',
+          color: '#FAF8F5'
+        }}
+      >
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              <span
+                className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full"
+                style={{
+                  backgroundColor: 'var(--kortea-accent-soft)',
+                  color: 'var(--kortea-accent-ink)'
+                }}
+              >
                 {CATEGORY_LABELS[shop.category] || 'Barbería'}
               </span>
               {shop.isVerified && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
                 </span>
               )}
               {shop.planTier === 'PRO' && (
-                <span className="text-[11px] font-bold bg-stone-900 text-amber-400 px-2 py-0.5 rounded-full">
+                <span
+                  className="text-[11px] font-bold px-2 py-0.5 rounded-full text-white"
+                  style={{ backgroundColor: 'var(--kortea-accent)' }}
+                >
                   PRO
                 </span>
               )}
             </div>
-            <h1 className="text-2xl font-bold text-stone-900 mt-1">{shop.name}</h1>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#FAF8F5] mt-2">
+              {shop.name}
+            </h1>
           </div>
 
           <span
             className={`text-xs font-semibold px-3 py-1 rounded-full border ${
               shop.isClosedRestOfToday
-                ? 'bg-red-50 text-red-700 border-red-200'
-                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                ? 'bg-red-500/20 text-red-200 border-red-400/30'
+                : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
             }`}
           >
             {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : '● Recibiendo solicitudes'}
           </span>
         </div>
 
-        {shop.description && <p className="text-sm text-stone-600">{shop.description}</p>}
+        {shop.description && <p className="text-sm text-stone-300">{shop.description}</p>}
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-600 pt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-300 pt-1">
           <span className="inline-flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5 text-stone-400" />
+            <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--kortea-accent)' }} />
             {shop.addressLine} ({shop.neighborhood})
           </span>
           {shop.mapsUrl && (
@@ -422,7 +441,8 @@ export function ShopProfilePage() {
               href={shop.mapsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
+              className="inline-flex items-center gap-1 font-semibold hover:underline"
+              style={{ color: isSalon ? '#F3A68E' : '#FBBF24' }}
             >
               Abrir mapa <ExternalLink className="w-3 h-3" />
             </a>
@@ -533,8 +553,9 @@ export function ShopProfilePage() {
 
         {/* Step 1: Service */}
         <div className="space-y-2.5">
-          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-            <Scissors className="w-4 h-4 text-amber-600" /> 1. Elige el servicio
+          <h2 className="font-display text-sm font-bold text-stone-900 flex items-center gap-2">
+            <Scissors className="w-4 h-4" style={{ color: 'var(--kortea-accent)' }} /> 1. Elige el
+            servicio
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {services.map((svc) => {
@@ -548,20 +569,38 @@ export function ShopProfilePage() {
                     setSelectedServiceId(svc.id);
                     setSelectedPromoId('');
                   }}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--kortea-hero-bg)',
+                          borderColor: 'var(--kortea-hero-bg)'
+                        }
+                      : activeByPromo
+                        ? {
+                            backgroundColor: 'var(--kortea-accent-soft)',
+                            borderColor: 'var(--kortea-accent)'
+                          }
+                        : undefined
+                  }
                   className={`p-3.5 rounded-xl border text-left transition ${
                     active
-                      ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
+                      ? 'text-white shadow-sm'
                       : activeByPromo
-                        ? 'border-amber-500 bg-amber-50 text-stone-900'
+                        ? 'text-stone-900'
                         : 'border-stone-200 hover:border-stone-400 bg-white'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold text-sm">{svc.name}</span>
                     <span
-                      className={`font-bold text-sm ${
-                        active ? 'text-amber-400' : 'text-stone-900'
-                      }`}
+                      className="font-bold text-sm"
+                      style={{
+                        color: active
+                          ? isSalon
+                            ? '#F3A68E'
+                            : '#FBBF24'
+                          : '#141210'
+                      }}
                     >
                       ${svc.priceMxn}
                     </span>
@@ -713,9 +752,17 @@ export function ShopProfilePage() {
                   key={dc.date}
                   type="button"
                   onClick={() => setSelectedDate(dc.date)}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--kortea-hero-bg)',
+                          borderColor: 'var(--kortea-hero-bg)'
+                        }
+                      : undefined
+                  }
                   className={`shrink-0 px-3.5 py-2 rounded-xl border text-center min-w-[78px] transition ${
                     active
-                      ? 'border-stone-900 bg-stone-900 text-white'
+                      ? 'text-white'
                       : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
                   }`}
                 >
@@ -731,7 +778,9 @@ export function ShopProfilePage() {
 
         {/* Step 3: Time Slots */}
         <div className="space-y-2.5">
-          <h2 className="text-sm font-bold text-stone-900">3. Horarios disponibles</h2>
+          <h2 className="font-display text-sm font-bold text-stone-900">
+            3. Horarios disponibles
+          </h2>
           {slotsLoading ? (
             <div className="text-xs text-stone-500 py-3">Calculando espacios libres...</div>
           ) : slots.length === 0 ? (
@@ -751,9 +800,18 @@ export function ShopProfilePage() {
                     key={sl.startTime}
                     type="button"
                     onClick={() => setSelectedTime(sl.startTime)}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--kortea-accent)',
+                            borderColor: 'var(--kortea-accent)',
+                            color: isSalon ? '#FFFFFF' : '#141210'
+                          }
+                        : undefined
+                    }
                     className={`py-2.5 px-2 rounded-xl border text-xs font-semibold transition ${
                       active
-                        ? 'border-amber-600 bg-amber-500 text-stone-950 shadow-sm'
+                        ? 'shadow-sm font-bold'
                         : 'border-stone-200 hover:border-stone-900 text-stone-800'
                     }`}
                   >
@@ -935,7 +993,7 @@ export function ShopProfilePage() {
           </div>
         )}
 
-        <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-stone-100">
+        <div className="sticky bottom-2 z-20 sm:static bg-white/95 backdrop-blur-md border border-stone-200 sm:border-0 sm:border-t sm:border-stone-100 rounded-2xl sm:rounded-none p-3.5 sm:p-0 sm:pt-3 shadow-lg sm:shadow-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="text-xs text-stone-600 space-y-0.5">
             {selectedService ? (
               <>
@@ -945,8 +1003,13 @@ export function ShopProfilePage() {
                   {selectedTime && <> • {formatTime12(selectedTime)}</>}
                 </div>
                 {(selectedPromo || cartItems.length > 0) && (
-                  <div className="text-[11px] text-amber-800 font-medium">
-                    {selectedPromo ? `${selectedPromo.title} ($${selectedPromo.promoPriceMxn})` : `${selectedService.name} ($${selectedService.priceMxn})`}
+                  <div
+                    className="text-[11px] font-medium"
+                    style={{ color: 'var(--kortea-accent-ink)' }}
+                  >
+                    {selectedPromo
+                      ? `${selectedPromo.title} ($${selectedPromo.promoPriceMxn})`
+                      : `${selectedService.name} ($${selectedService.priceMxn})`}
                     {cartItems.length > 0 &&
                       ` + ${cartItems.map((i) => `${i.product.name} x${i.qty}`).join(', ')}`}
                   </div>
@@ -960,7 +1023,12 @@ export function ShopProfilePage() {
           <button
             type="submit"
             disabled={submitting || !selectedTime}
-            className="px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-sm font-semibold transition"
+            className="px-5 py-3 rounded-xl text-white text-sm font-semibold transition disabled:bg-stone-300"
+            style={
+              !submitting && selectedTime
+                ? { backgroundColor: 'var(--kortea-hero-bg)' }
+                : undefined
+            }
           >
             {submitting
               ? 'Enviando solicitud...'

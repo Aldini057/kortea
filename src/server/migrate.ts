@@ -43,6 +43,9 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         neighborhood TEXT NOT NULL,
         address_line TEXT NOT NULL,
         maps_url TEXT,
+        latitude REAL,
+        longitude REAL,
+        daily_goal_mxn REAL NOT NULL DEFAULT 1500,
         phone_whatsapp TEXT NOT NULL,
         description TEXT,
         slot_interval_min INTEGER NOT NULL DEFAULT 30,
@@ -226,7 +229,23 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       )`
     },
     {
+      sql: `CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+        shop_id TEXT REFERENCES shops(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'CLIENT',
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    },
+    {
       sql: `CREATE INDEX IF NOT EXISTS idx_shops_search ON shops(is_published, municipality, neighborhood, category)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_shops_coords ON shops(is_published, latitude, longitude)`
     },
     {
       sql: `CREATE INDEX IF NOT EXISTS idx_appointments_agenda ON appointments(shop_id, appointment_date, status)`
@@ -257,12 +276,18 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     },
     {
       sql: `CREATE INDEX IF NOT EXISTS idx_ad_banners_placement ON ad_banners(placement, is_active)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_push_subs_shop ON push_subscriptions(shop_id)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id)`
     }
   ];
 
   await batch(db, schemaStatements);
 
-  // Ensure Phase 4 columns exist on legacy tables without failing on SQLite
+  // Ensure Phase 4 & Phase 5 columns exist on legacy tables without failing on SQLite
   const ensureColumn = async (table: string, column: string, ddl: string) => {
     const info = await query<{ name: string }>(db, `PRAGMA table_info(${table})`);
     if (!info.rows.some((r) => r.name === column)) {
@@ -270,6 +295,13 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     }
   };
   await ensureColumn('shops', 'plan_expires_at', 'plan_expires_at TEXT');
+  await ensureColumn('shops', 'latitude', 'latitude REAL');
+  await ensureColumn('shops', 'longitude', 'longitude REAL');
+  await ensureColumn(
+    'shops',
+    'daily_goal_mxn',
+    'daily_goal_mxn REAL NOT NULL DEFAULT 1500'
+  );
   await ensureColumn('shop_staff', 'pin_code', 'pin_code TEXT');
   await ensureColumn(
     'shop_staff',
@@ -406,8 +438,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       params: [owner1Id, 'Carlos Mendoza', '3314001122', 'demo@kortea.mx', demoHash]
     },
     {
-      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, phone_whatsapp, description, slot_interval_min)
-            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, ?, ?, 30)`,
+      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min)
+            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, 20.6748, -103.3694, 1500, ?, ?, 30)`,
       params: [
         shop1Id,
         owner1Id,
@@ -485,8 +517,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       params: [owner2Id, 'Valeria Navarro', '3319882233', 'estetica@kortea.mx', demoHash]
     },
     {
-      sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, is_verified, municipality, neighborhood, address_line, maps_url, phone_whatsapp, description, slot_interval_min)
-            VALUES (?, ?, ?, ?, 'SALON', 'FREE', 0, ?, ?, ?, ?, ?, ?, 30)`,
+      sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min)
+            VALUES (?, ?, ?, ?, 'SALON', 'FREE', 0, ?, ?, ?, ?, 20.7024, -103.3768, 1800, ?, ?, 30)`,
       params: [
         shop2Id,
         owner2Id,

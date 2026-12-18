@@ -3,6 +3,7 @@ import { query, type Env } from '../db.js';
 import { getJwtSecret, requireStaffAuth, signToken } from '../auth.js';
 import { resolveEffectivePlan } from '../plans.js';
 import { getGdlNow } from '../slots.js';
+import { notifyClientAppointmentDecisionPush } from '../webpush.js';
 import {
   applyAppointmentDecisionOp,
   completeAppointmentOp,
@@ -441,6 +442,30 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
         extraNote: body.extraNote,
         extraProducts: body.extraProducts
       });
+      if (
+        result.status === 'CONFIRMED' ||
+        result.status === 'COUNTER_PROPOSED' ||
+        result.status === 'REJECTED'
+      ) {
+        const pushPromise = notifyClientAppointmentDecisionPush(c.env, {
+          clientUserId: result.appointment.client_user_id,
+          shopName: result.appointment.shop_name,
+          appointmentId: result.appointment.id,
+          status: result.status,
+          serviceName: result.appointment.service_name,
+          date: result.appointment.appointment_date,
+          startTime: result.appointment.start_time,
+          proposedDate: result.status === 'COUNTER_PROPOSED' ? result.proposedDate : undefined,
+          proposedStartTime:
+            result.status === 'COUNTER_PROPOSED' ? result.proposedStartTime : undefined,
+          reason: result.status === 'REJECTED' ? result.reason : undefined
+        });
+        try {
+          c.executionCtx.waitUntil(pushPromise);
+        } catch {
+          void pushPromise;
+        }
+      }
       return c.json(result);
     } catch (err) {
       if (err instanceof HttpError) {

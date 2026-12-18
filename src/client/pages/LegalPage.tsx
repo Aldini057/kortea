@@ -1,0 +1,202 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, ShieldCheck, FileText, Scale, Mail } from 'lucide-react';
+
+export function LegalPage({ type }: { type: 'terms' | 'privacy' }) {
+  const isPrivacy = type === 'privacy';
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6 pb-12">
+      <div className="flex items-center justify-between gap-3">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white border border-stone-200 px-3 py-1.5 rounded-lg"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Volver al inicio
+        </Link>
+        <div className="flex items-center gap-2 text-xs">
+          <Link
+            to="/terminos"
+            className={`px-3 py-1.5 rounded-lg font-medium border transition ${
+              !isPrivacy
+                ? 'bg-[#141210] text-white border-[#141210]'
+                : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+            }`}
+          >
+            Términos y Condiciones
+          </Link>
+          <Link
+            to="/privacidad"
+            className={`px-3 py-1.5 rounded-lg font-medium border transition ${
+              isPrivacy
+                ? 'bg-[#141210] text-white border-[#141210]'
+                : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+            }`}
+          >
+            Aviso de Privacidad
+          </Link>
+        </div>
+      </div>
+
+      <article className="bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden">
+        <header className="bg-[#141210] text-[#FAF8F5] px-6 py-6 border-b border-stone-800">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-400 mb-2">
+            {isPrivacy ? <ShieldCheck className="w-4 h-4" /> : <Scale className="w-4 h-4" />}
+            {isPrivacy ? 'LFPDPPP — México' : 'Marco Legal — Kortea ZMG'}
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
+            {isPrivacy ? 'Aviso de Privacidad Integral' : 'Términos y Condiciones de Uso'}
+          </h1>
+          <p className="text-xs text-stone-300 mt-2">
+            Última actualización: diciembre 2026 • Zona Metropolitana de Guadalajara, Jalisco, México.
+          </p>
+        </header>
+
+        <div className="p-6 sm:p-8 space-y-6 text-sm text-stone-700 leading-relaxed">
+          {isPrivacy ? (
+            <>
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  1. Identidad del Responsable
+                </h2>
+                <p>
+                  <strong>Kortea</strong> (en lo sucesivo, “la Plataforma”), operada en la Zona
+                  Metropolitana de Guadalajara, Jalisco, México, con domicilio digital en{' '}
+                  <span className="font-medium text-stone-900">https://kortea.adgg.uk</span>, es
+                  responsable del tratamiento legítimo, controlado e informado de los datos personales
+                  recabados conforme a la Ley Federal de Protección de Datos Personales en Posesión
+                  de los Particulares (LFPDPPP).
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  2. Datos Personales que Recabamos
+                </h2>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>
+                    <strong>Clientes:</strong> nombre o alias, correo electrónico y número telefónico
+                    a 10 dígitos para identificar citas, emitir alertas y acreditar puntos de lealtad.
+                  </li>
+                  <li>
+                    <strong>Dueños de barberías y estéticas:</strong> nombre comercial, dirección,
+                    municipio y colonia, enlace de Google Maps, coordenadas aproximadas (si las
+                    proporcionas o autorizas con GPS), teléfono de WhatsApp y correo de acceso.
+                  </li>
+                  <li>
+                    <strong>Datos técnicos mínimos:</strong> suscripciones opcionales Web Push (llaves
+                    criptográficas del navegador) y chat ID de Telegram cuando el dueño vincula su
+                    bot de forma voluntaria.
+                  </li>
+                </ul>
+                <p className="text-xs text-stone-500">
+                  Kortea no almacena datos bancarios ni números de tarjeta. La ubicación GPS del cliente
+                  en el buscador “Cerca de mí” se procesa únicamente para ordenar resultados por distancia
+                  y no se almacena en el servidor.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  3. Finalidades del Tratamiento
+                </h2>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>Gestionar reservas, confirmaciones, contrapropuestas de horario y cancelaciones.</li>
+                  <li>Mostrar barberías y estéticas cercanas en el directorio público de la ZMG.</li>
+                  <li>Enviar notificaciones autorizadas por Web Push o Telegram cuando una cita cambia.</li>
+                  <li>Calcular visitas completadas y tarjetas de lealtad dentro de cada negocio.</li>
+                </ul>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  4. Derechos ARCO y Contacto
+                </h2>
+                <p>
+                  Puedes ejercer tus derechos de <strong>Acceso, Rectificación, Cancelación u
+                  Oposición (ARCO)</strong> o revocar tu consentimiento escribiendo a{' '}
+                  <a
+                    href="mailto:soporte@kortea.adgg.uk"
+                    className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    soporte@kortea.adgg.uk
+                  </a>
+                  . Atenderemos tu solicitud en un plazo máximo de 15 días hábiles.
+                </p>
+              </section>
+            </>
+          ) : (
+            <>
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  1. Naturaleza del Servicio e Intermediación Digital
+                </h2>
+                <p>
+                  <strong>Kortea</strong> es una plataforma tecnológica de agenda, punto de venta
+                  básico, control de caja, catálogo y directorio para barberías y estéticas de
+                  Guadalajara, Zapopan, Tlaquepaque, Tonalá y Tlajomulco. Cada establecimiento es
+                  independiente y único responsable de la calidad, higiene, puntualidad, precios y
+                  productos entregados al cliente.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  2. Cuentas, Citas y Puntualidad
+                </h2>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>
+                    Los clientes son responsables de proporcionar un teléfono real y asistir en el
+                    horario confirmado o responder oportunamente a las contrapropuestas del local.
+                  </li>
+                  <li>
+                    Los negocios pueden marcar inasistencias (<em>No Show</em>) o rechazar solicitudes
+                    cuando su capacidad operativa esté llena.
+                  </li>
+                  <li>
+                    Los pagos por servicios o productos se liquidan directamente en el establecimiento
+                    (efectivo, transferencia o terminal propia del negocio).
+                  </li>
+                </ul>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  3. Planes Gratuito y Pro / Activaciones
+                </h2>
+                <p>
+                  El <strong>Plan Gratis</strong> de Kortea es permanente para 1 silla, hasta 3
+                  servicios, 5 productos y agenda pública. El <strong>Plan Pro</strong> desbloquea
+                  múltiples sillas, comisiones, inventario con descuento automático, lealtad,
+                  promociones e impresión de ticket por un costo accesible liquidable vía{' '}
+                  <strong>SPEI</strong> sin plazos forzosos ni renovación automática oculta.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-base font-bold text-stone-900">
+                  4. Propiedad Intelectual y Soporte
+                </h2>
+                <p>
+                  El código, marca, diseño e instructivos de Kortea pertenecen a sus titulares. El
+                  contenido cargado por cada negocio (logotipos, banners, precios y fotografías de
+                  productos) es responsabilidad del propietario de la cuenta. Dudas o reportes a{' '}
+                  <a
+                    href="mailto:soporte@kortea.adgg.uk"
+                    className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    soporte@kortea.adgg.uk
+                  </a>
+                  .
+                </p>
+              </section>
+            </>
+          )}
+        </div>
+      </article>
+    </div>
+  );
+}

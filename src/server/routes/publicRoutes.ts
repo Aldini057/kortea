@@ -3,6 +3,8 @@ import { batch, nowIso, query, type Env } from '../db.js';
 import { requireClientAuth } from '../auth.js';
 import { resolveEffectivePlan } from '../plans.js';
 import { notifyShopNewAppointmentTelegram } from '../telegram.js';
+import { notifyShopPush } from '../webpush.js';
+import { haversineDistanceKm } from '../../shared/geo.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 import {
   calculateAvailableSlots,
@@ -58,6 +60,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.get('/api/public/shops', async (c) => {
     const qParams = c.req.query();
+    const rawLat = qParams.lat !== undefined ? Number(qParams.lat) : Number.NaN;
+    const rawLng = qParams.lng !== undefined ? Number(qParams.lng) : Number.NaN;
+    const hasUserCoords =
+      Number.isFinite(rawLat) &&
+      Number.isFinite(rawLng) &&
+      Math.abs(rawLat) <= 90 &&
+      Math.abs(rawLng) <= 180 &&
+      !(rawLat === 0 && rawLng === 0);
 
     const conditions: string[] = ['s.is_published = 1'];
     const values: unknown[] = [];
@@ -85,7 +95,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     const sql = `
       SELECT
         s.id, s.slug, s.name, s.category, s.plan_tier, s.plan_expires_at, s.is_verified,
-        s.municipality, s.neighborhood, s.address_line, s.slot_interval_min,
+        s.municipality, s.neighborhood, s.address_line, s.latitude, s.longitude, s.slot_interval_min,
         s.closed_today_override, s.created_at,
         (SELECT MIN(price_mxn) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_price_mxn,
         (SELECT MIN(duration_min) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_duration_min
@@ -106,6 +116,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       municipality: string;
       neighborhood: string;
       address_line: string;
+      latitude: number | null;
+      longitude: number | null;
       slot_interval_min: number;
       closed_today_override: string | null;
       created_at: string;
@@ -166,6 +178,13 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
           nowGdl
         });
 
+        const lat = s.latitude !== null && s.latitude !== undefined ? Number(s.latitude) : null;
+        const lng = s.longitude !== null && s.longitude !== undefined ? Number(s.longitude) : null;
+        const distanceKm =
+          hasUserCoords && lat !== null && lng !== null
+            ? haversineDistanceKm(rawLat, rawLng, lat, lng)
+            : null;
+
         return {
           id: s.id,
           slug: s.slug,
@@ -176,6 +195,9 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
           municipality: s.municipality,
           neighborhood: s.neighborhood,
           addressLine: s.address_line,
+          latitude: lat,
+          longitude: lng,
+          distanceKm,
           minPriceMxn:
             s.min_price_mxn !== null && s.min_price_mxn !== undefined ? Number(s.min_price_mxn) : 150,
           slotsToday: calc.slots.length,
@@ -187,6 +209,16 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       })
       .filter((item) => (qParams.openToday === 'true' ? item.slotsToday > 0 : true))
       .sort((a, b) => {
+        if (hasUserCoords) {
+          if (a.distanceKm !== null && b.distanceKm !== null) {
+            const dDiff = a.distanceKm - b.distanceKm;
+            if (Math.abs(dDiff) > 0.001) return dDiff;
+          } else if (a.distanceKm !== null) {
+            return -1;
+          } else if (b.distanceKm !== null) {
+            return 1;
+          }
+        }
         const rDiff = (tierRank[a.planTier] || 3) - (tierRank[b.planTier] || 3);
         if (rDiff !== 0) return rDiff;
         if (a.isVerified !== b.isVerified) return a.isVerified ? -1 : 1;
@@ -195,7 +227,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       .slice(0, 40)
       .map(({ _createdAt, ...rest }) => rest);
 
-    return c.json({ shops: enriched, todayGdl: nowGdl.date });
+    return c.json({ shops: enriched, todayGdl: nowGdl.date, sortedByDistance: hasUserCoords });
   });
 
   app.get('/api/public/shops/:slug', async (c) => {
@@ -216,11 +248,13 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       description: string | null;
       slot_interval_min: number;
       closed_today_override: string | null;
+      latitude: number | null;
+      longitude: number | null;
     }>(
       c.env.DB,
       `SELECT id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality,
               neighborhood, address_line, maps_url, phone_whatsapp, description,
-              slot_interval_min, closed_today_override
+              slot_interval_min, closed_today_override, latitude, longitude
        FROM shops
        WHERE slug = ? AND is_published = 1
        LIMIT 1`,
@@ -387,7 +421,11 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         mapsUrl: shop.maps_url,
         phoneWhatsapp: shop.phone_whatsapp,
         description: shop.description,
-        isClosedRestOfToday: shop.closed_today_override === nowGdl.date
+        isClosedRestOfToday: shop.closed_today_override === nowGdl.date,
+        latitude:
+          shop.latitude !== null && shop.latitude !== undefined ? Number(shop.latitude) : null,
+        longitude:
+          shop.longitude !== null && shop.longitude !== undefined ? Number(shop.longitude) : null
       },
       services: servicesRes.rows.map((sv) => ({
         id: sv.id,
@@ -848,6 +886,18 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       } catch {
         void tgPromise;
       }
+    }
+
+    const shopPushPromise = notifyShopPush(c.env, shop.id, {
+      title: `📅 Nueva cita en ${shop.name}`,
+      body: `${clientName} • ${service.name} • ${date} ${chosenSlot.startTime} (\$${quotedTotalMxn} MXN)`,
+      url: '/panel',
+      tag: `new-appt-${apptId}`
+    });
+    try {
+      c.executionCtx.waitUntil(shopPushPromise);
+    } catch {
+      void shopPushPromise;
     }
 
     return c.json(

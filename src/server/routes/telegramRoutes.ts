@@ -16,6 +16,7 @@ import {
   escapeHtml,
   sendTelegramMessage
 } from '../telegram.js';
+import { notifyClientAppointmentDecisionPush } from '../webpush.js';
 
 interface TelegramUpdate {
   message?: {
@@ -129,6 +130,20 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: Env }>): void {
           });
           if (res.status === 'CONFIRMED') {
             const appt = res.appointment;
+            const pushPromise = notifyClientAppointmentDecisionPush(c.env, {
+              clientUserId: appt.client_user_id,
+              shopName: appt.shop_name,
+              appointmentId: appt.id,
+              status: 'CONFIRMED',
+              serviceName: appt.service_name,
+              date: appt.appointment_date,
+              startTime: appt.start_time
+            });
+            try {
+              c.executionCtx.waitUntil(pushPromise);
+            } catch {
+              void pushPromise;
+            }
             await answerTelegramCallback(c.env, cb.id, '✅ Cita confirmada');
             if (cb.message?.message_id) {
               await editTelegramMessage(
@@ -155,6 +170,22 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: Env }>): void {
           });
           if (res.status === 'COUNTER_PROPOSED') {
             const appt = res.appointment;
+            const pushPromise = notifyClientAppointmentDecisionPush(c.env, {
+              clientUserId: appt.client_user_id,
+              shopName: appt.shop_name,
+              appointmentId: appt.id,
+              status: 'COUNTER_PROPOSED',
+              serviceName: appt.service_name,
+              date: appt.appointment_date,
+              startTime: appt.start_time,
+              proposedDate: res.proposedDate,
+              proposedStartTime: res.proposedStartTime
+            });
+            try {
+              c.executionCtx.waitUntil(pushPromise);
+            } catch {
+              void pushPromise;
+            }
             await answerTelegramCallback(
               c.env,
               cb.id,
@@ -186,6 +217,21 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: Env }>): void {
           });
           if (res.status === 'REJECTED') {
             const appt = res.appointment;
+            const pushPromise = notifyClientAppointmentDecisionPush(c.env, {
+              clientUserId: appt.client_user_id,
+              shopName: appt.shop_name,
+              appointmentId: appt.id,
+              status: 'REJECTED',
+              serviceName: appt.service_name,
+              date: appt.appointment_date,
+              startTime: appt.start_time,
+              reason: res.reason
+            });
+            try {
+              c.executionCtx.waitUntil(pushPromise);
+            } catch {
+              void pushPromise;
+            }
             await answerTelegramCallback(c.env, cb.id, '❌ Cita rechazada');
             if (cb.message?.message_id) {
               await editTelegramMessage(

@@ -1,9 +1,11 @@
 import type { Hono } from 'hono';
+import { notifyClientAppointmentDecisionPush } from '../webpush.js';
 import QRCode from 'qrcode/lib/browser.js';
 import { batch, query, type Env } from '../db.js';
 import { requireOwnerAuth } from '../auth.js';
 import { resolveEffectivePlan, type CashPeriod } from '../plans.js';
 import { getGdlNow } from '../slots.js';
+import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import {
   applyAppointmentDecisionOp,
   completeAppointmentOp,
@@ -51,6 +53,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       neighborhood: string;
       address_line: string;
       maps_url: string | null;
+      latitude: number | null;
+      longitude: number | null;
+      daily_goal_mxn: number | null;
       phone_whatsapp: string;
       description: string | null;
       slot_interval_min: number;
@@ -327,7 +332,12 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         telegramBotUsername,
         loyaltyTargetVisits: shop.loyalty_target_visits || 9,
         loyaltyEnabled: Boolean(shop.loyalty_enabled),
-        loyaltyRewardText: shop.loyalty_reward_text || '10° corte gratis'
+        loyaltyRewardText: shop.loyalty_reward_text || '10° corte gratis',
+        latitude:
+          shop.latitude !== null && shop.latitude !== undefined ? Number(shop.latitude) : null,
+        longitude:
+          shop.longitude !== null && shop.longitude !== undefined ? Number(shop.longitude) : null,
+        dailyGoalMxn: Number(shop.daily_goal_mxn || 1500)
       },
       adBanner,
       qr: {
@@ -453,6 +463,31 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         extraProducts: body.extraProducts
       });
 
+      if (
+        result.status === 'CONFIRMED' ||
+        result.status === 'COUNTER_PROPOSED' ||
+        result.status === 'REJECTED'
+      ) {
+        const pushPromise = notifyClientAppointmentDecisionPush(c.env, {
+          clientUserId: result.appointment.client_user_id,
+          shopName: result.appointment.shop_name,
+          appointmentId: result.appointment.id,
+          status: result.status,
+          serviceName: result.appointment.service_name,
+          date: result.appointment.appointment_date,
+          startTime: result.appointment.start_time,
+          proposedDate: result.status === 'COUNTER_PROPOSED' ? result.proposedDate : undefined,
+          proposedStartTime:
+            result.status === 'COUNTER_PROPOSED' ? result.proposedStartTime : undefined,
+          reason: result.status === 'REJECTED' ? result.reason : undefined
+        });
+        try {
+          c.executionCtx.waitUntil(pushPromise);
+        } catch {
+          void pushPromise;
+        }
+      }
+
       if (result.status === 'COMPLETED') {
         return c.json(result);
       }
@@ -535,6 +570,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       loyalty_enabled: number;
       loyalty_target_visits: number;
       loyalty_reward_text: string | null;
+      latitude: number | null;
+      longitude: number | null;
+      daily_goal_mxn: number | null;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const current = currentRes.rows[0];
@@ -555,6 +593,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       loyaltyEnabled?: boolean;
       loyaltyTargetVisits?: number;
       loyaltyRewardText?: string;
+      latitude?: number | null;
+      longitude?: number | null;
+      dailyGoalMxn?: number;
     };
 
     const name = body.name !== undefined ? body.name.trim() : current.name;
@@ -593,13 +634,56 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         ? body.loyaltyRewardText.trim().slice(0, 80) || '10° corte gratis'
         : current.loyalty_reward_text || '10° corte gratis';
 
+    const extractedCoords = extractCoordsFromMapsUrl(mapsUrl);
+    let nextLat: number | null =
+      current.latitude !== null && current.latitude !== undefined ? Number(current.latitude) : null;
+    let nextLng: number | null =
+      current.longitude !== null && current.longitude !== undefined
+        ? Number(current.longitude)
+        : null;
+
+    if (
+      typeof body.latitude === 'number' &&
+      typeof body.longitude === 'number' &&
+      Number.isFinite(body.latitude) &&
+      Number.isFinite(body.longitude) &&
+      Math.abs(body.latitude) <= 90 &&
+      Math.abs(body.longitude) <= 180
+    ) {
+      nextLat = Number(body.latitude.toFixed(6));
+      nextLng = Number(body.longitude.toFixed(6));
+    } else if (body.latitude === null || body.longitude === null) {
+      if (extractedCoords && body.mapsUrl !== undefined && body.mapsUrl !== current.maps_url) {
+        nextLat = extractedCoords.lat;
+        nextLng = extractedCoords.lng;
+      } else {
+        nextLat = null;
+        nextLng = null;
+      }
+    } else if (
+      extractedCoords &&
+      ((body.mapsUrl !== undefined && body.mapsUrl !== current.maps_url) ||
+        nextLat === null ||
+        nextLng === null)
+    ) {
+      nextLat = extractedCoords.lat;
+      nextLng = extractedCoords.lng;
+    }
+
+    const parsedGoal = Number(body.dailyGoalMxn);
+    const dailyGoalMxn =
+      body.dailyGoalMxn !== undefined && Number.isFinite(parsedGoal)
+        ? Math.max(100, Math.min(500000, Math.round(parsedGoal)))
+        : Number(current.daily_goal_mxn || 1500);
+
     await query(
       c.env.DB,
       `UPDATE shops
        SET name = ?, category = ?, municipality = ?, neighborhood = ?,
            address_line = ?, maps_url = ?, phone_whatsapp = ?, description = ?,
            slot_interval_min = ?, loyalty_enabled = ?,
-           loyalty_target_visits = ?, loyalty_reward_text = ?
+           loyalty_target_visits = ?, loyalty_reward_text = ?,
+           latitude = ?, longitude = ?, daily_goal_mxn = ?
        WHERE id = ?`,
       [
         name,
@@ -614,11 +698,19 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         loyaltyEnabled ? 1 : 0,
         loyaltyTarget,
         loyaltyRewardText,
+        nextLat,
+        nextLng,
+        dailyGoalMxn,
         auth.shopId
       ]
     );
 
-    return c.json({ ok: true });
+    return c.json({
+      ok: true,
+      latitude: nextLat,
+      longitude: nextLng,
+      dailyGoalMxn
+    });
   });
 
   // --- SERVICES ---

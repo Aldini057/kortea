@@ -1,4 +1,10 @@
 import { useEffect, useState } from 'react';
+import {
+  getActivePushEndpoint,
+  isPushSupported,
+  subscribeBrowserToPush,
+  unsubscribeBrowserFromPush
+} from '../pwa.js';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
@@ -71,6 +77,10 @@ export function ClientDashboardPage() {
   const [loyalty, setLoyalty] = useState<LoyaltyCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pushSupported] = useState(() => isPushSupported());
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
   const [error, setError] = useState('');
 
   async function loadDashboard() {
@@ -108,6 +118,7 @@ export function ClientDashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
+    void getActivePushEndpoint().then((ep) => setPushSubscribed(Boolean(ep)));
   }, []);
 
   useEffect(() => {
@@ -184,35 +195,85 @@ export function ClientDashboardPage() {
 
   const unreadAlerts = appointments.filter((a) => a.hasUnreadUpdate);
 
+  async function handleToggleClientPush() {
+    const token = getClientToken();
+    if (!token) return;
+    setPushBusy(true);
+    setPushMsg('');
+    if (pushSubscribed) {
+      await unsubscribeBrowserFromPush(token);
+      setPushSubscribed(false);
+      setPushMsg('Alertas push desactivadas en este dispositivo.');
+    } else {
+      const res = await subscribeBrowserToPush({ token, scope: 'CLIENT' });
+      if (res.ok) {
+        setPushSubscribed(true);
+        setPushMsg('Alertas push activadas: te avisaremos al instante si confirman o mueven tu cita.');
+      } else if (res.error) {
+        setPushMsg(res.error);
+      }
+    }
+    setPushBusy(false);
+  }
+
   return (
     <div className="space-y-6">
       {/* Header Card */}
-      <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-            Cuenta de Cliente Kortea
-          </span>
-          <h1 className="text-xl font-bold text-stone-900">{client?.fullName}</h1>
-          <div className="text-xs text-stone-500">
-            Celular: {client?.phone || 'Sin teléfono'}
-            {client?.email ? ` • ${client.email}` : ''}
+      <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              Cuenta de Cliente Kortea
+            </span>
+            <h1 className="font-display text-xl font-bold text-[#141210]">{client?.fullName}</h1>
+            <div className="text-xs text-stone-500">
+              Celular: {client?.phone || 'Sin teléfono'}
+              {client?.email ? ` • ${client.email}` : ''}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {pushSupported && (
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => void handleToggleClientPush()}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                  pushSubscribed
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                {pushSubscribed ? (
+                  <>
+                    <Bell className="w-3.5 h-3.5" /> Alertas Push activas
+                  </>
+                ) : (
+                  <>
+                    <Bell className="w-3.5 h-3.5" /> {pushBusy ? 'Activando...' : 'Activar alertas Push'}
+                  </>
+                )}
+              </button>
+            )}
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#141210] text-white text-xs font-semibold"
+            >
+              <Scissors className="w-3.5 h-3.5 text-amber-400" /> Agendar nuevo corte
+            </Link>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium text-stone-600 hover:text-stone-900"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Salir
+            </button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 text-white text-xs font-semibold"
-          >
-            <Scissors className="w-3.5 h-3.5 text-amber-400" /> Agendar nuevo corte
-          </Link>
-          <button
-            type="button"
-            onClick={logout}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium text-stone-600 hover:text-stone-900"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Salir
-          </button>
-        </div>
+        {pushMsg && (
+          <div className="text-xs text-stone-700 bg-stone-50 border border-stone-200 px-3 py-2 rounded-xl">
+            {pushMsg}
+          </div>
+        )}
       </div>
 
       {error && (

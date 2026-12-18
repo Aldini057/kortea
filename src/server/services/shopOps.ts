@@ -260,12 +260,14 @@ export interface DecisionAppointmentSummary {
   appointment_date: string;
   start_time: string;
   end_time: string;
+  client_user_id: string | null;
   client_name: string;
   client_phone: string;
   quoted_total_mxn: number;
   status: string;
   service_name: string;
   duration_min: number;
+  shop_name: string;
 }
 
 export async function applyAppointmentDecisionOp(params: {
@@ -315,10 +317,11 @@ export async function applyAppointmentDecisionOp(params: {
   const apptRes = await query<DecisionAppointmentSummary>(
     params.db,
     `SELECT a.id, a.appointment_date, a.start_time, a.end_time,
-            a.client_name, a.client_phone, a.quoted_total_mxn, a.status,
-            sv.name AS service_name, sv.duration_min
+            a.client_user_id, a.client_name, a.client_phone, a.quoted_total_mxn, a.status,
+            sv.name AS service_name, sv.duration_min, s.name AS shop_name
      FROM appointments a
      JOIN services sv ON sv.id = a.service_id
+     JOIN shops s ON s.id = a.shop_id
      WHERE a.id = ? AND a.shop_id = ?
      LIMIT 1`,
     [params.appointmentId, params.shopId]

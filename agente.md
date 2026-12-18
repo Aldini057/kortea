@@ -1,6 +1,6 @@
 # KORTEA — Archivo Maestro de Contexto y Continuidad para Agentes (`agente.md`)
 
-**Última actualización:** 2026-12-15 • **Estado actual:** **Fases 1, 2, 3 y 4 completas** (buscador ZMG, citas con aprobación manual, QR espejo, sesiones independientes, alertas inteligentes, lealtad ON/OFF, Caja Registradora con PDF/WhatsApp/CSV, **Bot Único de Telegram `@kortea_bot`**, **Planes $0/$50/$150**, **Mi Tienda + Productos en Caja**, **Sillas `/silla`**, **Banners Patrocinados** y **Super Admin `/admin`**), desplegadas al **100% en Cloudflare ($0/mes)** y verificadas en vivo en **`https://kortea.adgg.uk`** • **Siguiente fase:** **Fase 5 (Pulido Visual UI/UX, Geolocalización "Cerca de mí", PWA y Legales)** • **Mercado objetivo:** Zona Metropolitana de Guadalajara (ZMG), Jalisco, México.
+**Última actualización:** 2026-12-18 • **Estado actual:** **PROYECTO COMPLETO — Fases 1, 2, 3, 4 y 5 completas y en vivo** (buscador ZMG + **Geolocalización "Cerca de mí"**, citas con aprobación manual, QR espejo, sesiones independientes, alertas inteligentes + **Web Push VAPID**, lealtad ON/OFF, Caja Registradora con meta diaria animada/PDF/WhatsApp/CSV, **Bot Único de Telegram `@kortea_bot`**, **Planes $0/$50/$150**, **Mi Tienda + Productos en Caja**, **Sillas `/silla`**, **Banners Patrocinados**, **Super Admin `/admin`**, **Paleta Dual Adaptativa**, **Bottom Sheets móviles**, **PWA instalable** y **páginas legales `/terminos` y `/privacidad`**), desplegadas al **100% en Cloudflare ($0/mes)** y verificadas en vivo en **`https://kortea.adgg.uk`** • **Mercado objetivo:** Zona Metropolitana de Guadalajara (ZMG), Jalisco, México.
 
 ---
 
@@ -9,7 +9,7 @@
 Si estás retomando este proyecto en una nueva conversación, **lee este archivo completo antes de tocar una sola línea de código**. El usuario diseñó este proyecto paso a paso con reglas muy claras de negocio, arquitectura $0/mes en Cloudflare y flujo de entrega.
 
 ### 1.1 Flujo de Trabajo Acordado con el Usuario
-1. **Avanzar estrictamente fase por fase** (actualmente sigue la **Fase 5**). El pulido estético profundo, paleta de colores definitiva, geolocalización *"Cerca de mí"*, PWA instalable y páginas legales corresponden a esta entrega final.
+1. **Todas las fases base (1–5) están completadas y desplegadas en vivo.** Para futuras mejoras (ej. pasarela Stripe/Mercado Pago con Google Pay/Apple Pay cuando se formalice RESICO, métricas avanzadas o expansión de ciudades), mantener la misma disciplina incremental sobre Cloudflare Workers + D1.
 2. **Ciclo obligatorio en cada entrega o corrección:**
    - Implementar los cambios localmente en `C:\Users\darie\.gemini\antigravity\scratch\kortea`.
    - Validar compilación, migraciones D1 locales y pruebas E2E contra Wrangler local:
@@ -78,12 +78,12 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 - **Base de Datos Cloudflare D1 (SQLite Edge):**
   - Nombre: **`kortea-db`** • Binding: **`DB`** • Región: `ENAM`
   - `database_id`: **`ac7003d7-7e60-4e6e-b59c-13f766b7d77a`**
-  - Directorio de migraciones: `migrations/` (`0001_init.sql`, `0002_seed_demo.sql`, `0003_telegram_indexes.sql`, `0004_phase4.sql`).
+  - Directorio de migraciones: `migrations/` (`0001_init.sql`, `0002_seed_demo.sql`, `0003_telegram_indexes.sql`, `0004_phase4.sql`, `0005_phase5.sql`).
 - **Almacenamiento de Imágenes `.webp` (< 80 KB, cero binarios en D1):**
   - Binding activo: **`MEDIA_KV`** (Cloudflare Workers KV namespace `88463d9054df4b008e1208f3817f0fcc`) + soporte opcional **`MEDIA_BUCKET`** (Cloudflare R2 listo para activarse sin cambiar código cuando se encienda R2 en el dashboard) + caché Edge inmutable (`caches.default`, `max-age=31536000`).
 - **Variables y Secretos en Worker:**
-  - Secrets: `JWT_SECRET`, `TELEGRAM_BOT_TOKEN` (`@kortea_bot`), `TELEGRAM_WEBHOOK_SECRET` (validación `X-Telegram-Bot-Api-Secret-Token`).
-  - Vars (`wrangler.jsonc`): `TZ = "America/Mexico_City"`, `TELEGRAM_BOT_USERNAME = "kortea_bot"`.
+  - Secrets: `JWT_SECRET`, `TELEGRAM_BOT_TOKEN` (`@kortea_bot`), `TELEGRAM_WEBHOOK_SECRET` (validación `X-Telegram-Bot-Api-Secret-Token`), `VAPID_PRIVATE_KEY` (Web Push ES256 RFC 8292).
+  - Vars (`wrangler.jsonc`): `TZ = "America/Mexico_City"`, `TELEGRAM_BOT_USERNAME = "kortea_bot"`, `VAPID_SUBJECT = "mailto:soporte@kortea.adgg.uk"`, `VAPID_PUBLIC_KEY`.
   - Webhook Telegram activo: `https://kortea.adgg.uk/api/telegram/webhook`.
 - **Infraestructura Legado (Railway — Ya NO recibe tráfico de producción):**
   - Proyecto Railway `kortea` (`22503eae-dcff-458e-8339-2a4926ec0e20`), entorno `production` (`5974f494-b013-47cd-8c7b-a289dce75597`), servicio `kortea-app` (`8e80a4f3-9c4d-46b3-96ad-84247673937e`) y `Postgres` (`21f26452-5028-448f-aa65-715375a8e55a`). Dejado intacto por seguridad; no eliminar sin permiso explícito del usuario.
@@ -136,35 +136,40 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 
 ---
 
-## 5. Estado Actual del Código (Fases 1, 2, 3 y 4 Completas en Cloudflare)
+## 5. Estado Actual del Código (Fases 1, 2, 3, 4 y 5 Completas en Cloudflare)
 
 ### 5.1 Inventario de Archivos Clave
-- `package.json` — Scripts `dev`, `dev:worker`, `dev:client`, `typecheck`, `build`, `deploy`, `db:migrate:local`, `db:migrate:remote`. Dependencias: `hono`, `jspdf`, `lucide-react`, `qrcode`, `react`, `react-dom`, `react-router-dom` (+ `wrangler`, `@cloudflare/workers-types`, `vite`, `tailwindcss` en devDependencies).
-- `wrangler.jsonc` — Bindings D1 (`DB` → `kortea-db`), KV (`MEDIA_KV` → `88463d9054df4b008e1208f3817f0fcc`), Static Assets (`ASSETS`, SPA fallback, `run_worker_first: ["/api/*", "/q/*"]`), Custom Domain `kortea.adgg.uk`, `TZ=America/Mexico_City`, `TELEGRAM_BOT_USERNAME=kortea_bot`, observability habilitada.
-- `migrations/0001_init.sql`..`0004_phase4.sql` — Esquema completo SQLite (14 tablas + índices + QR `001`–`020`) y datos semilla de cuentas demo (`PRO`, `FREE`, `CLIENT`, `SUPER_ADMIN`, productos, combo y banners).
+- `package.json` — Scripts `dev`, `dev:worker`, `dev:client`, `typecheck`, `build`, `deploy`, `db:migrate:local`, `db:migrate:remote`. Dependencias: `hono`, `jspdf`, `lucide-react`, `qrcode`, `react`, `react-dom`, `react-router-dom` (+ `vite-plugin-pwa`, `wrangler`, `@cloudflare/workers-types`, `vite`, `tailwindcss` en devDependencies).
+- `wrangler.jsonc` — Bindings D1 (`DB` → `kortea-db`), KV (`MEDIA_KV` → `88463d9054df4b008e1208f3817f0fcc`), Static Assets (`ASSETS`, SPA fallback, `run_worker_first: ["/api/*", "/q/*"]`), Custom Domain `kortea.adgg.uk`, `TZ=America/Mexico_City`, `TELEGRAM_BOT_USERNAME=kortea_bot`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, observability habilitada.
+- `vite.config.ts` — Configura `vite-plugin-pwa` (`manifest.webmanifest`, `sw.js` importando `/sw-push.js`, `navigateFallbackDenylist: [/^\/api\//, /^\/q\//]`, caché `NetworkFirst` para `/api/public/shops`).
+- `public/sw-push.js` & `public/icons/*` — Manejador Service Worker para eventos `push` y `notificationclick`, más íconos `icon.svg`, `icon-192.png`, `icon-512.png` y `apple-touch-icon.png` (Obsidiana `#141210` / Oro Latón `#D97706`).
+- `migrations/0001_init.sql`..`0005_phase5.sql` — Esquema completo SQLite (15 tablas + índices + QR `001`–`020`) y datos semilla de cuentas demo (`PRO`, `FREE`, `CLIENT`, `SUPER_ADMIN`, coordenadas GDL, meta diaria, productos, combo y banners).
 - `src/shared/zmgZones.ts` — Catálogo de colonias ZMG (`ZMG_ZONES`), `DAY_NAMES_ES`, `CATEGORY_LABELS`.
-- `src/server/db.ts` — Adaptador Cloudflare D1 (`query`, `batch`, `nowIso`, interfaz `Env` con bindings DB/ASSETS/MEDIA_BUCKET/MEDIA_KV/JWT/Telegram).
+- `src/shared/geo.ts` — Extracción regex de coordenadas desde `maps_url` (`extractCoordsFromMapsUrl`), distancia Haversine (`haversineDistanceKm`) y formato legible (`formatDistanceKm`) con **$0 en APIs pagadas**.
+- `src/server/db.ts` — Adaptador Cloudflare D1 (`query`, `batch`, `nowIso`, interfaz `Env` con bindings DB/ASSETS/MEDIA_BUCKET/MEDIA_KV/JWT/Telegram/VAPID).
 - `src/server/plans.ts` — Límites de planes `FREE`/`BASIC`/`PRO`, periodo de gracia de 3 días y **Graceful Downgrade** (`resolveEffectivePlan`).
 - `src/server/auth.ts` — Web Crypto `hashPassword`/`verifyPassword` (`PBKDF2-SHA256` 100k iter), `signToken`/`verifyToken` (`HMAC-SHA256`), `requireOwnerAuth`, `requireClientAuth`, `requireStaffAuth`, `requireAdminAuth` y `requireMediaUploadAuth`.
 - `src/server/slots.ts` — `getGdlNow`, `calculateAvailableSlots`.
 - `src/server/migrate.ts` — `ensureInitialized(db)` idempotente + verificación de columnas `PRAGMA table_info` + semillas demo.
+- `src/server/webpush.ts` — Motor Web Push **VAPID** en Web Crypto API puro (JWT ES256 RFC 8292 + cifrado `aes128gcm` RFC 8291), disparo paralelo a dueños/clientes y limpieza automática en `404/410`.
 - `src/server/services/shopOps.ts` — Operaciones compartidas de citas (`applyAppointmentDecisionOp`, `completeAppointmentOp` con `extraProducts` y descuento atómico de stock `PRO`), Caja (`getCashSummaryOp` para `today`/`week`/`month`/`year`, comisiones por barbero, productos top, `recordWalkInOp` con venta de producto/stock, `recordExpenseOp`), agenda del día (`getTodayAgendaOp`) y cierre (`setShopClosedTodayOp`).
 - `src/server/telegram.ts` — Helper Telegram Bot API (`sendTelegramMessage`, `editTelegramMessage`, `answerTelegramCallback`, `notifyShopNewAppointmentTelegram` con productos apartados/combos y botones inline).
-- `src/server/index.ts` — App Hono (`/api/health`, `/q/:code`, auth/client/public/panel/telegram/media/staff/admin, fallback 404 `/api/*` y `env.ASSETS.fetch` SPA).
+- `src/server/index.ts` — App Hono (`/api/health`, `/q/:code`, auth/client/public/panel/telegram/media/staff/admin/push, fallback 404 `/api/*` y `env.ASSETS.fetch` SPA).
 - `src/server/routes/authRoutes.ts` & `clientRoutes.ts` — Registro/login dueño y cliente, `/api/client/me` (alertas y `hasActivePendingAppointments`).
-- `src/server/routes/publicRoutes.ts` — Buscador con prioridad `PRO`/`BASIC`/`FREE`, `/api/public/shops/:slug` (servicios, productos, combos PRO, banner `PUBLIC_FREE_SHOP`), `/api/public/banners/:id/click`, y creación/seguimiento de citas con apartado de productos y bloqueo anti-spam.
-- `src/server/routes/panelRoutes.ts` — Resumen con capacidades de plan y banner `OWNER_FREE_DASHBOARD`, Telegram link/unlink, CRUD servicios, staff/sillas, productos + stock `PATCH /stock`, combos PRO, teléfonos bloqueados, horarios y Caja multiperiodo + `GET /api/panel/cash/export.csv`.
-- `src/server/routes/telegramRoutes.ts` — `POST /api/telegram/webhook` seguro con `X-Telegram-Bot-Api-Secret-Token`, `/start`, callbacks y comandos.
+- `src/server/routes/publicRoutes.ts` — Buscador con prioridad `PRO`/`BASIC`/`FREE` y ordenamiento `?lat=&lng=` por distancia Haversine, `/api/public/shops/:slug` (servicios, productos, combos PRO, coordenadas, banner `PUBLIC_FREE_SHOP`), `/api/public/banners/:id/click`, y creación/seguimiento de citas con apartado de productos, bloqueo anti-spam y disparo Web Push al dueño.
+- `src/server/routes/panelRoutes.ts` — Resumen con capacidades de plan, `latitude`/`longitude`/`dailyGoalMxn` y banner `OWNER_FREE_DASHBOARD`, extracción automática de coords en `PUT /api/panel/profile`, Telegram link/unlink, CRUD servicios, staff/sillas, productos + stock `PATCH /stock`, combos PRO, teléfonos bloqueados, horarios, Caja multiperiodo + `GET /api/panel/cash/export.csv` y Web Push al cliente en decisiones.
+- `src/server/routes/pushRoutes.ts` — `/api/public/push/vapid-key`, `/api/push/subscribe`, `/api/push/unsubscribe` y `/api/panel/push/test`.
+- `src/server/routes/telegramRoutes.ts` — `POST /api/telegram/webhook` seguro con `X-Telegram-Bot-Api-Secret-Token`, `/start`, callbacks (con notificación Web Push al cliente) y comandos.
 - `src/server/routes/mediaRoutes.ts` — `POST /api/panel/media/upload` (<90 KB) y `GET /api/media/*` sobre `MEDIA_BUCKET`/`MEDIA_KV` + caché Edge.
-- `src/server/routes/staffRoutes.ts` — `/api/staff/shop-chairs`, login por PIN (`/silla`), agenda y cobro aislado por silla.
+- `src/server/routes/staffRoutes.ts` — `/api/staff/shop-chairs`, login por PIN (`/silla`), agenda y cobro aislado por silla (con Web Push al cliente en decisiones).
 - `src/server/routes/adminRoutes.ts` — `/api/admin/login`, `/api/admin/overview` (6 KPIs semanales), activación manual SPEI en 1 clic, `enforce-downgrades`, verificación y CRUD de banners.
-- `src/client/api.ts` & `src/client/imageCompress.ts` — 4 tokens independientes (`owner`, `client`, `staff`, `admin`) y compresión cliente a `.webp` <80 KB vía `<canvas>`.
-- `src/client/App.tsx` — Header, barra de avisos, polling optimizado cada 50 s y rutas incluyendo `/silla` y `/admin`.
-- `src/client/pages/*` — `HomeSearchPage`, `ShopProfilePage` (vitrina + combos + banner FREE), `AppointmentTrackPage`, `AuthPage` (demos Pro y Gratis), `ClientAuthPage`, `ClientDashboardPage`, `OwnerPanelPage` (Agenda con extras/No-Show, **Caja con productos registrados en 1 clic**, **Mi Tienda**, Servicios, **Equipo y Planes**, Horarios, QR/Telegram), `StaffChairPage` (`/silla`) y `AdminPanelPage` (`/admin`).
+- `src/client/api.ts`, `src/client/imageCompress.ts` & `src/client/pwa.ts` — 4 tokens independientes (`owner`, `client`, `staff`, `admin`), compresión cliente a `.webp` <80 KB y registro PWA + suscripción Web Push VAPID.
+- `src/client/App.tsx` — Header Obsidiana/Marfil, botón instalable PWA (`beforeinstallprompt`), barra de avisos, polling optimizado cada 50 s y rutas incluyendo `/silla`, `/admin`, `/terminos` y `/privacidad` (antes de `/:slug`).
+- `src/client/pages/*` — `HomeSearchPage` (botón GPS **"📍 Cerca de mí"**, badge de distancia, badges adaptativos Barbería vs Estética), `ShopProfilePage` (`data-shop-theme`, vitrina + combos + barra inferior fija en móvil + banner FREE), `AppointmentTrackPage`, `AuthPage` (demos Pro y Gratis), `ClientAuthPage`, `ClientDashboardPage` (botón Web Push 1 clic), `OwnerPanelPage` (Agenda con *bottom sheets* móviles, **Caja con barra animada de meta diaria y productos en 1 clic**, **Mi Tienda**, Servicios, **Equipo y Planes**, Horarios, QR/Telegram/**Alertas Push** y Perfil con **GPS + extractor regex de Google Maps**), `StaffChairPage` (`/silla`), `AdminPanelPage` (`/admin`) y `LegalPage` (`/terminos`, `/privacidad`).
 
 ### 5.2 Tablas Actuales en Cloudflare D1 (`kortea-db`)
 1. `users (id, role, full_name, phone, email, password_hash, created_at)`
-2. `shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, phone_whatsapp, description, slot_interval_min, closed_today_override, telegram_chat_id, telegram_link_token, is_published, loyalty_target_visits, loyalty_enabled, loyalty_reward_text, created_at)`
+2. `shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min, closed_today_override, telegram_chat_id, telegram_link_token, is_published, loyalty_target_visits, loyalty_enabled, loyalty_reward_text, created_at)`
 3. `shop_staff (id, shop_id, display_name, is_owner_chair, is_active, pin_code, commission_pct, created_at)`
 4. `shop_schedules (id, shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)`
 5. `services (id, shop_id, name, description, duration_min, price_mxn, sort_order, is_active)`
@@ -177,11 +182,12 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 12. `subscriptions_log (id, shop_id, plan_tier, months_paid, amount_mxn, payment_channel, external_ref, approved_at, expires_at, created_at)`
 13. `blocked_phones (shop_id, phone, reason, created_at)`
 14. `ad_banners (id, placement, sponsor_name, headline, subtext, cta_label, image_url, target_url, municipality_filter, impressions_count, clicks_count, active_until, is_active, created_at)`
+15. `push_subscriptions (id, user_id, shop_id, role, endpoint, p256dh, auth, user_agent, created_at)`
 
 ### 5.3 Cuentas Demo Activas en Producción (`https://kortea.adgg.uk`)
-- **Dueño Barbería (Plan PRO $150 Demo):** `demo@kortea.mx` / `kortea123` (`Barbería Imperial Chapultepec`, slug `barberia-imperial`, QR `001`, 4 productos con stock, 1 combo, 2 sillas, botón 1 clic en `/acceso`).
+- **Dueño Barbería (Plan PRO $150 Demo):** `demo@kortea.mx` / `kortea123` (`Barbería Imperial Chapultepec`, slug `barberia-imperial`, QR `001`, coords `20.6748, -103.3694`, meta diaria `$1,500`, 4 productos con stock, 1 combo, 2 sillas, botón 1 clic en `/acceso`).
 - **Barbero Silla Secundaria (`/silla`):** Negocio `barberia-imperial` • `Miguel (Silla 2)` • PIN **`1234`** (botón 1 clic en `/silla`).
-- **Dueño Estética (Plan Gratis $0 Demo):** `estetica@kortea.mx` / `kortea123` (`Studio & Estética Providencia`, slug `studio-providencia`, QR `002`, muestra banner patrocinado, botón 1 clic en `/acceso`).
+- **Dueño Estética (Plan Gratis $0 Demo):** `estetica@kortea.mx` / `kortea123` (`Studio & Estética Providencia`, slug `studio-providencia`, QR `002`, coords `20.7024, -103.3768`, muestra banner patrocinado y tema Terracota Editorial, botón 1 clic en `/acceso`).
 - **Cliente Demo:** `cliente@kortea.mx` o `3318429910` / `kortea123` (`Diego Ramírez`, botón 1 clic en `/cliente` y `/:slug`).
 - **Super Admin Kortea (`/admin`):** `admin@kortea.mx` / `kortea123` (`Admin Kortea GDL`, botón 1 clic en `/admin`).
 
@@ -202,10 +208,13 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
   - **Multi-Barbero (`/silla`):** Acceso móvil por PIN para barberos secundarios con agenda aislada y cálculo de comisiones.
   - **Banners GDL & Super Admin (`/admin`):** 6 KPIs semanales del fundador, activación manual SPEI en 1 clic (`subscriptions_log`), ejecución de `Graceful Downgrade` sin pérdida de datos y CRUD de `ad_banners` (`PUBLIC_FREE_SHOP` / `OWNER_FREE_DASHBOARD`) con conteo de impresiones, clics y CTR.
 
-### FASE 5 (Siguiente a construir): Pulido Visual (UI/UX y Códigos de Colores), Geolocalización, PWA y Cierre Producción
-- Definir junto con el usuario la paleta cromática definitiva y códigos de color de marca (estética urbana barbería vs. neutra estética/salón), mejorar transiciones y *bottom sheets* en móvil, activar barra animada de meta diaria en Caja.
-- Geolocalización *"Cerca de mí"* ($0 APIs pagadas): botón GPS en el perfil (`/panel`) + extracción automática de coordenadas por regex de `maps_url`.
-- Configurar `vite-plugin-pwa` (manifiesto instalable en Android/iOS + Web Push VAPID gratuito de respaldo) y páginas legales (`/terminos`, `/privacidad`).
+### FASE 5 — COMPLETADA Y EN VIVO: Pulido Visual (Dual Adaptativa), Geolocalización "Cerca de mí", PWA + Web Push VAPID y Legales
+- Implementado, migrado (`0005_phase5.sql`) y verificado en `https://kortea.adgg.uk`:
+  - **Paleta Dual Adaptativa por Giro:** Tipografía `Plus Jakarta Sans` + `Inter`. Barberías y shell global en **Carbón Obsidiana `#141210`**, **Carbón Elevado `#1F1C18`**, **Marfil `#FAF8F5`**, **Oro Latón `#D97706`** y **Esmeralda `#059669`**; Estéticas/Salones (`SALON`/`UNISEX`) en **Espresso `#261F1D`**, **Terracota Editorial `#C26D53`** y **Arena Rosada `#FBF0EC`** (`data-shop-theme`).
+  - **UX Móvil & Caja:** *Bottom Sheets* deslizables en `/panel` Agenda (`Otra hora`, `Rechazar`, `Cobrar y completar`), barra de resumen fija en móvil en `/:slug` y **barra animada de Meta Diaria** (`daily_goal_mxn`) dentro de Caja.
+  - **Geolocalización *"Cerca de mí"* ($0 APIs pagadas):** Botón GPS en `/panel` Perfil + extracción automática regex de `maps_url` (`src/shared/geo.ts`), ordenamiento Haversine en `/api/public/shops?lat=&lng=` y botón **"📍 Cerca de mí"** con badges de distancia en `/`.
+  - **PWA Instalable + Web Push VAPID ($0):** `vite-plugin-pwa` (`manifest.webmanifest`, `sw.js` importando `/sw-push.js`, `navigateFallbackDenylist: [/^\/api\//, /^\/q\//]`, íconos `192`/`512`/`apple-touch-icon` y botón `beforeinstallprompt`). Motor Web Push ES256/AES-128-GCM en Web Crypto puro (`src/server/webpush.ts`, `push_subscriptions`), disparo a dueños en nuevas citas y a clientes al confirmar/contraproponer/rechazar desde `/panel`, `/silla` o Telegram, con limpieza automática `404/410`.
+  - **Páginas Legales (`/terminos` y `/privacidad`):** Términos y Condiciones y Aviso de Privacidad Integral (LFPDPPP México) enlazados desde el footer y registrados antes de `/:slug`.
 
 ---
 *Fin del documento de contexto `agente.md` — Kortea Guadalajara*

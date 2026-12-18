@@ -2,15 +2,19 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   Calendar,
   Check,
   Clock,
+  Crosshair,
   Crown,
   Download,
   ExternalLink,
   FileText,
   Lock,
   LogOut,
+  MapPin,
   Megaphone,
   MessageCircle,
   Plus,
@@ -30,6 +34,13 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
 import { uploadCompressedImage } from '../imageCompress.js';
+import {
+  getActivePushEndpoint,
+  isPushSupported,
+  subscribeBrowserToPush,
+  unsubscribeBrowserFromPush
+} from '../pwa.js';
+import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
 
 interface PlanCapabilities {
@@ -116,6 +127,9 @@ interface OverviewData {
     loyaltyTargetVisits: number;
     loyaltyEnabled: boolean;
     loyaltyRewardText: string;
+    latitude: number | null;
+    longitude: number | null;
+    dailyGoalMxn: number;
   };
   adBanner: AdBannerData | null;
   qr: {
@@ -357,12 +371,23 @@ export function OwnerPanelPage() {
   const [profNeighborhood, setProfNeighborhood] = useState('');
   const [profAddress, setProfAddress] = useState('');
   const [profMapsUrl, setProfMapsUrl] = useState('');
+  const [profLat, setProfLat] = useState<number | null>(null);
+  const [profLng, setProfLng] = useState<number | null>(null);
+  const [profDailyGoal, setProfDailyGoal] = useState<number>(1500);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [pushSupported] = useState(() => isPushSupported());
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const [profPhone, setProfPhone] = useState('');
   const [profDesc, setProfDesc] = useState('');
   const [profSlotInterval, setProfSlotInterval] = useState(30);
   const [profLoyaltyEnabled, setProfLoyaltyEnabled] = useState(false);
   const [profLoyaltyTarget, setProfLoyaltyTarget] = useState(9);
   const [profLoyaltyReward, setProfLoyaltyReward] = useState('10° corte gratis');
+
+  useEffect(() => {
+    void getActivePushEndpoint().then((ep) => setPushSubscribed(Boolean(ep)));
+  }, []);
 
   async function loadAll(dateOverride?: string, periodOverride?: typeof cashPeriod) {
     if (!getAuthToken()) {
@@ -386,6 +411,9 @@ export function OwnerPanelPage() {
       setProfNeighborhood(ov.shop.neighborhood);
       setProfAddress(ov.shop.addressLine);
       setProfMapsUrl(ov.shop.mapsUrl || '');
+      setProfLat(ov.shop.latitude ?? null);
+      setProfLng(ov.shop.longitude ?? null);
+      setProfDailyGoal(ov.shop.dailyGoalMxn || 1500);
       setProfPhone(ov.shop.phoneWhatsapp);
       setProfDesc(ov.shop.description || '');
       setProfSlotInterval(ov.shop.slotIntervalMin || 30);
@@ -895,6 +923,88 @@ export function OwnerPanelPage() {
     }
   }
 
+  function handleMapsUrlChange(val: string) {
+    setProfMapsUrl(val);
+    const parsed = extractCoordsFromMapsUrl(val);
+    if (parsed) {
+      setProfLat(parsed.lat);
+      setProfLng(parsed.lng);
+    }
+  }
+
+  function captureShopGps() {
+    if (!navigator.geolocation) {
+      setError('Tu navegador no soporta geolocalización GPS.');
+      return;
+    }
+    setGeoBusy(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setProfLat(lat);
+        setProfLng(lng);
+        if (!profMapsUrl.trim()) {
+          setProfMapsUrl(`https://www.google.com/maps?q=${lat},${lng}`);
+        }
+        setGeoBusy(false);
+        setMsg(`Ubicación GPS capturada (${lat}, ${lng}). Guarda cambios para publicar.`);
+      },
+      () => {
+        setGeoBusy(false);
+        setError('No se pudo obtener tu GPS. Revisa los permisos de ubicación.');
+      },
+      { enableHighAccuracy: true, timeout: 10_000 }
+    );
+  }
+
+  async function enableOwnerPush() {
+    const token = getAuthToken();
+    if (!token) return;
+    setPushBusy(true);
+    setError('');
+    const res = await subscribeBrowserToPush({ token, scope: 'OWNER' });
+    setPushBusy(false);
+    if (res.ok) {
+      setPushSubscribed(true);
+      setMsg('Alertas Push en vivo activadas en este dispositivo.');
+    } else if (res.error) {
+      setError(res.error);
+    }
+  }
+
+  async function disableOwnerPush() {
+    const token = getAuthToken();
+    if (!token) return;
+    setPushBusy(true);
+    await unsubscribeBrowserFromPush(token);
+    setPushBusy(false);
+    setPushSubscribed(false);
+    setMsg('Alertas Push desactivadas en este dispositivo.');
+  }
+
+  async function testOwnerPush() {
+    setPushBusy(true);
+    setError('');
+    try {
+      const res = await apiRequest<{ sent: number; total: number }>(
+        '/api/panel/push/test',
+        { method: 'POST' },
+        true
+      );
+      setMsg(
+        res.sent > 0
+          ? `Notificación de prueba enviada (${res.sent} dispositivo${res.sent === 1 ? '' : 's'}).`
+          : 'No se pudo entregar al dispositivo suscrito; prueba re-activar alertas.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al probar notificación push.');
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
   async function saveProfile(e: FormEvent) {
     e.preventDefault();
     try {
@@ -914,7 +1024,10 @@ export function OwnerPanelPage() {
             slotIntervalMin: Number(profSlotInterval),
             loyaltyEnabled: profLoyaltyEnabled,
             loyaltyTargetVisits: Number(profLoyaltyTarget),
-            loyaltyRewardText: profLoyaltyReward
+            loyaltyRewardText: profLoyaltyReward,
+            latitude: profLat,
+            longitude: profLng,
+            dailyGoalMxn: Number(profDailyGoal) || 1500
           })
         },
         true
@@ -1501,79 +1614,119 @@ export function OwnerPanelPage() {
                       )}
 
                       {counterId === a.id && (
-                        <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-2 text-xs">
-                          <div className="font-semibold text-stone-800">
-                            Sugerir nueva hora para {formatDateFriendly(a.date, overview.todayGdl)}:
+                        <div
+                          onClick={() => setCounterId(null)}
+                          className="max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-black/50 max-md:backdrop-blur-[1px] max-md:flex max-md:items-end"
+                        >
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-white border border-stone-200 max-md:shadow-2xl space-y-2.5 text-xs kortea-mobile-sheet"
+                          >
+                            <div className="md:hidden w-10 h-1 bg-stone-300 rounded-full mx-auto mb-1" />
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="font-semibold text-stone-800 max-md:text-sm">
+                                Sugerir nueva hora para {formatDateFriendly(a.date, overview.todayGdl)}:
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setCounterId(null)}
+                                className="md:hidden p-1 rounded-lg text-stone-500 hover:bg-stone-100"
+                                aria-label="Cerrar"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <input
+                                type="time"
+                                value={counterTime}
+                                onChange={(e) => setCounterTime(e.target.value)}
+                                className="px-3 py-2 md:py-1.5 rounded-lg border border-stone-300 text-xs font-semibold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  decide(
+                                    a.id,
+                                    {
+                                      action: 'COUNTER',
+                                      proposedDate: a.date,
+                                      proposedStartTime: counterTime
+                                    },
+                                    `Se sugirió ${formatTime12(counterTime)} a ${a.clientName}.`
+                                  )
+                                }
+                                className="flex-1 md:flex-none px-4 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-[#141210] text-white font-semibold"
+                              >
+                                Enviar propuesta
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex gap-2">
-                            <input
-                              type="time"
-                              value={counterTime}
-                              onChange={(e) => setCounterTime(e.target.value)}
-                              className="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs"
-                            />
+                        </div>
+                      )}
+
+                      {rejectId === a.id && (
+                        <div
+                          onClick={() => setRejectId(null)}
+                          className="max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-black/50 max-md:backdrop-blur-[1px] max-md:flex max-md:items-end"
+                        >
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-white border border-red-200 max-md:shadow-2xl space-y-2.5 text-xs kortea-mobile-sheet"
+                          >
+                            <div className="md:hidden w-10 h-1 bg-stone-300 rounded-full mx-auto mb-1" />
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="font-semibold text-stone-800 max-md:text-sm">
+                                Motivo rápido:
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setRejectId(null)}
+                                className="md:hidden p-1 rounded-lg text-stone-500 hover:bg-stone-100"
+                                aria-label="Cerrar"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <select
+                              value={rejectReason}
+                              onChange={(e) => setRejectReason(e.target.value)}
+                              className="w-full px-2.5 py-2 md:py-1.5 rounded-lg border border-stone-300"
+                            >
+                              <option value="Hoy cerramos temprano">Hoy cerramos temprano</option>
+                              <option value="Horario ocupado de último minuto">
+                                Horario ocupado de último minuto
+                              </option>
+                              <option value="Imprevisto personal, intenta mañana">
+                                Imprevisto personal, intenta mañana
+                              </option>
+                            </select>
+                            <label className="flex items-center gap-2 text-stone-700">
+                              <input
+                                type="checkbox"
+                                checked={rejectCloseToday}
+                                onChange={(e) => setRejectCloseToday(e.target.checked)}
+                              />
+                              Cerrar también el resto de hoy para no recibir más citas
+                            </label>
                             <button
                               type="button"
                               onClick={() =>
                                 decide(
                                   a.id,
                                   {
-                                    action: 'COUNTER',
-                                    proposedDate: a.date,
-                                    proposedStartTime: counterTime
+                                    action: 'REJECT',
+                                    reason: rejectReason,
+                                    closeRestOfToday: rejectCloseToday
                                   },
-                                  `Se sugirió ${formatTime12(counterTime)} a ${a.clientName}.`
+                                  'Solicitud rechazada.'
                                 )
                               }
-                              className="px-3 py-1.5 rounded-lg bg-stone-900 text-white font-semibold"
+                              className="w-full py-2.5 md:py-2 rounded-xl md:rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold"
                             >
-                              Enviar propuesta
+                              Confirmar rechazo
                             </button>
                           </div>
-                        </div>
-                      )}
-
-                      {rejectId === a.id && (
-                        <div className="p-3 rounded-xl bg-white border border-red-200 space-y-2 text-xs">
-                          <div className="font-semibold text-stone-800">Motivo rápido:</div>
-                          <select
-                            value={rejectReason}
-                            onChange={(e) => setRejectReason(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300"
-                          >
-                            <option value="Hoy cerramos temprano">Hoy cerramos temprano</option>
-                            <option value="Horario ocupado de último minuto">
-                              Horario ocupado de último minuto
-                            </option>
-                            <option value="Imprevisto personal, intenta mañana">
-                              Imprevisto personal, intenta mañana
-                            </option>
-                          </select>
-                          <label className="flex items-center gap-2 text-stone-700">
-                            <input
-                              type="checkbox"
-                              checked={rejectCloseToday}
-                              onChange={(e) => setRejectCloseToday(e.target.checked)}
-                            />
-                            Cerrar también el resto de hoy para no recibir más citas
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              decide(
-                                a.id,
-                                {
-                                  action: 'REJECT',
-                                  reason: rejectReason,
-                                  closeRestOfToday: rejectCloseToday
-                                },
-                                'Solicitud rechazada.'
-                              )
-                            }
-                            className="w-full py-2 rounded-lg bg-red-600 text-white font-semibold"
-                          >
-                            Confirmar rechazo
-                          </button>
                         </div>
                       )}
                     </div>
@@ -1673,104 +1826,133 @@ export function OwnerPanelPage() {
                       {a.status === 'CONFIRMED' && (
                         <div className="space-y-2 pt-1 border-t border-stone-100">
                           {chargeId === a.id ? (
-                            <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-                              <div className="font-semibold text-stone-800">
-                                Confirmar cobro a la Caja de Hoy:
-                              </div>
-
-                              {/* Quick Upsell Registered Products at Checkout */}
-                              {activeProducts.length > 0 && (
-                                <div className="space-y-1">
-                                  <div className="text-[11px] font-bold text-stone-600">
-                                    + Sumar producto de Mi Tienda en silla:
+                            <div
+                              onClick={() => {
+                                setChargeId(null);
+                                setChargeExtra('');
+                                setChargeExtraProducts([]);
+                              }}
+                              className="max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-black/50 max-md:backdrop-blur-[1px] max-md:flex max-md:items-end"
+                            >
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-stone-50 max-md:bg-white border border-stone-200 max-md:shadow-2xl space-y-2.5 kortea-mobile-sheet"
+                              >
+                                <div className="md:hidden w-10 h-1 bg-stone-300 rounded-full mx-auto mb-1" />
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="font-semibold text-stone-800 max-md:text-sm">
+                                    Confirmar cobro a la Caja de Hoy:
                                   </div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {activeProducts.map((p) => {
-                                      const out =
-                                        caps.allowInventory && p.trackInventory && p.stockQty <= 0;
-                                      return (
-                                        <button
-                                          key={p.id}
-                                          type="button"
-                                          disabled={out}
-                                          onClick={() => addExtraProductToCharge(p)}
-                                          className="px-2 py-1 rounded-lg border border-stone-200 bg-white hover:border-stone-900 disabled:opacity-40 text-[11px] font-semibold"
-                                        >
-                                          + {p.name} (${p.priceMxn})
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-
-                              {chargeExtraProducts.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-800 font-semibold">
-                                  <span>
-                                    Extras:{' '}
-                                    {chargeExtraProducts
-                                      .map((ep) => `${ep.name} x${ep.qty}`)
-                                      .join(', ')}
-                                  </span>
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      setChargeId(null);
+                                      setChargeExtra('');
                                       setChargeExtraProducts([]);
-                                      setChargeAmount(a.quotedTotalMxn);
                                     }}
-                                    className="text-red-600 underline"
+                                    className="md:hidden p-1 rounded-lg text-stone-500 hover:bg-stone-100"
+                                    aria-label="Cerrar"
                                   >
-                                    Limpiar
+                                    <X className="w-4 h-4" />
                                   </button>
                                 </div>
-                              )}
 
-                              <div className="flex flex-wrap gap-2 items-center">
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={chargeAmount}
-                                  onChange={(e) => setChargeAmount(Number(e.target.value))}
-                                  className="w-24 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold"
-                                />
-                                <select
-                                  value={chargeMethod}
-                                  onChange={(e) =>
-                                    setChargeMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')
-                                  }
-                                  className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
-                                >
-                                  <option value="CASH">Efectivo</option>
-                                  <option value="TRANSFER">Transferencia SPEI</option>
-                                  <option value="CARD">Tarjeta</option>
-                                </select>
-                                <input
-                                  type="text"
-                                  value={chargeExtra}
-                                  onChange={(e) => setChargeExtra(e.target.value)}
-                                  placeholder="Nota extra (ej. ceja)"
-                                  className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
-                                />
-                              </div>
-                              <div className="flex flex-wrap gap-2 items-center">
-                                <button
-                                  type="button"
-                                  onClick={() => void completeCharge(a.id)}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                                >
-                                  Confirmar ${chargeAmount}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChargeId(null);
-                                    setChargeExtra('');
-                                    setChargeExtraProducts([]);
-                                  }}
-                                  className="px-2 py-1.5 text-stone-500 underline"
-                                >
-                                  Cancelar
-                                </button>
+                                {/* Quick Upsell Registered Products at Checkout */}
+                                {activeProducts.length > 0 && (
+                                  <div className="space-y-1">
+                                    <div className="text-[11px] font-bold text-stone-600">
+                                      + Sumar producto de Mi Tienda en silla:
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {activeProducts.map((p) => {
+                                        const out =
+                                          caps.allowInventory && p.trackInventory && p.stockQty <= 0;
+                                        return (
+                                          <button
+                                            key={p.id}
+                                            type="button"
+                                            disabled={out}
+                                            onClick={() => addExtraProductToCharge(p)}
+                                            className="px-2 py-1 rounded-lg border border-stone-200 bg-white hover:border-stone-900 disabled:opacity-40 text-[11px] font-semibold"
+                                          >
+                                            + {p.name} (${p.priceMxn})
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {chargeExtraProducts.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-800 font-semibold">
+                                    <span>
+                                      Extras:{' '}
+                                      {chargeExtraProducts
+                                        .map((ep) => `${ep.name} x${ep.qty}`)
+                                        .join(', ')}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setChargeExtraProducts([]);
+                                        setChargeAmount(a.quotedTotalMxn);
+                                      }}
+                                      className="text-red-600 underline"
+                                    >
+                                      Limpiar
+                                    </button>
+                                  </div>
+                                )}
+
+                                <div className="flex flex-wrap gap-2 items-center">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={chargeAmount}
+                                    onChange={(e) => setChargeAmount(Number(e.target.value))}
+                                    className="w-24 px-2.5 py-2 md:py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                                  />
+                                  <select
+                                    value={chargeMethod}
+                                    onChange={(e) =>
+                                      setChargeMethod(
+                                        e.target.value as 'CASH' | 'TRANSFER' | 'CARD'
+                                      )
+                                    }
+                                    className="px-2.5 py-2 md:py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
+                                  >
+                                    <option value="CASH">Efectivo</option>
+                                    <option value="TRANSFER">Transferencia SPEI</option>
+                                    <option value="CARD">Tarjeta</option>
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={chargeExtra}
+                                    onChange={(e) => setChargeExtra(e.target.value)}
+                                    placeholder="Nota extra (ej. ceja)"
+                                    className="flex-1 min-w-[120px] px-2.5 py-2 md:py-1.5 rounded-lg border border-stone-300 bg-white text-xs"
+                                  />
+                                </div>
+                                <div className="flex flex-wrap gap-2 items-center pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void completeCharge(a.id)}
+                                    className="flex-1 md:flex-none px-4 py-2.5 md:py-1.5 rounded-xl md:rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                                  >
+                                    Confirmar ${chargeAmount}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setChargeId(null);
+                                      setChargeExtra('');
+                                      setChargeExtraProducts([]);
+                                    }}
+                                    className="px-3 py-2 md:py-1.5 text-stone-500 underline"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           ) : (
@@ -1926,6 +2108,60 @@ export function OwnerPanelPage() {
               <div className="text-[11px] text-stone-500 mt-1">Citas + cortes sin cita</div>
             </div>
           </div>
+
+          {cashPeriod === 'today' &&
+            (() => {
+              const goal = Math.max(100, Number(overview?.shop.dailyGoalMxn) || 1500);
+              const current = Number(cashSummary.totalIn || 0);
+              const pct = Math.min(100, Math.round((current / goal) * 100));
+              const reached = current >= goal;
+              return (
+                <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 font-bold text-stone-900">
+                      <Sparkles
+                        className={`w-4 h-4 ${reached ? 'text-emerald-600' : 'text-amber-600'}`}
+                      />
+                      <span>
+                        Meta de Hoy: ${current} / ${goal} MXN
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
+                          reached
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {reached ? `¡Meta superada! (${pct}%)` : `${pct}% completado`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTab('QR')}
+                        className="text-[11px] font-semibold text-stone-500 hover:text-stone-900 underline"
+                      >
+                        Ajustar meta
+                      </button>
+                    </div>
+                  </div>
+                  <div className="relative h-3 w-full rounded-full bg-stone-100 overflow-hidden border border-stone-200/70">
+                    <div
+                      className={`h-full rounded-full transition-all duration-700 ease-out relative overflow-hidden ${
+                        reached
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                          : 'bg-gradient-to-r from-amber-500 via-amber-600 to-emerald-500'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    >
+                      {pct > 8 && (
+                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-goal-shine" />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
           {/* Quick Walk-In (with Registered Shop Products!) & Expense Forms */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3294,6 +3530,67 @@ export function OwnerPanelPage() {
                 </div>
               </div>
             </div>
+
+            {/* Web Push VAPID Card */}
+            <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                  <Bell className="w-4 h-4 text-amber-600" /> Alertas Push en Vivo
+                </div>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    pushSubscribed
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-stone-100 text-stone-600'
+                  }`}
+                >
+                  {pushSubscribed ? 'Activas' : 'Inactivas'}
+                </span>
+              </div>
+              <p className="text-xs text-stone-600">
+                Recibe notificaciones instantáneas gratis en tu celular o navegador cada vez que un
+                cliente pida cita, aunque no tengas abierta la app.
+              </p>
+              {pushSupported ? (
+                <div className="flex flex-wrap gap-2">
+                  {pushSubscribed ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={pushBusy}
+                        onClick={() => void testOwnerPush()}
+                        className="flex-1 py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold disabled:opacity-60"
+                      >
+                        {pushBusy ? 'Enviando...' : 'Probar notificación'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pushBusy}
+                        onClick={() => void disableOwnerPush()}
+                        className="py-2 px-3 rounded-xl border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <BellOff className="w-3.5 h-3.5" /> Desactivar
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={() => void enableOwnerPush()}
+                      className="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      {pushBusy ? 'Activando...' : 'Activar notificaciones en este dispositivo'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[11px] text-stone-500 bg-stone-50 border border-stone-200 rounded-xl p-2.5">
+                  Instala Kortea en tu pantalla de inicio (Android Chrome o Safari iOS 16.4+) para
+                  activar alertas push en segundo plano.
+                </div>
+              )}
+            </div>
           </div>
 
           <form
@@ -3372,19 +3669,53 @@ export function OwnerPanelPage() {
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Enlace de Google Maps (opcional)
-              </label>
+            <div className="space-y-2 p-3 rounded-xl bg-stone-50 border border-stone-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-stone-800">
+                  Ubicación y Google Maps (para aparecer en “Cerca de mí”)
+                </label>
+                <button
+                  type="button"
+                  disabled={geoBusy}
+                  onClick={captureShopGps}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#141210] hover:bg-stone-800 text-white text-[11px] font-semibold disabled:opacity-60"
+                >
+                  <Crosshair className="w-3.5 h-3.5 text-amber-400" />
+                  {geoBusy ? 'Obteniendo GPS...' : 'Usar mi ubicación GPS aquí'}
+                </button>
+              </div>
               <input
                 type="url"
                 value={profMapsUrl}
-                onChange={(e) => setProfMapsUrl(e.target.value)}
-                placeholder="https://www.google.com/maps/..."
-                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                onChange={(e) => handleMapsUrlChange(e.target.value)}
+                placeholder="Pega enlace de Google Maps (ej. https://maps.google.com/?q=20.67,-103.36)"
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
               />
+              {profLat !== null && profLng !== null ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <MapPin className="w-3.5 h-3.5" />
+                    Coordenadas listas: {profLat.toFixed(4)}, {profLng.toFixed(4)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfLat(null);
+                      setProfLng(null);
+                    }}
+                    className="text-stone-600 hover:text-red-700 underline"
+                  >
+                    Limpiar GPS
+                  </button>
+                </div>
+              ) : (
+                <div className="text-[11px] text-stone-500">
+                  Al presionar el botón GPS en tu local o pegar un enlace completo de Google Maps,
+                  extraemos tus coordenadas automáticamente sin costo.
+                </div>
+              )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1">WhatsApp</label>
                 <input
@@ -3396,7 +3727,7 @@ export function OwnerPanelPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1">
-                  Intervalo de bloques en agenda
+                  Intervalo de bloques
                 </label>
                 <select
                   value={profSlotInterval}
@@ -3407,6 +3738,20 @@ export function OwnerPanelPage() {
                   <option value={30}>Cada 30 minutos</option>
                   <option value={60}>Cada 60 minutos</option>
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700 mb-1">
+                  Meta diaria Caja ($ MXN)
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={500000}
+                  step={50}
+                  value={profDailyGoal}
+                  onChange={(e) => setProfDailyGoal(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                />
               </div>
             </div>
             <div>

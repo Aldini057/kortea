@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
-import { Scissors, UserCheck, Bell, User } from 'lucide-react';
+import { Scissors, UserCheck, Bell, User, Download } from 'lucide-react';
 import { HomeSearchPage } from './pages/HomeSearchPage.js';
 import { ShopProfilePage } from './pages/ShopProfilePage.js';
 import { AppointmentTrackPage } from './pages/AppointmentTrackPage.js';
@@ -10,6 +10,8 @@ import { ClientAuthPage } from './pages/ClientAuthPage.js';
 import { ClientDashboardPage } from './pages/ClientDashboardPage.js';
 import { StaffChairPage } from './pages/StaffChairPage.js';
 import { AdminPanelPage } from './pages/AdminPanelPage.js';
+import { LegalPage } from './pages/LegalPage.js';
+import { registerKorteaServiceWorker } from './pwa.js';
 import {
   clientApiRequest,
   formatDateFriendly,
@@ -18,6 +20,11 @@ import {
   getClientToken,
   setClientToken
 } from './api.js';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 interface ClientAlert {
   id: string;
@@ -35,6 +42,31 @@ export function App() {
   const [clientLoggedIn, setClientLoggedIn] = useState(() => Boolean(getClientToken()));
   const [alerts, setAlerts] = useState<ClientAlert[]>([]);
   const [hasActiveAppointments, setHasActiveAppointments] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const isProd = (import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD;
+    if (isProd) {
+      void registerKorteaServiceWorker();
+    }
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
+
+  async function triggerInstall() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const res = await installPrompt.userChoice;
+    if (res.outcome === 'accepted') {
+      setInstallPrompt(null);
+    }
+  }
 
   async function syncSessions() {
     setOwnerLoggedIn(Boolean(getAuthToken()));
@@ -113,33 +145,50 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <div className="min-h-screen flex flex-col bg-stone-50">
+      <div className="min-h-screen flex flex-col bg-[#FAF8F5]">
         {/* Header */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200">
+        <header className="sticky top-0 z-20 bg-[#FAF8F5]/95 backdrop-blur border-b border-stone-200/80">
           <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-            <Link to="/" className="flex items-center gap-2 font-extrabold text-stone-900 tracking-tight shrink-0">
-              <span className="w-7 h-7 rounded-lg bg-stone-900 text-amber-400 flex items-center justify-center">
+            <Link
+              to="/"
+              className="flex items-center gap-2 font-display font-extrabold text-[#141210] tracking-tight shrink-0"
+            >
+              <span className="w-7 h-7 rounded-lg bg-[#141210] text-amber-400 flex items-center justify-center shadow-sm">
                 <Scissors className="w-4 h-4" />
               </span>
               <span>KORTEA</span>
-              <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
-                GDL
+              <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded">
+                ZMG
               </span>
             </Link>
 
             <nav className="flex items-center gap-1.5 sm:gap-2">
+              {installPrompt && (
+                <button
+                  type="button"
+                  onClick={() => void triggerInstall()}
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-semibold transition"
+                >
+                  <Download className="w-3.5 h-3.5" /> Instalar App
+                </button>
+              )}
+
               <Link
                 to="/"
-                className="hidden sm:inline-block px-3 py-1.5 rounded-lg text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+                className="hidden sm:inline-block px-3 py-1.5 rounded-lg text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-200/60"
               >
                 Buscar
               </Link>
 
               <Link
                 to={clientLoggedIn ? '/mis-citas' : '/cliente'}
-                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:border-stone-900 text-stone-800 text-xs font-semibold transition"
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:border-[#141210] text-stone-800 text-xs font-semibold transition"
               >
-                {clientLoggedIn ? <Bell className="w-3.5 h-3.5 text-amber-600" /> : <User className="w-3.5 h-3.5" />}
+                {clientLoggedIn ? (
+                  <Bell className="w-3.5 h-3.5 text-amber-600" />
+                ) : (
+                  <User className="w-3.5 h-3.5" />
+                )}
                 <span>{clientLoggedIn ? 'Mis Citas' : 'Soy Cliente'}</span>
                 {alerts.length > 0 && (
                   <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold">
@@ -150,7 +199,7 @@ export function App() {
 
               <Link
                 to={ownerLoggedIn ? '/panel' : '/acceso'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141210] hover:bg-stone-800 text-white text-xs font-semibold transition"
               >
                 <UserCheck className="w-3.5 h-3.5 text-amber-400" />
                 <span>{ownerLoggedIn ? 'Mi Panel' : 'Soy Barbería'}</span>
@@ -174,17 +223,21 @@ export function App() {
               <div className="font-medium">
                 {topAlert.status === 'CONFIRMED' && (
                   <>
-                    <strong>✓ ¡Cita confirmada!</strong> {topAlert.shopName} aceptó tu cita ({formatDateFriendly(topAlert.date)} {formatTime12(topAlert.startTime)}).
+                    <strong>✓ ¡Cita confirmada!</strong> {topAlert.shopName} aceptó tu cita (
+                    {formatDateFriendly(topAlert.date)} {formatTime12(topAlert.startTime)}).
                   </>
                 )}
                 {topAlert.status === 'COUNTER_PROPOSED' && (
                   <>
-                    <strong>⚡ Nuevo horario sugerido:</strong> {topAlert.shopName} te ofrece {formatDateFriendly(topAlert.proposedDate || '')} a las {formatTime12(topAlert.proposedStartTime || '')}.
+                    <strong>⚡ Nuevo horario sugerido:</strong> {topAlert.shopName} te ofrece{' '}
+                    {formatDateFriendly(topAlert.proposedDate || '')} a las{' '}
+                    {formatTime12(topAlert.proposedStartTime || '')}.
                   </>
                 )}
                 {topAlert.status === 'REJECTED' && (
                   <>
-                    <strong>✕ Solicitud rechazada:</strong> {topAlert.shopName} no pudo confirmar el horario elegido.
+                    <strong>✕ Solicitud rechazada:</strong> {topAlert.shopName} no pudo confirmar el
+                    horario elegido.
                   </>
                 )}
               </div>
@@ -192,7 +245,7 @@ export function App() {
               <div className="flex items-center gap-2">
                 <Link
                   to="/mis-citas"
-                  className="px-2.5 py-1 rounded-lg bg-stone-900 text-white font-semibold"
+                  className="px-2.5 py-1 rounded-lg bg-[#141210] text-white font-semibold"
                 >
                   Ver en Mis Citas
                 </Link>
@@ -222,12 +275,31 @@ export function App() {
             <Route path="/silla" element={<StaffChairPage />} />
             <Route path="/admin" element={<AdminPanelPage />} />
             <Route path="/c/:id" element={<AppointmentTrackPage />} />
+            <Route path="/terminos" element={<LegalPage type="terms" />} />
+            <Route path="/privacidad" element={<LegalPage type="privacy" />} />
             <Route path="/:slug" element={<ShopProfilePage />} />
           </Routes>
         </main>
 
-        <footer className="border-t border-stone-200 py-5 text-center text-xs text-stone-400">
-          Kortea Guadalajara • Buscador ZMG, Citas Manuales, QR y Caja Diaria
+        <footer className="border-t border-stone-200/80 bg-[#F2EDE4]/50 py-5 px-4 text-center text-xs text-stone-500">
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <span>Kortea ZMG • Agenda, QR y Caja para Barberías y Estéticas</span>
+            <Link to="/terminos" className="font-medium text-stone-700 hover:underline">
+              Términos y Condiciones
+            </Link>
+            <Link to="/privacidad" className="font-medium text-stone-700 hover:underline">
+              Aviso de Privacidad
+            </Link>
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={() => void triggerInstall()}
+                className="font-semibold text-amber-800 hover:underline"
+              >
+                Instalar App
+              </button>
+            )}
+          </div>
         </footer>
       </div>
     </BrowserRouter>
