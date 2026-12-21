@@ -18,12 +18,31 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+let controllerChangeListenerBound = false;
+let hasReloadedOnControllerChange = false;
+
 export async function registerKorteaServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
   }
+  if (!controllerChangeListenerBound) {
+    controllerChangeListenerBound = true;
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      if (hasReloadedOnControllerChange) return;
+      hasReloadedOnControllerChange = true;
+      window.location.reload();
+    });
+  }
   try {
-    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const reg = await navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none'
+    });
     return reg;
   } catch {
     return null;
