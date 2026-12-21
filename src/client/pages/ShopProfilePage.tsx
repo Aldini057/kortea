@@ -1079,13 +1079,17 @@ export function ShopProfilePage() {
 
           <div>
             <label className="block text-xs font-medium text-stone-700 mb-1">
-              Nota opcional para el barbero
+              {isSalon ? 'Nota opcional para tu estilista' : 'Nota opcional para el barbero'}
             </label>
             <input
               type="text"
               value={clientNotes}
               onChange={(e) => setClientNotes(e.target.value)}
-              placeholder="Ej. Fade medio con navaja, o llego 5 min antes"
+              placeholder={
+                isSalon
+                  ? 'Ej. Corte en capas, peinado o llego 5 min antes'
+                  : 'Ej. Fade medio con navaja, o llego 5 min antes'
+              }
               className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
             />
           </div>

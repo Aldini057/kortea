@@ -423,6 +423,15 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     }
   ]);
 
+  // Ensure demo shop barberia-imperial has demo gallery photos if empty
+  await query(
+    db,
+    `UPDATE shops
+     SET gallery_urls = '["/demo/galeria-1.webp","/demo/galeria-2.webp","/demo/galeria-3.webp"]'
+     WHERE slug = 'barberia-imperial'
+       AND (gallery_urls IS NULL OR gallery_urls = '' OR gallery_urls = '[]')`
+  );
+
   const existingShops = await query<{ count: number }>(
     db,
     `SELECT COUNT(*) AS count FROM shops`
@@ -460,8 +469,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       params: [owner1Id, 'Carlos Mendoza', '3314001122', 'demo@kortea.mx', demoHash]
     },
     {
-      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min)
-            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, 20.6748, -103.3694, 1500, ?, ?, 30)`,
+      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min, gallery_urls)
+            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, 20.6748, -103.3694, 1500, ?, ?, 30, ?)`,
       params: [
         shop1Id,
         owner1Id,
@@ -472,7 +481,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         'Av. Hidalgo 1420, Col. Americana, Guadalajara, Jal.',
         'https://www.google.com/maps/search/?api=1&query=Av+Hidalgo+1420+Guadalajara',
         '3314001122',
-        'Cortes clásicos, fade con navaja y ritual de barba con toalla caliente. Aceptamos citas bajo confirmación rápida.'
+        'Cortes clásicos, fade con navaja y ritual de barba con toalla caliente. Aceptamos citas bajo confirmación rápida.',
+        '["/demo/galeria-1.webp","/demo/galeria-2.webp","/demo/galeria-3.webp"]'
       ]
     },
     {

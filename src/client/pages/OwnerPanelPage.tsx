@@ -305,6 +305,19 @@ function formatAgendaDateMx(dateStr: string): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
+const MX_SHORT_DATE_FMT = new Intl.DateTimeFormat('es-MX', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric'
+});
+
+function formatCashDateMx(dateStr: string): string {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return dateStr;
+  const [year, month, day] = parts;
+  return MX_SHORT_DATE_FMT.format(new Date(year, month - 1, day)).replace(/\./g, '');
+}
+
 export function OwnerPanelPage() {
   const navigate = useNavigate();
   const agendaDateInputRef = useRef<HTMLInputElement | null>(null);
@@ -2299,7 +2312,7 @@ export function OwnerPanelPage() {
                 ${cashSummary.netCash} MXN
               </div>
               <div className="text-[11px] text-stone-300 mt-1">
-                Efectivo en cajón: ${cashSummary.cashInDrawer} • {cashSummary.date}
+                Efectivo en cajón: ${cashSummary.cashInDrawer} • {formatCashDateMx(cashSummary.date)}
               </div>
             </div>
             <div className="bg-white border border-stone-200 rounded-2xl p-4">
