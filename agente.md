@@ -1,6 +1,6 @@
 # KORTEA — Archivo Maestro de Contexto y Continuidad para Agentes (`agente.md`)
 
-**Última actualización:** 2026-12-18 • **Estado actual:** **PROYECTO COMPLETO — Fases 1, 2, 3, 4 y 5 completas y en vivo** (buscador ZMG + **Geolocalización "Cerca de mí"**, citas con aprobación manual, QR espejo, sesiones independientes, alertas inteligentes + **Web Push VAPID**, lealtad ON/OFF, Caja Registradora con meta diaria animada/PDF/WhatsApp/CSV, **Bot Único de Telegram `@kortea_bot`**, **Planes $0/$50/$150**, **Mi Tienda + Productos en Caja**, **Sillas `/silla`**, **Banners Patrocinados**, **Super Admin `/admin`**, **Paleta Dual Adaptativa**, **Bottom Sheets móviles**, **PWA instalable** y **páginas legales `/terminos` y `/privacidad`**), desplegadas al **100% en Cloudflare ($0/mes)** y verificadas en vivo en **`https://kortea.adgg.uk`** • **Mercado objetivo:** Zona Metropolitana de Guadalajara (ZMG), Jalisco, México.
+**Última actualización:** 2026-12-21 • **Estado actual:** **PROYECTO COMPLETO — Fases 1–5 + Auditoría QA (Bloques 1–3, QA-01 a QA-12) completas y en vivo** (buscador ZMG + **Geolocalización "Cerca de mí"**, citas con aprobación manual y expiración automática, QR espejo, sesiones independientes, alertas inteligentes + **Web Push VAPID**, lealtad ON/OFF, Caja Registradora con meta diaria animada/PDF/WhatsApp/CSV, **Bot Único de Telegram `@kortea_bot`**, **Planes $0/$50/$150**, **Mi Tienda + Productos en Caja**, galería Básico/Pro, **Sillas `/silla`**, **Banners Patrocinados**, **Super Admin `/admin`**, **Paleta Dual Adaptativa**, **Bottom Sheets móviles**, **PWA instalable**, descarga `.ics` y **páginas legales `/terminos` y `/privacidad`**), desplegadas al **100% en Cloudflare ($0/mes)** y verificadas en vivo en **`https://kortea.adgg.uk`** • **Mercado objetivo:** Zona Metropolitana de Guadalajara (ZMG), Jalisco, México.
 
 ---
 
@@ -169,7 +169,7 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
 
 ### 5.2 Tablas Actuales en Cloudflare D1 (`kortea-db`)
 1. `users (id, role, full_name, phone, email, password_hash, created_at)`
-2. `shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min, closed_today_override, telegram_chat_id, telegram_link_token, is_published, loyalty_target_visits, loyalty_enabled, loyalty_reward_text, created_at)`
+2. `shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, gallery_urls, slot_interval_min, closed_today_override, telegram_chat_id, telegram_link_token, is_published, loyalty_target_visits, loyalty_enabled, loyalty_reward_text, created_at)`
 3. `shop_staff (id, shop_id, display_name, is_owner_chair, is_active, pin_code, commission_pct, created_at)`
 4. `shop_schedules (id, shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)`
 5. `services (id, shop_id, name, description, duration_min, price_mxn, sort_order, is_active)`
@@ -215,6 +215,11 @@ Si estás retomando este proyecto en una nueva conversación, **lee este archivo
   - **Geolocalización *"Cerca de mí"* ($0 APIs pagadas):** Botón GPS en `/panel` Perfil + extracción automática regex de `maps_url` (`src/shared/geo.ts`), ordenamiento Haversine en `/api/public/shops?lat=&lng=` y botón **"📍 Cerca de mí"** con badges de distancia en `/`.
   - **PWA Instalable + Web Push VAPID ($0):** `vite-plugin-pwa` (`manifest.webmanifest`, `sw.js` importando `/sw-push.js`, `navigateFallbackDenylist: [/^\/api\//, /^\/q\//]`, íconos `192`/`512`/`apple-touch-icon` y botón `beforeinstallprompt`). Motor Web Push ES256/AES-128-GCM en Web Crypto puro (`src/server/webpush.ts`, `push_subscriptions`), disparo a dueños en nuevas citas y a clientes al confirmar/contraproponer/rechazar desde `/panel`, `/silla` o Telegram, con limpieza automática `404/410`.
   - **Páginas Legales (`/terminos` y `/privacidad`):** Términos y Condiciones y Aviso de Privacidad Integral (LFPDPPP México) enlazados desde el footer y registrados antes de `/:slug`.
+
+### AUDITORÍA QA (BLOQUES 1–3, QA-01 a QA-12) — COMPLETADA Y EN VIVO (2026-12-21)
+- **Bloque 1 (QA-01 a QA-07):** expiración automática de citas `PENDING` vencidas (`expireStalePendingAppointments`), edición in-place de servicios/sillas (`PUT /api/panel/services/:id` y `/staff/:id`), sincronización exacta de slots entre `/` y `/:slug`, horario partido (`break_start`/`break_end`), `/terminos` con 3 planes + ícono `Mail`, PIN oculto con ojo/copiar y jerarquía `PLAN_RANK`.
+- **Bloque 2 (QA-08 a QA-09):** días cerrados deshabilitados con auto-selección de primer día hábil en `/:slug`, migración `0006_gallery_urls.sql` (galería Básico/Pro + 4 fotos `.webp` en `public/demo/`), filtros extra en `/` (`Abierto en domingo`, `Con tienda`, `Con promociones`) y descarga `.ics` cliente (`src/client/ics.ts`).
+- **Bloque 3 (QA-10 a QA-12):** copy neutro de carga en `/:slug`, selector de fecha `es-MX` en `/panel → Agenda`, botón *"Cerca de mí"* sin emoji duplicado, placeholder acortado, carrusel sin scrollbar con flechas en escritorio, `line-clamp-2` en productos, *Horario habitual* espaciado e `items-start` en grids de *Caja* y *Perfil y QR*.
 
 ---
 *Fin del documento de contexto `agente.md` — Kortea Guadalajara*
