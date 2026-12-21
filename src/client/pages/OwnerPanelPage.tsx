@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -290,8 +290,24 @@ const PRODUCT_CAT_LABELS: Record<string, string> = {
   OTHER: 'Otro'
 };
 
+const MX_AGENDA_DATE_FMT = new Intl.DateTimeFormat('es-MX', {
+  weekday: 'short',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric'
+});
+
+function formatAgendaDateMx(dateStr: string): string {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return dateStr;
+  const [year, month, day] = parts;
+  const formatted = MX_AGENDA_DATE_FMT.format(new Date(year, month - 1, day)).replace(/\./g, '');
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
 export function OwnerPanelPage() {
   const navigate = useNavigate();
+  const agendaDateInputRef = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<
     'AGENDA' | 'CASH' | 'STORE' | 'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR'
   >('AGENDA');
@@ -1894,15 +1910,45 @@ export function OwnerPanelPage() {
           <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-stone-900">Agenda del día</h2>
-              <input
-                type="date"
-                value={selectedDate || overview.todayGdl}
-                onChange={(e) => {
-                  setSelectedDate(e.target.value);
-                  void loadAll(e.target.value);
-                }}
-                className="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs"
-              />
+              <div className="relative inline-flex items-center rounded-lg border border-stone-300 bg-white hover:border-stone-400 focus-within:ring-2 focus-within:ring-amber-500 focus-within:border-amber-500 transition">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onClick={() => {
+                    const el = agendaDateInputRef.current;
+                    if (!el) return;
+                    try {
+                      el.showPicker?.();
+                    } catch {
+                      el.focus();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-stone-800 pointer-events-none select-none"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                  <span>{formatAgendaDateMx(selectedDate || overview.todayGdl)}</span>
+                </button>
+                <input
+                  ref={agendaDateInputRef}
+                  type="date"
+                  aria-label="Seleccionar fecha de la agenda"
+                  value={selectedDate || overview.todayGdl}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // Fallback nativo del navegador
+                    }
+                  }}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setSelectedDate(e.target.value);
+                    void loadAll(e.target.value);
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
             </div>
 
             {overview.dayAppointments.length === 0 ? (
@@ -2320,7 +2366,7 @@ export function OwnerPanelPage() {
             })()}
 
           {/* Quick Walk-In (with Registered Shop Products!) & Expense Forms */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <form
               onSubmit={addWalkIn}
               className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3"
@@ -2629,7 +2675,7 @@ export function OwnerPanelPage() {
           )}
 
           {caps.allowStaffCommissions && cashSummary.staffBreakdown.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
               <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
                 <div className="text-sm font-bold text-stone-900">
                   Comisiones por Barbero / Silla (PRO)
@@ -3766,7 +3812,7 @@ export function OwnerPanelPage() {
 
       {/* TAB 7: PROFILE & QR */}
       {tab === 'QR' && (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
           <div className="md:col-span-5 space-y-5">
             <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4 text-center">
               <h2 className="text-sm font-bold text-stone-900">Tu Código QR para el Espejo</h2>

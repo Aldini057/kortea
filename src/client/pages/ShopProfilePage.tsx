@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   MapPin,
   Clock,
   CheckCircle2,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Scissors,
   Calendar,
@@ -149,6 +151,11 @@ function isShopClosedOnDate(
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
+  const dateCarouselRef = useRef<HTMLDivElement | null>(null);
+
+  function scrollDateCarousel(direction: -1 | 1) {
+    dateCarouselRef.current?.scrollBy({ left: direction * 240, behavior: 'smooth' });
+  }
 
   const [shop, setShop] = useState<ShopDetail | null>(null);
   const [services, setServices] = useState<ServiceItem[]>([]);
@@ -384,7 +391,7 @@ export function ShopProfilePage() {
   if (loading) {
     return (
       <div className="py-12 text-center text-sm text-stone-500">
-        Cargando horarios de la barbería...
+        Cargando horarios disponibles...
       </div>
     );
   }
@@ -731,7 +738,7 @@ export function ShopProfilePage() {
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-stone-900 truncate">{prod.name}</div>
+                        <div className="font-bold text-xs text-stone-900 line-clamp-2 leading-snug">{prod.name}</div>
                         <div className="text-[11px] text-stone-500">
                           {PRODUCT_CAT_LABELS[prod.category] || prod.category} •{' '}
                           <strong className="text-stone-800">${prod.priceMxn} MXN</strong>
@@ -814,41 +821,62 @@ export function ShopProfilePage() {
           <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
             <Calendar className="w-4 h-4 text-amber-600" /> 2. Elige el día
           </h2>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {dateChips.map((dc) => {
-              const active = !dc.isClosed && dc.date === selectedDate;
-              return (
-                <button
-                  key={dc.date}
-                  type="button"
-                  disabled={dc.isClosed}
-                  onClick={dc.isClosed ? undefined : () => setSelectedDate(dc.date)}
-                  style={
-                    active
-                      ? {
-                          backgroundColor: 'var(--kortea-hero-bg)',
-                          borderColor: 'var(--kortea-hero-bg)'
-                        }
-                      : undefined
-                  }
-                  className={`shrink-0 px-3.5 py-2 rounded-xl border text-center min-w-[78px] transition ${
-                    dc.isClosed
-                      ? 'opacity-40 cursor-not-allowed border-stone-200 bg-stone-50 text-stone-400'
-                      : active
-                        ? 'text-white'
-                        : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
-                  }`}
-                >
-                  <div className="text-xs font-bold">{dc.label}</div>
-                  <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>
-                    {dc.sub}
-                  </div>
-                  {dc.isClosed && (
-                    <div className="text-[10px] font-semibold text-stone-500 mt-0.5">Cerrado</div>
-                  )}
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Ver días anteriores"
+              onClick={() => scrollDateCarousel(-1)}
+              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-stone-200 bg-white hover:border-stone-400 text-stone-600 items-center justify-center transition"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div
+              ref={dateCarouselRef}
+              className="min-w-0 flex-1 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x snap-mandatory"
+            >
+              {dateChips.map((dc) => {
+                const active = !dc.isClosed && dc.date === selectedDate;
+                return (
+                  <button
+                    key={dc.date}
+                    type="button"
+                    disabled={dc.isClosed}
+                    onClick={dc.isClosed ? undefined : () => setSelectedDate(dc.date)}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--kortea-hero-bg)',
+                            borderColor: 'var(--kortea-hero-bg)'
+                          }
+                        : undefined
+                    }
+                    className={`shrink-0 snap-start px-3.5 py-2 rounded-xl border text-center min-w-[78px] transition ${
+                      dc.isClosed
+                        ? 'opacity-40 cursor-not-allowed border-stone-200 bg-stone-50 text-stone-400'
+                        : active
+                          ? 'text-white'
+                          : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{dc.label}</div>
+                    <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                      {dc.sub}
+                    </div>
+                    {dc.isClosed && (
+                      <div className="text-[10px] font-semibold text-stone-500 mt-0.5">Cerrado</div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              aria-label="Ver días siguientes"
+              onClick={() => scrollDateCarousel(1)}
+              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-stone-200 bg-white hover:border-stone-400 text-stone-600 items-center justify-center transition"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -1118,11 +1146,11 @@ export function ShopProfilePage() {
       {/* Weekly Hours Summary */}
       <div className="bg-white border border-stone-200 rounded-2xl p-5 text-xs space-y-2">
         <h3 className="font-bold text-stone-900">Horario habitual</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-stone-600">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-stone-600">
           {schedules.map((sc) => (
-            <div key={sc.day_of_week} className="flex justify-between py-1 border-b border-stone-100">
+            <div key={sc.day_of_week} className="flex items-center justify-between gap-4 py-1 border-b border-stone-100">
               <span className="font-medium text-stone-800">{DAY_NAMES_ES[sc.day_of_week]}</span>
-              <span>
+              <span className="shrink-0">
                 {sc.is_closed
                   ? 'Cerrado'
                   : `${formatTime12(sc.open_time)} – ${formatTime12(sc.close_time)}`}

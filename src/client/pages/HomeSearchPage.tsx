@@ -140,7 +140,7 @@ export function HomeSearchPage() {
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Busca por nombre o colonia (ej. Imperial, Americana)..."
+              placeholder="Nombre o colonia (ej. Chapultepec)"
               className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#1F1C18] border border-stone-700 text-sm text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
             />
           </div>
@@ -218,8 +218,8 @@ export function HomeSearchPage() {
               {geoLoading
                 ? 'Ubicando...'
                 : userCoords
-                  ? '📍 Cerca de mí (Activo)'
-                  : '📍 Cerca de mí'}
+                  ? 'Cerca de mí (Activo)'
+                  : 'Cerca de mí'}
             </button>
           </div>
 
