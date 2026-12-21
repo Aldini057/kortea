@@ -480,10 +480,14 @@ export function ClientDashboardPage() {
                             ? 'bg-blue-50 text-blue-700'
                             : a.status === 'COMPLETED'
                               ? 'bg-stone-900 text-amber-300'
-                              : 'bg-red-50 text-red-700'
+                              : a.status === 'EXPIRED'
+                                ? 'bg-stone-100 text-stone-600 border border-stone-200'
+                                : 'bg-red-50 text-red-700'
                     }`}
                   >
-                    {a.status === 'PENDING' && <Clock className="w-3 h-3" />}
+                    {(a.status === 'PENDING' || a.status === 'EXPIRED') && (
+                      <Clock className="w-3 h-3" />
+                    )}
                     {a.status === 'CONFIRMED' && <CheckCircle2 className="w-3 h-3" />}
                     {a.status === 'REJECTED' && <XCircle className="w-3 h-3" />}
                     {a.status === 'PENDING'
@@ -494,11 +498,13 @@ export function ClientDashboardPage() {
                           ? 'Nuevo horario sugerido'
                           : a.status === 'COMPLETED'
                             ? 'Corte completado ✓'
-                            : a.status === 'REJECTED'
-                              ? 'Rechazada'
-                              : a.status === 'NO_SHOW'
-                                ? 'No asistió'
-                                : 'Cancelada'}
+                            : a.status === 'EXPIRED'
+                              ? 'Expirada (sin respuesta)'
+                              : a.status === 'REJECTED'
+                                ? 'Rechazada'
+                                : a.status === 'NO_SHOW'
+                                  ? 'No asistió'
+                                  : 'Cancelada'}
                   </span>
                 </div>
 

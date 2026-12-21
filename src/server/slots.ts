@@ -157,7 +157,7 @@ export function calculateAvailableSlots(params: {
       continue;
     }
 
-    if (breakStartMin !== null && breakEndMin !== null) {
+    if (breakStartMin !== null && breakEndMin !== null && breakEndMin > breakStartMin) {
       if (start < breakEndMin && end > breakStartMin) {
         continue;
       }

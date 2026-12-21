@@ -33,6 +33,44 @@ export interface ExtraProductSaleInput {
   qty?: number;
 }
 
+export async function expireStalePendingAppointments(
+  db: D1Database,
+  shopId?: string
+): Promise<number> {
+  const nowGdl = getGdlNow();
+  const respondedAt = nowIso();
+  const sameDayCutoff =
+    nowGdl.minutesSinceMidnight + 60 >= 1440
+      ? '23:59'
+      : minutesToTime(nowGdl.minutesSinceMidnight + 60);
+  const isBusinessWindow =
+    nowGdl.minutesSinceMidnight >= 12 * 60 && nowGdl.minutesSinceMidnight <= 21 * 60;
+  const createdCutoffIso = new Date(
+    Date.now() - (isBusinessWindow ? 3 : 15) * 60 * 60 * 1000
+  ).toISOString();
+
+  const sql = `UPDATE appointments
+    SET status = 'EXPIRED', responded_at = ?
+    WHERE status = 'PENDING'
+      AND (
+        appointment_date < ?
+        OR (appointment_date = ? AND start_time <= ?)
+        OR REPLACE(created_at, ' ', 'T') <= ?
+      )${shopId ? ' AND shop_id = ?' : ''}`;
+
+  const params: unknown[] = [
+    respondedAt,
+    nowGdl.date,
+    nowGdl.date,
+    sameDayCutoff,
+    createdCutoffIso
+  ];
+  if (shopId) params.push(shopId);
+
+  const res = await query(db, sql, params);
+  return res.rowCount;
+}
+
 export async function completeAppointmentOp(params: {
   db: D1Database;
   shopId: string;
@@ -333,7 +371,7 @@ export async function applyAppointmentDecisionOp(params: {
 
   if (
     ['ACCEPT', 'COUNTER', 'REJECT'].includes(params.action || '') &&
-    ['CANCELLED', 'REJECTED', 'COMPLETED', 'NO_SHOW'].includes(appt.status)
+    ['CANCELLED', 'REJECTED', 'COMPLETED', 'NO_SHOW', 'EXPIRED'].includes(appt.status)
   ) {
     throw new HttpError(400, 'Esta cita ya fue cerrada o procesada anteriormente.');
   }

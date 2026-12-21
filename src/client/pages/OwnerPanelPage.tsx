@@ -7,16 +7,20 @@ import {
   Calendar,
   Check,
   Clock,
+  Copy,
   Crosshair,
   Crown,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Lock,
   LogOut,
   MapPin,
   Megaphone,
   MessageCircle,
+  Pencil,
   Plus,
   Power,
   Printer,
@@ -42,6 +46,12 @@ import {
 } from '../pwa.js';
 import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
+
+const PLAN_RANK: Record<'FREE' | 'BASIC' | 'PRO', number> = {
+  FREE: 0,
+  BASIC: 1,
+  PRO: 2
+};
 
 interface PlanCapabilities {
   maxStaff: number;
@@ -364,6 +374,26 @@ export function OwnerPanelPage() {
   const [newSvcName, setNewSvcName] = useState('');
   const [newSvcDuration, setNewSvcDuration] = useState(30);
   const [newSvcPrice, setNewSvcPrice] = useState(150);
+
+  // Edit modals & PIN visibility
+  const [editingSvc, setEditingSvc] = useState<{
+    id: string;
+    name: string;
+    description: string;
+    durationMin: number;
+    priceMxn: number;
+    isActive: boolean;
+  } | null>(null);
+  const [editingStaff, setEditingStaff] = useState<{
+    id: string;
+    displayName: string;
+    isOwnerChair: boolean;
+    commissionPct: number;
+    pinCode: string;
+    isActive: boolean;
+  } | null>(null);
+  const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({});
+  const [copiedPinId, setCopiedPinId] = useState<string | null>(null);
 
   // Editable profile fields
   const [profName, setProfName] = useState('');
@@ -865,6 +895,41 @@ export function OwnerPanelPage() {
     }
   }
 
+  async function saveEditedStaff(e: FormEvent) {
+    e.preventDefault();
+    if (!editingStaff) return;
+    try {
+      await apiRequest(
+        `/api/panel/staff/${editingStaff.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            displayName: editingStaff.displayName.trim(),
+            commissionPct: Number(editingStaff.commissionPct),
+            pinCode: editingStaff.isOwnerChair ? undefined : editingStaff.pinCode.trim(),
+            isActive: editingStaff.isActive
+          })
+        },
+        true
+      );
+      setEditingStaff(null);
+      setMsg('Silla / barbero actualizado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar la silla.');
+    }
+  }
+
+  function toggleRevealPin(id: string) {
+    setRevealedPins((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  function copyStaffPin(id: string, pin: string) {
+    navigator.clipboard.writeText(pin).catch(() => undefined);
+    setCopiedPinId(id);
+    setTimeout(() => setCopiedPinId((curr) => (curr === id ? null : curr)), 1800);
+  }
+
   // --- SERVICES / SCHEDULES / PROFILE / TELEGRAM ---
   async function addService(e: FormEvent) {
     e.preventDefault();
@@ -886,6 +951,32 @@ export function OwnerPanelPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al agregar servicio.');
+    }
+  }
+
+  async function saveEditedService(e: FormEvent) {
+    e.preventDefault();
+    if (!editingSvc) return;
+    try {
+      await apiRequest(
+        `/api/panel/services/${editingSvc.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: editingSvc.name.trim(),
+            description: editingSvc.description.trim(),
+            durationMin: Number(editingSvc.durationMin),
+            priceMxn: Number(editingSvc.priceMxn),
+            isActive: editingSvc.isActive
+          })
+        },
+        true
+      );
+      setEditingSvc(null);
+      setMsg('Servicio actualizado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar el servicio.');
     }
   }
 
@@ -1880,9 +1971,11 @@ export function OwnerPanelPage() {
                                 ? 'Completada ✓'
                                 : a.status === 'COUNTER_PROPOSED'
                                   ? 'Propuesta'
-                                  : a.status === 'NO_SHOW'
-                                    ? 'No asistió'
-                                    : a.status}
+                                  : a.status === 'EXPIRED'
+                                    ? 'Expirada'
+                                    : a.status === 'NO_SHOW'
+                                      ? 'No asistió'
+                                      : a.status}
                         </span>
                       </div>
 
@@ -3153,19 +3246,44 @@ export function OwnerPanelPage() {
                       key={s.id}
                       className="p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2 text-xs"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <div className="font-bold text-sm text-stone-900">{s.name}</div>
+                        {s.description && (
+                          <div className="text-stone-500 text-[11px] truncate">{s.description}</div>
+                        )}
                         <div className="text-stone-500">
                           {s.durationMin} min • ${s.priceMxn} MXN
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void deleteService(s.id)}
-                        className="p-2 text-stone-400 hover:text-red-600"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingSvc({
+                              id: s.id,
+                              name: s.name,
+                              description: s.description || '',
+                              durationMin: s.durationMin,
+                              priceMxn: s.priceMxn,
+                              isActive: s.isActive
+                            })
+                          }
+                          aria-label={`Editar ${s.name}`}
+                          title="Editar servicio"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteService(s.id)}
+                          aria-label={`Eliminar ${s.name}`}
+                          title="Eliminar servicio"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-stone-400 hover:text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))
               )}
@@ -3183,19 +3301,38 @@ export function OwnerPanelPage() {
                       key={s.id}
                       className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center justify-between gap-2 text-xs"
                     >
-                      <div className="opacity-75">
+                      <div className="opacity-75 min-w-0">
                         <div className="font-bold text-sm text-stone-800">{s.name}</div>
                         <div className="text-stone-500">
                           {s.durationMin} min • ${s.priceMxn} MXN
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void reactivateService(s.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:border-stone-900 text-stone-800 font-semibold"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> Reactivar
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingSvc({
+                              id: s.id,
+                              name: s.name,
+                              description: s.description || '',
+                              durationMin: s.durationMin,
+                              priceMxn: s.priceMxn,
+                              isActive: s.isActive
+                            })
+                          }
+                          aria-label={`Editar ${s.name}`}
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void reactivateService(s.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:border-stone-900 text-stone-800 font-semibold"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Reactivar
+                        </button>
+                      </div>
                     </div>
                   ))}
               </div>
@@ -3277,30 +3414,91 @@ export function OwnerPanelPage() {
             <div className="md:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
               <h2 className="text-sm font-bold text-stone-900">Equipo configurado</h2>
               <div className="space-y-2 text-xs">
-                {staffList.map((st) => (
-                  <div
-                    key={st.id}
-                    className="p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2"
-                  >
-                    <div>
-                      <div className="font-bold text-stone-900">{st.displayName}</div>
-                      <div className="text-stone-500">
-                        {st.isOwnerChair ? 'Silla Titular' : `PIN: ${st.pinCode || 'Sin PIN'}`} •
-                        Comisión: {st.commissionPct}% •{' '}
-                        {st.isActive ? 'Activa' : 'Pausada'}
+                {staffList.map((st) => {
+                  const isRevealed = Boolean(revealedPins[st.id]);
+                  const hasPin = Boolean(st.pinCode);
+                  return (
+                    <div
+                      key={st.id}
+                      className="p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-bold text-stone-900">{st.displayName}</div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-stone-500">
+                          {st.isOwnerChair ? (
+                            <span>Silla Titular</span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              <span>
+                                PIN: {hasPin ? (isRevealed ? st.pinCode : '••••') : 'Sin PIN'}
+                              </span>
+                              {hasPin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRevealPin(st.id)}
+                                    aria-label={isRevealed ? 'Ocultar PIN' : 'Mostrar PIN'}
+                                    title={isRevealed ? 'Ocultar PIN' : 'Mostrar PIN'}
+                                    className="p-1 rounded-md text-stone-500 hover:text-stone-900 hover:bg-stone-100"
+                                  >
+                                    {isRevealed ? (
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Eye className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyStaffPin(st.id, st.pinCode)}
+                                    aria-label="Copiar PIN"
+                                    title="Copiar PIN"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                    {copiedPinId === st.id ? 'Copiado' : 'Copiar'}
+                                  </button>
+                                </>
+                              )}
+                            </span>
+                          )}
+                          <span>• Comisión: {st.commissionPct}%</span>
+                          <span>• {st.isActive ? 'Activa' : 'Pausada'}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingStaff({
+                              id: st.id,
+                              displayName: st.displayName,
+                              isOwnerChair: st.isOwnerChair,
+                              commissionPct: st.commissionPct,
+                              pinCode: st.pinCode || '',
+                              isActive: st.isActive
+                            })
+                          }
+                          aria-label={`Editar ${st.displayName}`}
+                          title="Editar silla"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        {!st.isOwnerChair && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteStaffMember(st.id)}
+                            aria-label={`Eliminar ${st.displayName}`}
+                            title="Pausar/eliminar silla"
+                            className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-stone-400 hover:text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
-                    {!st.isOwnerChair && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteStaffMember(st.id)}
-                        className="p-2 text-stone-400 hover:text-red-600"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {blockedPhones.length > 0 && (
@@ -3340,45 +3538,51 @@ export function OwnerPanelPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              {[
-                {
-                  tier: 'FREE',
-                  title: 'Plan Gratis — $0/mes',
-                  bullets: [
-                    '1 barbero / silla',
-                    'Buscador ZMG, link y QR espejo',
-                    'Caja del Día + PDF/WhatsApp + Bot Telegram',
-                    '1 banner discreto patrocinado'
-                  ]
-                },
-                {
-                  tier: 'BASIC',
-                  title: 'Plan Básico — $50 MXN/mes',
-                  bullets: [
-                    'Hasta 2 barberos / sillas (+ acceso /silla)',
-                    'Cero anuncios',
-                    'Mi Tienda: hasta 5 productos apartables y en Caja',
-                    'Resumen de Caja diario y semanal (7 días)'
-                  ],
-                  speiText:
-                    'Hola, quiero activar Plan Básico ($50/mes o $135 por 3 meses SPEI) para ' +
-                    overview.shop.name
-                },
-                {
-                  tier: 'PRO',
-                  title: 'Plan Pro — $150 MXN/mes',
-                  bullets: [
-                    'Barberos ilimitados + Comisiones por silla',
-                    'Productos ilimitados + inventario automático',
-                    'Promociones/Combos + Detector No-Show y bloqueo',
-                    'Caja Mensual/Anual + Exportar CSV Excel + Verificado'
-                  ],
-                  speiText:
-                    'Hola, quiero activar Plan Pro ($150/mes o $400 por 3 meses SPEI) para ' +
-                    overview.shop.name
-                }
-              ].map((card) => {
-                const isCurrent = overview.shop.planTier === card.tier;
+              {(
+                [
+                  {
+                    tier: 'FREE' as const,
+                    title: 'Plan Gratis — $0/mes',
+                    bullets: [
+                      '1 barbero / silla',
+                      'Buscador ZMG, link y QR espejo',
+                      'Caja del Día + PDF/WhatsApp + Bot Telegram',
+                      '1 banner discreto patrocinado'
+                    ]
+                  },
+                  {
+                    tier: 'BASIC' as const,
+                    title: 'Plan Básico — $50 MXN/mes',
+                    bullets: [
+                      'Hasta 2 barberos / sillas (+ acceso /silla)',
+                      'Cero anuncios',
+                      'Mi Tienda: hasta 5 productos apartables y en Caja',
+                      'Resumen de Caja diario y semanal (7 días)'
+                    ],
+                    speiText:
+                      'Hola, quiero activar Plan Básico ($50/mes o $135 por 3 meses SPEI) para ' +
+                      overview.shop.name
+                  },
+                  {
+                    tier: 'PRO' as const,
+                    title: 'Plan Pro — $150 MXN/mes',
+                    bullets: [
+                      'Barberos ilimitados + Comisiones por silla',
+                      'Productos ilimitados + inventario automático',
+                      'Promociones/Combos + Detector No-Show y bloqueo',
+                      'Caja Mensual/Anual + Exportar CSV Excel + Verificado'
+                    ],
+                    speiText:
+                      'Hola, quiero activar Plan Pro ($150/mes o $400 por 3 meses SPEI) para ' +
+                      overview.shop.name
+                  }
+                ]
+              ).map((card) => {
+                const currentRank = PLAN_RANK[overview.shop.planTier];
+                const cardRank = PLAN_RANK[card.tier];
+                const isCurrent = cardRank === currentRank;
+                const isIncluded = cardRank < currentRank;
+                const isUpgrade = cardRank > currentRank;
                 return (
                   <div
                     key={card.tier}
@@ -3392,8 +3596,8 @@ export function OwnerPanelPage() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm">{card.title}</span>
                         {isCurrent && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-bold">
-                            ACTIVO
+                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-bold shrink-0">
+                            Tu plan actual
                           </span>
                         )}
                       </div>
@@ -3407,7 +3611,19 @@ export function OwnerPanelPage() {
                       </ul>
                     </div>
 
-                    {card.speiText && !isCurrent && (
+                    {isCurrent && (
+                      <div className="text-center py-2 px-3 rounded-xl bg-white/10 text-amber-300 font-bold">
+                        ✓ Tu plan actual
+                      </div>
+                    )}
+                    {isIncluded && (
+                      <div className="text-center py-2 px-3 rounded-xl bg-stone-200/70 text-stone-600 font-semibold">
+                        {overview.shop.planTier === 'PRO'
+                          ? 'Incluido en tu Plan Pro'
+                          : 'Incluido en tu Plan Básico'}
+                      </div>
+                    )}
+                    {isUpgrade && card.speiText && (
                       <a
                         href={`https://wa.me/5213314001122?text=${encodeURIComponent(card.speiText)}`}
                         target="_blank"
@@ -3428,7 +3644,7 @@ export function OwnerPanelPage() {
       {/* TAB 6: SCHEDULES */}
       {tab === 'SCHEDULES' && (
         <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-sm font-bold text-stone-900">Horarios habituales de la semana</h2>
             <button
               type="button"
@@ -3439,55 +3655,111 @@ export function OwnerPanelPage() {
             </button>
           </div>
           <div className="space-y-2">
-            {schedules.map((sc, idx) => (
-              <div
-                key={sc.day_of_week}
-                className="p-3 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex items-center gap-3 min-w-[140px]">
-                  <input
-                    type="checkbox"
-                    checked={!sc.is_closed}
-                    onChange={(e) => {
-                      const next = [...schedules];
-                      next[idx] = { ...sc, is_closed: !e.target.checked };
-                      setSchedules(next);
-                    }}
-                    className="w-4 h-4 accent-stone-900"
-                  />
-                  <span className="font-bold text-stone-900">{DAY_NAMES_ES[sc.day_of_week]}</span>
-                </div>
+            {schedules.map((sc, idx) => {
+              const hasBreak = Boolean(sc.break_start && sc.break_end);
+              return (
+                <div
+                  key={sc.day_of_week}
+                  className="p-3 rounded-xl border border-stone-200 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-[140px]">
+                      <input
+                        type="checkbox"
+                        checked={!sc.is_closed}
+                        onChange={(e) => {
+                          const next = [...schedules];
+                          next[idx] = { ...sc, is_closed: !e.target.checked };
+                          setSchedules(next);
+                        }}
+                        className="w-4 h-4 accent-stone-900"
+                      />
+                      <span className="font-bold text-stone-900">
+                        {DAY_NAMES_ES[sc.day_of_week]}
+                      </span>
+                    </div>
 
-                {sc.is_closed ? (
-                  <span className="text-stone-400 font-medium">Cerrado este día</span>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="text-stone-500">Abre:</label>
-                    <input
-                      type="time"
-                      value={sc.open_time}
-                      onChange={(e) => {
-                        const next = [...schedules];
-                        next[idx] = { ...sc, open_time: e.target.value };
-                        setSchedules(next);
-                      }}
-                      className="px-2 py-1 rounded-lg border border-stone-300"
-                    />
-                    <label className="text-stone-500">Cierra:</label>
-                    <input
-                      type="time"
-                      value={sc.close_time}
-                      onChange={(e) => {
-                        const next = [...schedules];
-                        next[idx] = { ...sc, close_time: e.target.value };
-                        setSchedules(next);
-                      }}
-                      className="px-2 py-1 rounded-lg border border-stone-300"
-                    />
+                    {sc.is_closed ? (
+                      <span className="text-stone-400 font-medium">Cerrado este día</span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="text-stone-500">Abre:</label>
+                        <input
+                          type="time"
+                          value={sc.open_time}
+                          onChange={(e) => {
+                            const next = [...schedules];
+                            next[idx] = { ...sc, open_time: e.target.value };
+                            setSchedules(next);
+                          }}
+                          className="px-2 py-1 rounded-lg border border-stone-300"
+                        />
+                        <label className="text-stone-500">Cierra:</label>
+                        <input
+                          type="time"
+                          value={sc.close_time}
+                          onChange={(e) => {
+                            const next = [...schedules];
+                            next[idx] = { ...sc, close_time: e.target.value };
+                            setSchedules(next);
+                          }}
+                          className="px-2 py-1 rounded-lg border border-stone-300"
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {!sc.is_closed && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
+                      <label className="inline-flex items-center gap-2 text-stone-700 font-medium cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hasBreak}
+                          onChange={(e) => {
+                            const next = [...schedules];
+                            next[idx] = {
+                              ...sc,
+                              break_start: e.target.checked ? sc.break_start || '14:00' : null,
+                              break_end: e.target.checked ? sc.break_end || '15:00' : null
+                            };
+                            setSchedules(next);
+                          }}
+                          className="w-4 h-4 accent-amber-600"
+                        />
+                        Hora de comida / descanso
+                      </label>
+
+                      {hasBreak && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-stone-500">Comida:</label>
+                          <input
+                            type="time"
+                            value={sc.break_start || '14:00'}
+                            onChange={(e) => {
+                              const next = [...schedules];
+                              next[idx] = { ...sc, break_start: e.target.value };
+                              setSchedules(next);
+                            }}
+                            className="px-2 py-1 rounded-lg border border-stone-300"
+                          />
+                          <span className="text-stone-400">a</span>
+                          <input
+                            type="time"
+                            value={sc.break_end || '15:00'}
+                            onChange={(e) => {
+                              const next = [...schedules];
+                              next[idx] = { ...sc, break_end: e.target.value };
+                              setSchedules(next);
+                            }}
+                            className="px-2 py-1 rounded-lg border border-stone-300"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -3952,6 +4224,218 @@ export function OwnerPanelPage() {
             >
               Guardar perfil
             </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal / Mobile Bottom Sheet: Editar Servicio */}
+      {editingSvc && (
+        <div
+          onClick={() => setEditingSvc(null)}
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] flex items-end md:items-center justify-center md:p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={saveEditedService}
+            className="w-full md:max-w-md bg-white border border-stone-200 rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
+          >
+            <div className="md:hidden w-10 h-1 bg-stone-300 rounded-full mx-auto mb-1" />
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-stone-900">Editar servicio</h3>
+              <button
+                type="button"
+                onClick={() => setEditingSvc(null)}
+                aria-label="Cerrar"
+                className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-medium text-stone-700 mb-1">Nombre</label>
+              <input
+                type="text"
+                required
+                value={editingSvc.name}
+                onChange={(e) => setEditingSvc({ ...editingSvc, name: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-stone-700 mb-1">Descripción (opcional)</label>
+              <input
+                type="text"
+                value={editingSvc.description}
+                onChange={(e) => setEditingSvc({ ...editingSvc, description: e.target.value })}
+                placeholder="Ej. Incluye toalla caliente y navaja"
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">Duración (min)</label>
+                <input
+                  type="number"
+                  required
+                  min={10}
+                  max={240}
+                  value={editingSvc.durationMin}
+                  onChange={(e) =>
+                    setEditingSvc({ ...editingSvc, durationMin: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
+                />
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {[15, 30, 45, 60, 90].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setEditingSvc({ ...editingSvc, durationMin: m })}
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
+                        editingSvc.durationMin === m
+                          ? 'bg-stone-900 text-white border-stone-900'
+                          : 'bg-stone-50 text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">Precio (MXN)</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  step="any"
+                  value={editingSvc.priceMxn}
+                  onChange={(e) =>
+                    setEditingSvc({ ...editingSvc, priceMxn: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-stone-700 font-medium cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={editingSvc.isActive}
+                onChange={(e) => setEditingSvc({ ...editingSvc, isActive: e.target.checked })}
+                className="w-4 h-4 accent-stone-900"
+              />
+              Visible al público en mi perfil
+            </label>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold"
+              >
+                Guardar cambios
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingSvc(null)}
+                className="px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 font-semibold"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal / Mobile Bottom Sheet: Editar Silla / Barbero */}
+      {editingStaff && (
+        <div
+          onClick={() => setEditingStaff(null)}
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] flex items-end md:items-center justify-center md:p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={saveEditedStaff}
+            className="w-full md:max-w-md bg-white border border-stone-200 rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
+          >
+            <div className="md:hidden w-10 h-1 bg-stone-300 rounded-full mx-auto mb-1" />
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-stone-900">Editar silla / barbero</h3>
+              <button
+                type="button"
+                onClick={() => setEditingStaff(null)}
+                aria-label="Cerrar"
+                className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-medium text-stone-700 mb-1">Nombre visible</label>
+              <input
+                type="text"
+                required
+                value={editingStaff.displayName}
+                onChange={(e) => setEditingStaff({ ...editingStaff, displayName: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">Comisión (%)</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={100}
+                  value={editingStaff.commissionPct}
+                  onChange={(e) =>
+                    setEditingStaff({ ...editingStaff, commissionPct: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
+                />
+              </div>
+              {!editingStaff.isOwnerChair && (
+                <div>
+                  <label className="block font-medium text-stone-700 mb-1">
+                    PIN /silla (4-6 díg.)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={editingStaff.pinCode}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value })}
+                    placeholder="Ej. 1234"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-mono"
+                  />
+                </div>
+              )}
+            </div>
+            {!editingStaff.isOwnerChair && (
+              <label className="flex items-center gap-2 text-stone-700 font-medium cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={editingStaff.isActive}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, isActive: e.target.checked })}
+                  className="w-4 h-4 accent-stone-900"
+                />
+                Silla activa en agenda
+              </label>
+            )}
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold"
+              >
+                Guardar cambios
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingStaff(null)}
+                className="px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 font-semibold"
+              >
+                Cancelar
+              </button>
+            </div>
           </form>
         </div>
       )}

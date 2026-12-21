@@ -4,11 +4,12 @@ import QRCode from 'qrcode/lib/browser.js';
 import { batch, query, type Env } from '../db.js';
 import { requireOwnerAuth } from '../auth.js';
 import { resolveEffectivePlan, type CashPeriod } from '../plans.js';
-import { getGdlNow } from '../slots.js';
+import { getGdlNow, parseTimeToMinutes } from '../slots.js';
 import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import {
   applyAppointmentDecisionOp,
   completeAppointmentOp,
+  expireStalePendingAppointments,
   getCashSummaryOp,
   HttpError,
   recordExpenseOp,
@@ -61,6 +62,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const targetDate = c.req.query('date')?.trim() || getGdlNow().date;
     const nowGdl = getGdlNow();
+    await expireStalePendingAppointments(c.env.DB, auth.shopId ?? undefined);
 
     const shopRes = await query<{
       id: string;
@@ -821,7 +823,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     };
 
     const name = body.name?.trim();
-    const durationMin = Math.max(15, Math.min(180, Number(body.durationMin) || 30));
+    const durationMin = Math.max(10, Math.min(240, Number(body.durationMin) || 30));
     const priceMxn = Math.max(0, Number(body.priceMxn) || 0);
     if (!name) return c.json({ error: 'Escribe el nombre del servicio.' }, 400);
 
@@ -849,9 +851,16 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       isActive?: boolean;
     };
 
-    const existingRes = await query<{ description: string | null }>(
+    const existingRes = await query<{
+      name: string;
+      description: string | null;
+      duration_min: number;
+      price_mxn: number;
+      is_active: number;
+    }>(
       c.env.DB,
-      `SELECT description FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
+      `SELECT name, description, duration_min, price_mxn, is_active
+       FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
       [id, auth.shopId]
     );
     const existing = existingRes.rows[0];
@@ -859,27 +868,41 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'Servicio no encontrado.' }, 404);
     }
 
+    if (body.name !== undefined && !body.name.trim()) {
+      return c.json({ error: 'Escribe el nombre del servicio.' }, 400);
+    }
+    let nextDuration = existing.duration_min;
+    if (body.durationMin !== undefined) {
+      const parsedDur = Number(body.durationMin);
+      if (!Number.isFinite(parsedDur) || parsedDur < 10 || parsedDur > 240) {
+        return c.json({ error: 'La duración debe estar entre 10 y 240 minutos.' }, 400);
+      }
+      nextDuration = Math.round(parsedDur);
+    }
+    let nextPrice = Number(existing.price_mxn);
+    if (body.priceMxn !== undefined) {
+      const parsedPrice = Number(body.priceMxn);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return c.json({ error: 'El precio debe ser mayor o igual a $0 MXN.' }, 400);
+      }
+      nextPrice = parsedPrice;
+    }
+
+    const nextName = body.name !== undefined ? body.name.trim() : existing.name;
     const nextDescription =
       body.description !== undefined ? body.description.trim() || null : existing.description;
+    const nextIsActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.is_active;
 
     await query(
       c.env.DB,
       `UPDATE services
-       SET name = COALESCE(?, name),
+       SET name = ?,
            description = ?,
-           duration_min = COALESCE(?, duration_min),
-           price_mxn = COALESCE(?, price_mxn),
-           is_active = COALESCE(?, is_active)
+           duration_min = ?,
+           price_mxn = ?,
+           is_active = ?
        WHERE id = ? AND shop_id = ?`,
-      [
-        body.name?.trim() || null,
-        nextDescription,
-        body.durationMin ? Number(body.durationMin) : null,
-        body.priceMxn !== undefined ? Number(body.priceMxn) : null,
-        body.isActive !== undefined ? (body.isActive ? 1 : 0) : null,
-        id,
-        auth.shopId
-      ]
+      [nextName, nextDescription, nextDuration, nextPrice, nextIsActive, id, auth.shopId]
     );
     return c.json({ ok: true });
   });
@@ -1056,18 +1079,29 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       }
     }
 
-    const nextPin =
-      body.pinCode !== undefined
-        ? body.pinCode?.replace(/\D/g, '').slice(0, 6) || null
-        : existing.pin_code;
-    if (nextPin && nextPin.length < 4) {
-      return c.json({ error: 'El PIN debe tener entre 4 y 6 dígitos.' }, 400);
+    if (body.displayName !== undefined && !body.displayName.trim()) {
+      return c.json({ error: 'Escribe el nombre del barbero o silla.' }, 400);
     }
 
-    const nextComm =
-      body.commissionPct !== undefined
-        ? Math.max(0, Math.min(100, Number(body.commissionPct) || 0))
-        : Number(existing.commission_pct ?? 50);
+    let nextPin = existing.pin_code;
+    if (body.pinCode === null) {
+      nextPin = null;
+    } else if (body.pinCode !== undefined) {
+      const rawPin = String(body.pinCode).trim();
+      if (rawPin !== '' && !/^\d{4,6}$/.test(rawPin)) {
+        return c.json({ error: 'El PIN debe tener entre 4 y 6 dígitos numéricos.' }, 400);
+      }
+      nextPin = rawPin === '' ? existing.pin_code : rawPin;
+    }
+
+    let nextComm = Number(existing.commission_pct ?? 50);
+    if (body.commissionPct !== undefined) {
+      const parsedComm = Number(body.commissionPct);
+      if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 100) {
+        return c.json({ error: 'La comisión debe estar entre 0% y 100%.' }, 400);
+      }
+      nextComm = parsedComm;
+    }
 
     await query(
       c.env.DB,
@@ -1700,9 +1734,49 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'Formato de horarios inválido.' }, 400);
     }
 
+    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
     const statements: Array<{ sql: string; params: unknown[] }> = [];
     for (const s of body.schedules) {
       if (s.day_of_week < 0 || s.day_of_week > 6) continue;
+      const openTime = (s.open_time || '10:00').trim();
+      const closeTime = (s.close_time || '20:00').trim();
+      const isClosed = Boolean(s.is_closed);
+      const breakStart = !isClosed && s.break_start?.trim() ? s.break_start.trim() : null;
+      const breakEnd = !isClosed && s.break_end?.trim() ? s.break_end.trim() : null;
+
+      if (!isClosed) {
+        if (!timeRe.test(openTime) || !timeRe.test(closeTime)) {
+          return c.json({ error: 'Formato de hora inválido (usa HH:MM).' }, 400);
+        }
+        const openMin = parseTimeToMinutes(openTime);
+        const closeMin = parseTimeToMinutes(closeTime);
+        if (openMin >= closeMin) {
+          return c.json({ error: 'La hora de apertura debe ser menor a la hora de cierre.' }, 400);
+        }
+        if ((breakStart && !breakEnd) || (!breakStart && breakEnd)) {
+          return c.json(
+            { error: 'Indica tanto el inicio como el fin de la hora de comida.' },
+            400
+          );
+        }
+        if (breakStart && breakEnd) {
+          if (!timeRe.test(breakStart) || !timeRe.test(breakEnd)) {
+            return c.json({ error: 'Formato inválido para la hora de comida (usa HH:MM).' }, 400);
+          }
+          const breakStartMin = parseTimeToMinutes(breakStart);
+          const breakEndMin = parseTimeToMinutes(breakEnd);
+          if (!(openMin < breakStartMin && breakStartMin < breakEndMin && breakEndMin < closeMin)) {
+            return c.json(
+              {
+                error:
+                  'La hora de comida debe estar dentro del horario laboral y el inicio debe ser anterior al fin.'
+              },
+              400
+            );
+          }
+        }
+      }
+
       statements.push({
         sql: `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed)
               VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1712,15 +1786,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
                             break_start = excluded.break_start,
                             break_end = excluded.break_end,
                             is_closed = excluded.is_closed`,
-        params: [
-          auth.shopId,
-          s.day_of_week,
-          s.open_time || '10:00',
-          s.close_time || '20:00',
-          s.break_start || null,
-          s.break_end || null,
-          s.is_closed ? 1 : 0
-        ]
+        params: [auth.shopId, s.day_of_week, openTime, closeTime, breakStart, breakEnd, isClosed ? 1 : 0]
       });
     }
     await batch(c.env.DB, statements);

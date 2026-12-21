@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck, FileText, Scale, Mail } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Scale, Mail } from 'lucide-react';
 
 export function LegalPage({ type }: { type: 'terms' | 'privacy' }) {
   const isPrivacy = type === 'privacy';
@@ -164,14 +164,32 @@ export function LegalPage({ type }: { type: 'terms' | 'privacy' }) {
 
               <section className="space-y-2">
                 <h2 className="font-display text-base font-bold text-stone-900">
-                  3. Planes Gratuito y Pro / Activaciones
+                  3. Planes Gratis, Básico y Pro / Activaciones
                 </h2>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>
+                    <strong>Plan Gratis ($0 MXN/mes):</strong> permanente para 1 barbero/silla,
+                    presencia en el buscador ZMG, código QR espejo, Caja del Día (PDF y WhatsApp),
+                    Bot de Telegram y 1 banner patrocinado discreto.
+                  </li>
+                  <li>
+                    <strong>Plan Básico ($50 MXN/mes o $135 MXN trimestral):</strong> hasta 2
+                    barberos/sillas con acceso <code>/silla</code>, vitrina <em>Mi Tienda</em> (hasta
+                    5 productos apartables y en Caja), historial semanal de Caja (7 días) y cero
+                    anuncios.
+                  </li>
+                  <li>
+                    <strong>Plan Pro ($150 MXN/mes o $400 MXN trimestral):</strong> sillas y
+                    productos ilimitados, comisiones por barbero, control automático de inventario,
+                    promociones/combos, detector <em>No-Show</em>, Caja mensual/anual con
+                    exportación CSV, insignia <em>Verificado</em> y cero anuncios.
+                  </li>
+                </ul>
                 <p>
-                  El <strong>Plan Gratis</strong> de Kortea es permanente para 1 silla, hasta 3
-                  servicios, 5 productos y agenda pública. El <strong>Plan Pro</strong> desbloquea
-                  múltiples sillas, comisiones, inventario con descuento automático, lealtad,
-                  promociones e impresión de ticket por un costo accesible liquidable vía{' '}
-                  <strong>SPEI</strong> sin plazos forzosos ni renovación automática oculta.
+                  Las activaciones se liquidan vía <strong>SPEI</strong> sin plazos forzosos ni
+                  renovación automática oculta. Si un plan de pago vence y no se renueva tras{' '}
+                  <strong>3 días naturales de gracia</strong>, aplica un <em>Graceful Downgrade</em>{' '}
+                  automático al Plan Gratis <strong>sin borrar datos, clientes ni historial</strong>.
                 </p>
               </section>
 
@@ -187,7 +205,7 @@ export function LegalPage({ type }: { type: 'terms' | 'privacy' }) {
                     href="mailto:soporte@kortea.adgg.uk"
                     className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
                   >
-                    <FileText className="w-3.5 h-3.5" />
+                    <Mail className="w-3.5 h-3.5" />
                     soporte@kortea.adgg.uk
                   </a>
                   .

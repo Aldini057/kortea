@@ -6,6 +6,7 @@ import { notifyShopNewAppointmentTelegram } from '../telegram.js';
 import { notifyShopPush } from '../webpush.js';
 import { haversineDistanceKm } from '../../shared/geo.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
+import { expireStalePendingAppointments } from '../services/shopOps.js';
 import {
   calculateAvailableSlots,
   getDayOfWeekFromDateStr,
@@ -80,6 +81,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
   });
 
   app.get('/api/public/shops', async (c) => {
+    await expireStalePendingAppointments(c.env.DB);
     const qParams = c.req.query();
     const nowGdl = getGdlNow();
     const rawLat = qParams.lat !== undefined ? Number(qParams.lat) : Number.NaN;
@@ -136,7 +138,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         s.municipality, s.neighborhood, s.address_line, s.latitude, s.longitude, s.slot_interval_min,
         s.closed_today_override, s.created_at,
         (SELECT MIN(price_mxn) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_price_mxn,
-        (SELECT MIN(duration_min) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_duration_min
+        (SELECT duration_min FROM services sv
+         WHERE sv.shop_id = s.id AND sv.is_active = 1
+         ORDER BY sv.sort_order ASC, sv.price_mxn ASC, sv.id ASC
+         LIMIT 1) AS first_service_duration_min,
+        (SELECT id FROM shop_staff st
+         WHERE st.shop_id = s.id AND st.is_active = 1
+         ORDER BY st.is_owner_chair DESC, st.created_at ASC, st.id ASC
+         LIMIT 1) AS first_staff_id
       FROM shops s
       WHERE ${conditions.join(' AND ')}
       ORDER BY s.created_at ASC
@@ -160,13 +169,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       closed_today_override: string | null;
       created_at: string;
       min_price_mxn: number | null;
-      min_duration_min: number | null;
+      first_service_duration_min: number | null;
+      first_staff_id: string | null;
     }>(c.env.DB, sql, values);
 
     const shopIds = shopsRes.rows.map((s) => s.id);
 
     const schedulesByShop = new Map<string, ScheduleRow>();
-    const apptsByShop = new Map<string, BusyApptRow[]>();
+    const apptsByShop = new Map<string, Array<BusyApptRow & { staff_id: string }>>();
 
     if (shopIds.length > 0) {
       const [schedRes, apptRes] = await Promise.all([
@@ -177,9 +187,9 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
            WHERE day_of_week = ?`,
           [nowGdl.dayOfWeek]
         ),
-        query<BusyApptRow & { shop_id: string }>(
+        query<BusyApptRow & { shop_id: string; staff_id: string }>(
           c.env.DB,
-          `SELECT shop_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+          `SELECT shop_id, staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
            FROM appointments
            WHERE (appointment_date = ? OR proposed_date = ?)
              AND status IN ('PENDING', 'CONFIRMED', 'COUNTER_PROPOSED')`,
@@ -205,13 +215,16 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         const planInfo = resolveEffectivePlan(s, nowGdl.date);
         const effectiveVerified = planInfo.isExpiredDowngrade ? false : Boolean(s.is_verified);
         const sched = schedulesByShop.get(s.id);
+        const staffAppts = (apptsByShop.get(s.id) || []).filter(
+          (a) => !s.first_staff_id || a.staff_id === s.first_staff_id
+        );
         const calc = calculateAvailableSlots({
           targetDate: nowGdl.date,
-          durationMin: s.min_duration_min || 30,
+          durationMin: s.first_service_duration_min || 30,
           intervalMin: s.slot_interval_min,
           closedTodayOverride: s.closed_today_override,
           schedule: sched,
-          appointments: apptsByShop.get(s.id) || [],
+          appointments: staffAppts,
           nowGdl
         });
 
@@ -319,14 +332,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         `SELECT id, name, description, duration_min, price_mxn
          FROM services
          WHERE shop_id = ? AND is_active = 1
-         ORDER BY sort_order ASC, price_mxn ASC`,
+         ORDER BY sort_order ASC, price_mxn ASC, id ASC`,
         [shop.id]
       ),
       query<{ id: string; display_name: string }>(
         c.env.DB,
         `SELECT id, display_name FROM shop_staff
          WHERE shop_id = ? AND is_active = 1
-         ORDER BY is_owner_chair DESC, created_at ASC`,
+         ORDER BY is_owner_chair DESC, created_at ASC, id ASC`,
         [shop.id]
       ),
       query<RawScheduleRow>(
@@ -540,6 +553,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'Negocio no encontrado.' }, 404);
     }
 
+    await expireStalePendingAppointments(c.env.DB, shop.id);
+
     let durationMin = 30;
     if (q.serviceId) {
       const svcRes = await query<{ duration_min: number }>(
@@ -548,13 +563,26 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         [q.serviceId, shop.id]
       );
       if (svcRes.rows[0]) durationMin = svcRes.rows[0].duration_min;
+    } else {
+      const firstSvcRes = await query<{ duration_min: number }>(
+        c.env.DB,
+        `SELECT duration_min FROM services
+         WHERE shop_id = ? AND is_active = 1
+         ORDER BY sort_order ASC, price_mxn ASC, id ASC
+         LIMIT 1`,
+        [shop.id]
+      );
+      if (firstSvcRes.rows[0]) durationMin = firstSvcRes.rows[0].duration_min;
     }
 
     let staffId = q.staffId;
     if (!staffId) {
       const stRes = await query<{ id: string }>(
         c.env.DB,
-        `SELECT id FROM shop_staff WHERE shop_id = ? AND is_active = 1 ORDER BY is_owner_chair DESC LIMIT 1`,
+        `SELECT id FROM shop_staff
+         WHERE shop_id = ? AND is_active = 1
+         ORDER BY is_owner_chair DESC, created_at ASC, id ASC
+         LIMIT 1`,
         [shop.id]
       );
       staffId = stRes.rows[0]?.id;
@@ -957,6 +985,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.get('/api/public/appointments/:id', async (c) => {
     const id = c.req.param('id');
+    await expireStalePendingAppointments(c.env.DB);
     const [res, prodRes] = await Promise.all([
       query<{
         id: string;

@@ -7,6 +7,7 @@ import {
   signToken,
   verifyPassword
 } from '../auth.js';
+import { expireStalePendingAppointments } from '../services/shopOps.js';
 
 function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -137,6 +138,7 @@ export function registerClientRoutes(app: Hono<{ Bindings: Env }>): void {
     const authRes = await requireClientAuth(c);
     if (!authRes.ok) return authRes.res;
     const auth = authRes.auth;
+    await expireStalePendingAppointments(c.env.DB);
 
     const userRes = await query<{
       id: string;
@@ -248,6 +250,7 @@ export function registerClientRoutes(app: Hono<{ Bindings: Env }>): void {
     const authRes = await requireClientAuth(c);
     if (!authRes.ok) return authRes.res;
     const auth = authRes.auth;
+    await expireStalePendingAppointments(c.env.DB);
 
     const [apptsRes, loyaltyRes] = await Promise.all([
       query<{

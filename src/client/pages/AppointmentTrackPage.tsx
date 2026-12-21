@@ -238,6 +238,25 @@ export function AppointmentTrackPage() {
           </div>
         )}
 
+        {appt.status === 'EXPIRED' && (
+          <div className="p-4 rounded-xl bg-stone-100 border border-stone-200 flex items-start gap-3">
+            <Clock className="w-5 h-5 text-stone-500 shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <div className="font-bold text-stone-800">Expirada (sin respuesta)</div>
+              <p className="text-stone-600 text-xs mt-0.5">
+                El tiempo para confirmar esta solicitud venció y el horario se liberó. Puedes elegir
+                un nuevo horario disponible.
+              </p>
+              <Link
+                to={`/${appt.shop.slug}`}
+                className="inline-block mt-2 text-xs font-semibold text-stone-900 underline"
+              >
+                Ver horarios disponibles en {appt.shop.name} →
+              </Link>
+            </div>
+          </div>
+        )}
+
         {/* Details */}
         <div className="space-y-3 text-sm">
           <div className="flex items-start justify-between gap-2 pb-3 border-b border-stone-100">
