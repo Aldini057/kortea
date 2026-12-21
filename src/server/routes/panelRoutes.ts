@@ -33,7 +33,7 @@ function normalizePhone10(raw: string): string {
   return digits.slice(-10);
 }
 
-const VALID_GALLERY_URL_RE = /^\/api\/media\/[a-zA-Z0-9_./-]+$/;
+const VALID_GALLERY_URL_RE = /^\/(?:api\/media|demo)\/[a-zA-Z0-9_./-]+$/;
 
 function parseGalleryUrls(raw: string | null | undefined): string[] {
   if (!raw) return [];
@@ -653,7 +653,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
             item.length > 240 ||
             !VALID_GALLERY_URL_RE.test(item)
           ) {
-            return c.json({ error: 'Una de las URLs de galería no es válida (/api/media/...).' }, 400);
+            return c.json({ error: 'Una de las URLs de galería no es válida (/api/media/... o /demo/...).' }, 400);
           }
           if (!cleaned.includes(item)) cleaned.push(item);
         }

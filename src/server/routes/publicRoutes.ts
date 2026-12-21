@@ -34,7 +34,7 @@ function normalizeScheduleRow(row: RawScheduleRow | undefined): ScheduleRow | un
   };
 }
 
-const VALID_GALLERY_URL_RE = /^\/api\/media\/[a-zA-Z0-9_./-]+$/;
+const VALID_GALLERY_URL_RE = /^\/(?:api\/media|demo)\/[a-zA-Z0-9_./-]+$/;
 
 function parseGalleryUrls(raw: string | null | undefined): string[] {
   if (!raw) return [];
