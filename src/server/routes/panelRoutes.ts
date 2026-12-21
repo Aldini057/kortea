@@ -32,6 +32,27 @@ function normalizePhone10(raw: string): string {
   return digits.slice(-10);
 }
 
+const VALID_GALLERY_URL_RE = /^\/api\/media\/[a-zA-Z0-9_./-]+$/;
+
+function parseGalleryUrls(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (u): u is string =>
+          typeof u === 'string' &&
+          !u.includes('..') &&
+          u.length <= 240 &&
+          VALID_GALLERY_URL_RE.test(u)
+      )
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
 export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/api/panel/overview', async (c) => {
     const authRes = await requireOwnerAuth(c);
@@ -64,6 +85,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       loyalty_target_visits: number;
       loyalty_enabled: number;
       loyalty_reward_text: string | null;
+      gallery_urls: string | null;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const shop = shopRes.rows[0];
@@ -337,7 +359,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
           shop.latitude !== null && shop.latitude !== undefined ? Number(shop.latitude) : null,
         longitude:
           shop.longitude !== null && shop.longitude !== undefined ? Number(shop.longitude) : null,
-        dailyGoalMxn: Number(shop.daily_goal_mxn || 1500)
+        dailyGoalMxn: Number(shop.daily_goal_mxn || 1500),
+        galleryUrls: parseGalleryUrls(shop.gallery_urls)
       },
       adBanner,
       qr: {
@@ -560,6 +583,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       id: string;
       name: string;
       category: string;
+      plan_tier: string;
+      plan_expires_at: string | null;
       municipality: string;
       neighborhood: string;
       address_line: string;
@@ -573,12 +598,15 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       latitude: number | null;
       longitude: number | null;
       daily_goal_mxn: number | null;
+      gallery_urls: string | null;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const current = currentRes.rows[0];
     if (!current) {
       return c.json({ error: 'Negocio no encontrado.' }, 404);
     }
+
+    const planInfo = resolveEffectivePlan(current, getGdlNow().date);
 
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
@@ -596,7 +624,40 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       latitude?: number | null;
       longitude?: number | null;
       dailyGoalMxn?: number;
+      galleryUrls?: unknown;
     };
+
+    let nextGalleryUrls = parseGalleryUrls(current.gallery_urls);
+    if (body.galleryUrls !== undefined) {
+      if (!Array.isArray(body.galleryUrls)) {
+        return c.json({ error: 'La galería debe ser una lista de URLs válidas.' }, 400);
+      }
+      if (planInfo.effectiveTier === 'FREE') {
+        if (body.galleryUrls.length > 0) {
+          return c.json(
+            { error: 'La galería de trabajos está disponible a partir del Plan Básico ($50/mes).' },
+            403
+          );
+        }
+      } else {
+        if (body.galleryUrls.length > 6) {
+          return c.json({ error: 'Máximo 6 fotos permitidas en la galería de trabajos.' }, 400);
+        }
+        const cleaned: string[] = [];
+        for (const item of body.galleryUrls) {
+          if (
+            typeof item !== 'string' ||
+            item.includes('..') ||
+            item.length > 240 ||
+            !VALID_GALLERY_URL_RE.test(item)
+          ) {
+            return c.json({ error: 'Una de las URLs de galería no es válida (/api/media/...).' }, 400);
+          }
+          if (!cleaned.includes(item)) cleaned.push(item);
+        }
+        nextGalleryUrls = cleaned;
+      }
+    }
 
     const name = body.name !== undefined ? body.name.trim() : current.name;
     if (!name) return c.json({ error: 'El nombre del negocio es obligatorio.' }, 400);
@@ -683,7 +744,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            address_line = ?, maps_url = ?, phone_whatsapp = ?, description = ?,
            slot_interval_min = ?, loyalty_enabled = ?,
            loyalty_target_visits = ?, loyalty_reward_text = ?,
-           latitude = ?, longitude = ?, daily_goal_mxn = ?
+           latitude = ?, longitude = ?, daily_goal_mxn = ?, gallery_urls = ?
        WHERE id = ?`,
       [
         name,
@@ -701,6 +762,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         nextLat,
         nextLng,
         dailyGoalMxn,
+        JSON.stringify(nextGalleryUrls),
         auth.shopId
       ]
     );
@@ -709,7 +771,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       ok: true,
       latitude: nextLat,
       longitude: nextLng,
-      dailyGoalMxn
+      dailyGoalMxn,
+      galleryUrls: nextGalleryUrls
     });
   });
 

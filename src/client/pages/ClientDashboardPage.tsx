@@ -10,6 +10,7 @@ import {
   Award,
   Bell,
   Calendar,
+  CalendarPlus,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -27,6 +28,7 @@ import {
   getClientToken,
   setClientToken
 } from '../api.js';
+import { downloadAppointmentIcs } from '../ics.js';
 
 interface ClientProfile {
   id: string;
@@ -507,7 +509,29 @@ export function ClientDashboardPage() {
                     <strong>${a.quotedTotalMxn} MXN</strong>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {a.status === 'CONFIRMED' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadAppointmentIcs({
+                            id: a.id,
+                            shopName: a.shopName,
+                            serviceName: a.serviceName,
+                            staffName: a.staffName,
+                            addressLine: a.shopAddress,
+                            date: a.date,
+                            startTime: a.startTime,
+                            endTime: a.endTime,
+                            quotedTotalMxn: a.quotedTotalMxn,
+                            notes: a.clientNotes
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 font-semibold transition"
+                      >
+                        <CalendarPlus className="w-3 h-3" /> Agregar a mi calendario
+                      </button>
+                    )}
                     <Link
                       to={`/c/${a.id}`}
                       className="inline-flex items-center gap-1 font-semibold text-stone-700 hover:text-stone-900 underline"

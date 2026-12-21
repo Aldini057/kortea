@@ -56,6 +56,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         loyalty_target_visits INTEGER NOT NULL DEFAULT 9,
         loyalty_enabled INTEGER NOT NULL DEFAULT 0,
         loyalty_reward_text TEXT NOT NULL DEFAULT '10° corte gratis',
+        gallery_urls TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -313,6 +314,11 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     'promotion_id',
     'promotion_id TEXT REFERENCES promotions(id) ON DELETE SET NULL'
   );
+  await ensureColumn(
+    'shops',
+    'gallery_urls',
+    "gallery_urls TEXT NOT NULL DEFAULT '[]'"
+  );
 
   // Pre-seed QR codes 001..020
   const qrStatements: Array<{ sql: string; params: unknown[] }> = [];
@@ -401,6 +407,22 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     }
   ]);
 
+  // Ensure demo products have lightweight static .webp photos
+  await batch(db, [
+    {
+      sql: `UPDATE products SET image_url = '/demo/cera-mate.webp' WHERE id = '66666666-6666-4666-8666-666666666601' AND (image_url IS NULL OR image_url = '')`
+    },
+    {
+      sql: `UPDATE products SET image_url = '/demo/gel-ultra-hold.webp' WHERE id = '66666666-6666-4666-8666-666666666602' AND (image_url IS NULL OR image_url = '')`
+    },
+    {
+      sql: `UPDATE products SET image_url = '/demo/aceite-barba.webp' WHERE id = '66666666-6666-4666-8666-666666666603' AND (image_url IS NULL OR image_url = '')`
+    },
+    {
+      sql: `UPDATE products SET image_url = '/demo/polvo-texturizador.webp' WHERE id = '66666666-6666-4666-8666-666666666604' AND (image_url IS NULL OR image_url = '')`
+    }
+  ]);
+
   const existingShops = await query<{ count: number }>(
     db,
     `SELECT COUNT(*) AS count FROM shops`
@@ -485,11 +507,11 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       params: [svc1Id, shop1Id, svc2Id, shop1Id, svc3Id, shop1Id]
     },
     {
-      sql: `INSERT OR IGNORE INTO products (id, shop_id, name, category, description, price_mxn, cost_mxn, track_inventory, stock_qty, low_stock_alert, is_active) VALUES
-            (?, ?, 'Cera Mate Fijación Fuerte 120g', 'STYLING', 'Acabado natural sin brillo y fijación todo el día para fade o crop.', 140, 65, 1, 8, 2, 1),
-            ('66666666-6666-4666-8666-666666666602', ?, 'Gel Ultra Hold Barber 250ml', 'STYLING', 'Sin residuos blancos ni alcohol, aroma fresco cítrico.', 110, 45, 1, 10, 3, 1),
-            ('66666666-6666-4666-8666-666666666603', ?, 'Aceite Hidratante de Barba 30ml', 'BEARD', 'Argán y jojoba orgánica para suavizar la barba y evitar picazón.', 180, 80, 1, 5, 2, 1),
-            ('66666666-6666-4666-8666-666666666604', ?, 'Polvo Texturizador Volumen', 'HAIR', 'Volumen inmediato y textura seca en 3 segundos.', 190, 85, 1, 2, 2, 1)`,
+      sql: `INSERT OR IGNORE INTO products (id, shop_id, name, category, description, image_url, price_mxn, cost_mxn, track_inventory, stock_qty, low_stock_alert, is_active) VALUES
+            (?, ?, 'Cera Mate Fijación Fuerte 120g', 'STYLING', 'Acabado natural sin brillo y fijación todo el día para fade o crop.', '/demo/cera-mate.webp', 140, 65, 1, 8, 2, 1),
+            ('66666666-6666-4666-8666-666666666602', ?, 'Gel Ultra Hold Barber 250ml', 'STYLING', 'Sin residuos blancos ni alcohol, aroma fresco cítrico.', '/demo/gel-ultra-hold.webp', 110, 45, 1, 10, 3, 1),
+            ('66666666-6666-4666-8666-666666666603', ?, 'Aceite Hidratante de Barba 30ml', 'BEARD', 'Argán y jojoba orgánica para suavizar la barba y evitar picazón.', '/demo/aceite-barba.webp', 180, 80, 1, 5, 2, 1),
+            ('66666666-6666-4666-8666-666666666604', ?, 'Polvo Texturizador Volumen', 'HAIR', 'Volumen inmediato y textura seca en 3 segundos.', '/demo/polvo-texturizador.webp', 190, 85, 1, 2, 2, 1)`,
       params: [prod1Id, shop1Id, shop1Id, shop1Id, shop1Id]
     },
     {

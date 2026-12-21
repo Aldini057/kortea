@@ -1,7 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Clock, CheckCircle2, XCircle, AlertTriangle, Copy, MapPin, RefreshCw } from 'lucide-react';
+import {
+  Clock,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Copy,
+  MapPin,
+  RefreshCw,
+  CalendarPlus
+} from 'lucide-react';
 import { apiRequest, emitAppointmentChange, formatDateFriendly, formatTime12 } from '../api.js';
+import { downloadAppointmentIcs } from '../ics.js';
 
 interface AppointmentDetail {
   id: string;
@@ -295,14 +305,39 @@ export function AppointmentTrackPage() {
 
         {/* Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
-          <button
-            type="button"
-            onClick={copyLink}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            {copied ? '¡Enlace copiado!' : 'Guardar enlace de mi cita'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {appt.status === 'CONFIRMED' && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadAppointmentIcs({
+                    id: appt.id,
+                    shopName: appt.shop.name,
+                    serviceName: appt.service.name,
+                    staffName: appt.staffName,
+                    addressLine: appt.shop.addressLine,
+                    date: appt.date,
+                    startTime: appt.startTime,
+                    endTime: appt.endTime,
+                    quotedTotalMxn: appt.quotedTotalMxn,
+                    notes: appt.clientNotes
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                Agregar a mi calendario
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={copyLink}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {copied ? '¡Enlace copiado!' : 'Guardar enlace de mi cita'}
+            </button>
+          </div>
 
           {['PENDING', 'CONFIRMED', 'COUNTER_PROPOSED'].includes(appt.status) && (
             <button

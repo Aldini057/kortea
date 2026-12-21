@@ -33,6 +33,27 @@ function normalizeScheduleRow(row: RawScheduleRow | undefined): ScheduleRow | un
   };
 }
 
+const VALID_GALLERY_URL_RE = /^\/api\/media\/[a-zA-Z0-9_./-]+$/;
+
+function parseGalleryUrls(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (u): u is string =>
+          typeof u === 'string' &&
+          !u.includes('..') &&
+          u.length <= 240 &&
+          VALID_GALLERY_URL_RE.test(u)
+      )
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
 export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/api/public/zones', (c) => {
     return c.json({ zones: ZMG_ZONES, todayGdl: getGdlNow().date });
@@ -60,6 +81,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.get('/api/public/shops', async (c) => {
     const qParams = c.req.query();
+    const nowGdl = getGdlNow();
     const rawLat = qParams.lat !== undefined ? Number(qParams.lat) : Number.NaN;
     const rawLng = qParams.lng !== undefined ? Number(qParams.lng) : Number.NaN;
     const hasUserCoords =
@@ -89,6 +111,22 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       values.push(pattern, pattern, pattern);
       conditions.push(
         `(LOWER(s.name) LIKE ? OR LOWER(s.neighborhood) LIKE ? OR LOWER(s.address_line) LIKE ?)`
+      );
+    }
+    if (qParams.openSunday === '1' || qParams.openSunday === 'true') {
+      conditions.push(
+        `EXISTS (SELECT 1 FROM shop_schedules sc WHERE sc.shop_id = s.id AND sc.day_of_week = 0 AND sc.is_closed = 0)`
+      );
+    }
+    if (qParams.hasStore === '1' || qParams.hasStore === 'true') {
+      conditions.push(
+        `EXISTS (SELECT 1 FROM products p WHERE p.shop_id = s.id AND p.is_active = 1)`
+      );
+    }
+    if (qParams.hasPromos === '1' || qParams.hasPromos === 'true') {
+      values.push(nowGdl.date);
+      conditions.push(
+        `EXISTS (SELECT 1 FROM promotions pr WHERE pr.shop_id = s.id AND pr.is_active = 1 AND (pr.valid_until IS NULL OR pr.valid_until >= ?))`
       );
     }
 
@@ -125,7 +163,6 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       min_duration_min: number | null;
     }>(c.env.DB, sql, values);
 
-    const nowGdl = getGdlNow();
     const shopIds = shopsRes.rows.map((s) => s.id);
 
     const schedulesByShop = new Map<string, ScheduleRow>();
@@ -250,11 +287,12 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       closed_today_override: string | null;
       latitude: number | null;
       longitude: number | null;
+      gallery_urls: string | null;
     }>(
       c.env.DB,
       `SELECT id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality,
               neighborhood, address_line, maps_url, phone_whatsapp, description,
-              slot_interval_min, closed_today_override, latitude, longitude
+              slot_interval_min, closed_today_override, latitude, longitude, gallery_urls
        FROM shops
        WHERE slug = ? AND is_published = 1
        LIMIT 1`,
@@ -406,6 +444,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     const cappedStaff = staffRes.rows.slice(0, planInfo.capabilities.maxStaff);
+    const galleryUrls =
+      planInfo.effectiveTier === 'FREE' ? [] : parseGalleryUrls(shop.gallery_urls);
 
     return c.json({
       shop: {
@@ -422,6 +462,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         phoneWhatsapp: shop.phone_whatsapp,
         description: shop.description,
         isClosedRestOfToday: shop.closed_today_override === nowGdl.date,
+        closedTodayOverride: shop.closed_today_override,
+        galleryUrls,
         latitude:
           shop.latitude !== null && shop.latitude !== undefined ? Number(shop.latitude) : null,
         longitude:

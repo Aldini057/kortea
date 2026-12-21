@@ -130,6 +130,7 @@ interface OverviewData {
     latitude: number | null;
     longitude: number | null;
     dailyGoalMxn: number;
+    galleryUrls?: string[];
   };
   adBanner: AdBannerData | null;
   qr: {
@@ -384,6 +385,8 @@ export function OwnerPanelPage() {
   const [profLoyaltyEnabled, setProfLoyaltyEnabled] = useState(false);
   const [profLoyaltyTarget, setProfLoyaltyTarget] = useState(9);
   const [profLoyaltyReward, setProfLoyaltyReward] = useState('10° corte gratis');
+  const [profGalleryUrls, setProfGalleryUrls] = useState<string[]>([]);
+  const [galleryUploading, setGalleryUploading] = useState(false);
 
   useEffect(() => {
     void getActivePushEndpoint().then((ep) => setPushSubscribed(Boolean(ep)));
@@ -418,6 +421,7 @@ export function OwnerPanelPage() {
       setProfDesc(ov.shop.description || '');
       setProfSlotInterval(ov.shop.slotIntervalMin || 30);
       setProfLoyaltyEnabled(ov.shop.loyaltyEnabled);
+      setProfGalleryUrls(ov.shop.galleryUrls || []);
       setProfLoyaltyTarget(ov.shop.loyaltyTargetVisits || 9);
       setProfLoyaltyReward(ov.shop.loyaltyRewardText || '10° corte gratis');
 
@@ -1005,30 +1009,89 @@ export function OwnerPanelPage() {
     }
   }
 
-  async function saveProfile(e: FormEvent) {
-    e.preventDefault();
+  async function handleGalleryUpload(file: File) {
+    if (!overview || overview.shop.planTier === 'FREE') return;
+    if (profGalleryUrls.length >= 6) {
+      setError('Máximo 6 fotos permitidas en la galería de trabajos.');
+      return;
+    }
+    setGalleryUploading(true);
+    setError('');
     try {
+      const up = await uploadCompressedImage(file, 'owner', {
+        maxWidth: 720,
+        maxHeight: 720,
+        squareCrop: true
+      });
+      const next = [...profGalleryUrls, up.url].slice(0, 6);
       await apiRequest(
         '/api/panel/profile',
         {
           method: 'PUT',
-          body: JSON.stringify({
-            name: profName,
-            category: profCategory,
-            municipality: profMunicipality,
-            neighborhood: profNeighborhood,
-            addressLine: profAddress,
-            mapsUrl: profMapsUrl,
-            phoneWhatsapp: profPhone,
-            description: profDesc,
-            slotIntervalMin: Number(profSlotInterval),
-            loyaltyEnabled: profLoyaltyEnabled,
-            loyaltyTargetVisits: Number(profLoyaltyTarget),
-            loyaltyRewardText: profLoyaltyReward,
-            latitude: profLat,
-            longitude: profLng,
-            dailyGoalMxn: Number(profDailyGoal) || 1500
-          })
+          body: JSON.stringify({ galleryUrls: next })
+        },
+        true
+      );
+      setProfGalleryUrls(next);
+      setMsg(`Foto agregada a la galería (${Math.round(up.sizeBytes / 1024)} KB).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo subir la foto a la galería.');
+    } finally {
+      setGalleryUploading(false);
+    }
+  }
+
+  async function removeGalleryPhoto(urlToRemove: string) {
+    if (!overview || overview.shop.planTier === 'FREE') return;
+    setGalleryUploading(true);
+    setError('');
+    try {
+      const next = profGalleryUrls.filter((u) => u !== urlToRemove);
+      await apiRequest(
+        '/api/panel/profile',
+        {
+          method: 'PUT',
+          body: JSON.stringify({ galleryUrls: next })
+        },
+        true
+      );
+      setProfGalleryUrls(next);
+      setMsg('Foto eliminada de la galería.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar la foto.');
+    } finally {
+      setGalleryUploading(false);
+    }
+  }
+
+  async function saveProfile(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload: Record<string, unknown> = {
+        name: profName,
+        category: profCategory,
+        municipality: profMunicipality,
+        neighborhood: profNeighborhood,
+        addressLine: profAddress,
+        mapsUrl: profMapsUrl,
+        phoneWhatsapp: profPhone,
+        description: profDesc,
+        slotIntervalMin: Number(profSlotInterval),
+        loyaltyEnabled: profLoyaltyEnabled,
+        loyaltyTargetVisits: Number(profLoyaltyTarget),
+        loyaltyRewardText: profLoyaltyReward,
+        latitude: profLat,
+        longitude: profLng,
+        dailyGoalMxn: Number(profDailyGoal) || 1500
+      };
+      if (overview && overview.shop.planTier !== 'FREE') {
+        payload.galleryUrls = profGalleryUrls;
+      }
+      await apiRequest(
+        '/api/panel/profile',
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload)
         },
         true
       );
@@ -3764,6 +3827,76 @@ export function OwnerPanelPage() {
                 onChange={(e) => setProfDesc(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
               />
+            </div>
+
+            {/* Galería de trabajos (Básico y Pro) */}
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="font-bold text-stone-900">
+                    Galería de trabajos ({profGalleryUrls.length}/6)
+                  </div>
+                  <p className="text-[11px] text-stone-500">
+                    Muestra tus mejores cortes o peinados en tu perfil público (se comprimen a .webp
+                    automáticamente).
+                  </p>
+                </div>
+                {overview.shop.planTier !== 'FREE' && profGalleryUrls.length < 6 && (
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-semibold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-amber-400" />
+                    {galleryUploading ? 'Subiendo...' : 'Subir foto'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={galleryUploading}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void handleGalleryUpload(file);
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+
+              {overview.shop.planTier === 'FREE' ? (
+                <div className="flex items-center gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                  <span>
+                    Disponible desde <strong>Plan Básico ($50/mes)</strong> y{' '}
+                    <strong>Plan Pro ($150/mes)</strong>. Actívalo en la pestaña Equipo y Plan.
+                  </span>
+                </div>
+              ) : profGalleryUrls.length === 0 ? (
+                <div className="text-[11px] text-stone-500 bg-white border border-dashed border-stone-300 rounded-lg p-3 text-center">
+                  Aún no subes fotos de trabajos. Agrega hasta 6 fotos para aumentar tus reservas.
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {profGalleryUrls.map((url, idx) => (
+                    <div
+                      key={url}
+                      className="relative aspect-square rounded-lg overflow-hidden border border-stone-200 bg-white group"
+                    >
+                      <img
+                        src={url}
+                        alt={`Trabajo ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        disabled={galleryUploading}
+                        onClick={() => void removeGalleryPhoto(url)}
+                        title="Eliminar foto"
+                        className="absolute top-1 right-1 p-1 rounded-md bg-black/70 text-white hover:bg-red-600 transition"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5 text-xs">

@@ -11,7 +11,9 @@ import {
   UserCheck,
   ShoppingBag,
   Sparkles,
-  Megaphone
+  Megaphone,
+  Images,
+  X
 } from 'lucide-react';
 import {
   apiRequest,
@@ -38,6 +40,8 @@ interface ShopDetail {
   phoneWhatsapp: string;
   description: string | null;
   isClosedRestOfToday: boolean;
+  closedTodayOverride?: string | null;
+  galleryUrls?: string[];
 }
 
 interface ServiceItem {
@@ -120,6 +124,28 @@ const PRODUCT_CAT_LABELS: Record<string, string> = {
   OTHER: 'Otro'
 };
 
+function getDayOfWeekUtc(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function isShopClosedOnDate(
+  dateStr: string,
+  todayStr: string,
+  schedList: ScheduleItem[],
+  shopData: ShopDetail | null
+): boolean {
+  if (shopData?.closedTodayOverride && dateStr === shopData.closedTodayOverride) {
+    return true;
+  }
+  if (dateStr === todayStr && shopData?.isClosedRestOfToday) {
+    return true;
+  }
+  const dow = getDayOfWeekUtc(dateStr);
+  const sched = schedList.find((sc) => sc.day_of_week === dow);
+  return Boolean(sched?.is_closed);
+}
+
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
@@ -139,6 +165,7 @@ export function ShopProfilePage() {
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [closedReason, setClosedReason] = useState('NONE');
@@ -207,7 +234,12 @@ export function ShopProfilePage() {
         setTodayGdl(res.todayGdl);
         if (res.services[0]) setSelectedServiceId(res.services[0].id);
         if (res.staff[0]) setSelectedStaffId(res.staff[0].id);
-        setSelectedDate(res.todayGdl);
+
+        const upcoming = getUpcomingDates(res.todayGdl, 14);
+        const firstOpen = upcoming.find(
+          (d) => !isShopClosedOnDate(d.date, res.todayGdl, res.schedules, res.shop)
+        );
+        setSelectedDate(firstOpen ? firstOpen.date : res.todayGdl);
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'No pudimos abrir este perfil.');
@@ -240,7 +272,13 @@ export function ShopProfilePage() {
 
   const selectedService = services.find((s) => s.id === selectedServiceId);
   const selectedPromo = promotions.find((pr) => pr.id === selectedPromoId) || null;
-  const dateChips = todayGdl ? getUpcomingDates(todayGdl, 14) : [];
+  const dateChips = todayGdl
+    ? getUpcomingDates(todayGdl, 14).map((dc) => ({
+        ...dc,
+        dayOfWeek: getDayOfWeekUtc(dc.date),
+        isClosed: isShopClosedOnDate(dc.date, todayGdl, schedules, shop)
+      }))
+    : [];
 
   const cartItems = Object.entries(productCart)
     .filter(([, qty]) => qty > 0)
@@ -449,6 +487,38 @@ export function ShopProfilePage() {
           )}
         </div>
       </div>
+
+      {/* Work Gallery (BASIC / PRO only) */}
+      {shop.planTier !== 'FREE' && shop.galleryUrls && shop.galleryUrls.length > 0 && (
+        <section className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Images className="w-4 h-4" style={{ color: 'var(--kortea-accent)' }} /> Galería de
+              trabajos
+            </h2>
+            <span className="text-[11px] text-stone-500">
+              {shop.galleryUrls.length} foto{shop.galleryUrls.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {shop.galleryUrls.map((url, idx) => (
+              <button
+                key={url}
+                type="button"
+                onClick={() => setLightboxImg(url)}
+                className="shrink-0 w-32 h-32 sm:w-36 sm:h-36 rounded-xl overflow-hidden border border-stone-200 hover:border-stone-500 transition bg-stone-100"
+              >
+                <img
+                  src={url}
+                  alt={`Trabajo ${idx + 1} de ${shop.name}`}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Discreet Sponsored Banner ONLY on FREE shops */}
       {adBanner && (
@@ -746,12 +816,13 @@ export function ShopProfilePage() {
           </h2>
           <div className="flex gap-2 overflow-x-auto pb-1">
             {dateChips.map((dc) => {
-              const active = dc.date === selectedDate;
+              const active = !dc.isClosed && dc.date === selectedDate;
               return (
                 <button
                   key={dc.date}
                   type="button"
-                  onClick={() => setSelectedDate(dc.date)}
+                  disabled={dc.isClosed}
+                  onClick={dc.isClosed ? undefined : () => setSelectedDate(dc.date)}
                   style={
                     active
                       ? {
@@ -761,15 +832,20 @@ export function ShopProfilePage() {
                       : undefined
                   }
                   className={`shrink-0 px-3.5 py-2 rounded-xl border text-center min-w-[78px] transition ${
-                    active
-                      ? 'text-white'
-                      : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
+                    dc.isClosed
+                      ? 'opacity-40 cursor-not-allowed border-stone-200 bg-stone-50 text-stone-400'
+                      : active
+                        ? 'text-white'
+                        : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
                   }`}
                 >
                   <div className="text-xs font-bold">{dc.label}</div>
                   <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>
                     {dc.sub}
                   </div>
+                  {dc.isClosed && (
+                    <div className="text-[10px] font-semibold text-stone-500 mt-0.5">Cerrado</div>
+                  )}
                 </button>
               );
             })}
@@ -1055,6 +1131,28 @@ export function ShopProfilePage() {
           ))}
         </div>
       </div>
+
+      {lightboxImg && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setLightboxImg(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImg(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+            aria-label="Cerrar foto"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxImg}
+            alt={`Trabajo de ${shop.name}`}
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

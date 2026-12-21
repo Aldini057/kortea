@@ -39,6 +39,9 @@ export function HomeSearchPage() {
   const [neighborhood, setNeighborhood] = useState('');
   const [category, setCategory] = useState('ALL');
   const [openToday, setOpenToday] = useState(false);
+  const [openSunday, setOpenSunday] = useState(false);
+  const [hasStore, setHasStore] = useState(false);
+  const [hasPromos, setHasPromos] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoMessage, setGeoMessage] = useState('');
@@ -60,6 +63,9 @@ export function HomeSearchPage() {
       if (neighborhood) params.set('neighborhood', neighborhood);
       if (category !== 'ALL') params.set('category', category);
       if (openToday) params.set('openToday', 'true');
+      if (openSunday) params.set('openSunday', '1');
+      if (hasStore) params.set('hasStore', '1');
+      if (hasPromos) params.set('hasPromos', '1');
       if (userCoords) {
         params.set('lat', String(userCoords.lat));
         params.set('lng', String(userCoords.lng));
@@ -79,7 +85,7 @@ export function HomeSearchPage() {
       void loadShops();
     }, 180);
     return () => clearTimeout(timer);
-  }, [q, municipality, neighborhood, category, openToday, userCoords]);
+  }, [q, municipality, neighborhood, category, openToday, openSunday, hasStore, hasPromos, userCoords]);
 
   function handleNearMeClick() {
     if (userCoords) {
@@ -226,6 +232,44 @@ export function HomeSearchPage() {
             />
             Solo con lugares libres hoy
           </label>
+        </div>
+
+        {/* Extra PRD Filter Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {[
+            {
+              key: 'openSunday',
+              label: 'Abierto en domingo',
+              active: openSunday,
+              toggle: () => setOpenSunday((v) => !v)
+            },
+            {
+              key: 'hasStore',
+              label: 'Con tienda',
+              active: hasStore,
+              toggle: () => setHasStore((v) => !v)
+            },
+            {
+              key: 'hasPromos',
+              label: 'Con promociones',
+              active: hasPromos,
+              toggle: () => setHasPromos((v) => !v)
+            }
+          ].map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.toggle}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                chip.active
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/60'
+                  : 'bg-[#1F1C18] text-stone-300 border-stone-700 hover:border-stone-500'
+              }`}
+            >
+              {chip.active ? '✓ ' : ''}
+              {chip.label}
+            </button>
+          ))}
         </div>
 
         {geoMessage && <div className="text-xs text-amber-300">{geoMessage}</div>}
