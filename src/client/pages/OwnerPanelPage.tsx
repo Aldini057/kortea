@@ -328,9 +328,11 @@ const MX_SHORT_DATE_FMT = new Intl.DateTimeFormat('es-MX', {
 });
 
 function formatCashDateMx(dateStr: string): string {
-  const parts = dateStr.split('-').map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return dateStr;
-  const [year, month, day] = parts;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
   return MX_SHORT_DATE_FMT.format(new Date(year, month - 1, day)).replace(/\./g, '');
 }
 
@@ -353,6 +355,9 @@ export function OwnerPanelPage() {
   const [cashPeriod, setCashPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
+  const isDemoShop =
+    overview?.shop.slug === 'barberia-imperial' ||
+    overview?.shop.slug === 'studio-providencia';
   const [cashSummary, setCashSummary] = useState<CashSummary | null>(null);
   const [services, setServices] = useState<ServiceRow[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -391,8 +396,8 @@ export function OwnerPanelPage() {
   const [walkInPromoId, setWalkInPromoId] = useState<string>('');
   const [walkInQty, setWalkInQty] = useState<number>(1);
   const [walkInStaffId, setWalkInStaffId] = useState<string>('');
-  const [walkInConcept, setWalkInConcept] = useState('Corte sin cita');
-  const [walkInAmount, setWalkInAmount] = useState<number>(150);
+  const [walkInConcept, setWalkInConcept] = useState('');
+  const [walkInAmount, setWalkInAmount] = useState<string>('');
   const [walkInMethod, setWalkInMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
 
   const [expConcept, setExpConcept] = useState('');
@@ -405,12 +410,12 @@ export function OwnerPanelPage() {
   // Mi Tienda product & promo forms
   const [prodName, setProdName] = useState('');
   const [prodCategory, setProdCategory] = useState('STYLING');
-  const [prodPrice, setProdPrice] = useState(140);
+  const [prodPrice, setProdPrice] = useState<string>('');
   const [prodCost, setProdCost] = useState<string>('');
   const [prodDesc, setProdDesc] = useState('');
   const [prodImageUrl, setProdImageUrl] = useState('');
   const [prodTrackInv, setProdTrackInv] = useState(true);
-  const [prodStockQty, setProdStockQty] = useState(6);
+  const [prodStockQty, setProdStockQty] = useState<string>('');
   const [prodLowAlert, setProdLowAlert] = useState(2);
   const [uploadingProdImg, setUploadingProdImg] = useState(false);
 
@@ -427,8 +432,9 @@ export function OwnerPanelPage() {
 
   // New service form
   const [newSvcName, setNewSvcName] = useState('');
+  const [newSvcDesc, setNewSvcDesc] = useState('');
   const [newSvcDuration, setNewSvcDuration] = useState(30);
-  const [newSvcPrice, setNewSvcPrice] = useState(150);
+  const [newSvcPrice, setNewSvcPrice] = useState<string>('');
 
   // Edit modals & PIN visibility
   const [editingSvc, setEditingSvc] = useState<{
@@ -741,14 +747,24 @@ export function OwnerPanelPage() {
 
   async function addWalkIn(e: FormEvent) {
     e.preventDefault();
+    const parsedAmount = Number(walkInAmount);
+    if (
+      !walkInConcept.trim() ||
+      walkInAmount.trim() === '' ||
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount <= 0
+    ) {
+      setError('Ingresa un concepto y un monto mayor a $0.');
+      return;
+    }
     try {
       const res = await apiRequest<{ stockRemaining?: number | null }>(
         '/api/panel/cash/walk-in',
         {
           method: 'POST',
           body: JSON.stringify({
-            concept: walkInConcept,
-            amountMxn: Number(walkInAmount),
+            concept: walkInConcept.trim(),
+            amountMxn: parsedAmount,
             paymentMethod: walkInMethod,
             category: walkInCategory === 'PRODUCT_SALE' ? 'PRODUCT_SALE' : 'WALK_IN_SERVICE',
             productId: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInProductId : undefined,
@@ -759,7 +775,7 @@ export function OwnerPanelPage() {
         true
       );
       setMsg(
-        `+$${walkInAmount} MXN registrados en Caja del Día.${
+        `+$${parsedAmount} MXN registrados en Caja del Día.${
           res.stockRemaining !== null && res.stockRemaining !== undefined
             ? ` (Quedan ${res.stockRemaining} pzas en stock)`
             : ''
@@ -768,6 +784,8 @@ export function OwnerPanelPage() {
       setWalkInProductId('');
       setWalkInPromoId('');
       setWalkInQty(1);
+      setWalkInConcept('');
+      setWalkInAmount('');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar la venta.');
@@ -821,7 +839,7 @@ export function OwnerPanelPage() {
         squareCrop: true
       });
       setProdImageUrl(up.url);
-      setMsg(`Foto optimizada a ${(up.sizeBytes / 1024).toFixed(1)} KB (.webp).`);
+      setMsg('Foto subida y optimizada automáticamente.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al comprimir/subir foto.');
     } finally {
@@ -831,6 +849,8 @@ export function OwnerPanelPage() {
 
   async function addProduct(e: FormEvent) {
     e.preventDefault();
+    const parsedPrice = Number(prodPrice);
+    if (prodPrice.trim() === '' || !Number.isFinite(parsedPrice) || parsedPrice < 0) return;
     try {
       await apiRequest(
         '/api/panel/products',
@@ -841,10 +861,10 @@ export function OwnerPanelPage() {
             category: prodCategory,
             description: prodDesc,
             imageUrl: prodImageUrl || undefined,
-            priceMxn: Number(prodPrice),
+            priceMxn: parsedPrice,
             costMxn: prodCost ? Number(prodCost) : undefined,
             trackInventory: prodTrackInv,
-            stockQty: Number(prodStockQty),
+            stockQty: prodStockQty.trim() === '' ? 0 : Number(prodStockQty),
             lowStockAlert: Number(prodLowAlert)
           })
         },
@@ -852,6 +872,8 @@ export function OwnerPanelPage() {
       );
       setProdName('');
       setProdDesc('');
+      setProdPrice('');
+      setProdStockQty('');
       setProdCost('');
       setProdImageUrl('');
       setMsg('Producto guardado en Mi Tienda y ya disponible en Caja.');
@@ -908,7 +930,7 @@ export function OwnerPanelPage() {
         squareCrop: true
       });
       setEditingProduct((prev) => (prev ? { ...prev, imageUrl: up.url } : prev));
-      setMsg(`Foto optimizada a ${(up.sizeBytes / 1024).toFixed(1)} KB (.webp).`);
+      setMsg('Foto subida y optimizada automáticamente.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al comprimir/subir foto.');
     } finally {
@@ -1062,7 +1084,8 @@ export function OwnerPanelPage() {
         {
           method: 'POST',
           body: JSON.stringify({
-            name: newSvcName,
+            name: newSvcName.trim(),
+            description: newSvcDesc.trim() || undefined,
             durationMin: Number(newSvcDuration),
             priceMxn: Number(newSvcPrice)
           })
@@ -1070,6 +1093,8 @@ export function OwnerPanelPage() {
         true
       );
       setNewSvcName('');
+      setNewSvcDesc('');
+      setNewSvcPrice('');
       setMsg('Servicio agregado a tu catálogo.');
       await loadAll();
     } catch (err) {
@@ -1241,7 +1266,7 @@ export function OwnerPanelPage() {
         true
       );
       setProfLogoUrl(up.url);
-      setMsg(`Logo actualizado (${Math.round(up.sizeBytes / 1024)} KB).`);
+      setMsg('Logo actualizado y optimizado automáticamente.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo subir el logo.');
@@ -1296,7 +1321,7 @@ export function OwnerPanelPage() {
         true
       );
       setProfGalleryUrls(next);
-      setMsg(`Foto agregada a la galería (${Math.round(up.sizeBytes / 1024)} KB).`);
+      setMsg('Foto agregada a la galería.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo subir la foto a la galería.');
     } finally {
@@ -1580,6 +1605,7 @@ export function OwnerPanelPage() {
   }
 
   async function disconnectTelegram() {
+    if (isDemoShop) return;
     setTgBusy(true);
     setError('');
     try {
@@ -2068,19 +2094,22 @@ export function OwnerPanelPage() {
                                   <X className="w-4 h-4" />
                                 </button>
                               </div>
-                              <select
-                                value={rejectReason}
-                                onChange={(e) => setRejectReason(e.target.value)}
-                                className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
-                              >
-                                <option value="Hoy cerramos temprano">Hoy cerramos temprano</option>
-                                <option value="Horario ocupado de último minuto">
-                                  Horario ocupado de último minuto
-                                </option>
-                                <option value="Imprevisto personal, intenta mañana">
-                                  Imprevisto personal, intenta mañana
-                                </option>
-                              </select>
+                              <div className="relative">
+                                <select
+                                  value={rejectReason}
+                                  onChange={(e) => setRejectReason(e.target.value)}
+                                  className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                                >
+                                  <option value="Hoy cerramos temprano">Hoy cerramos temprano</option>
+                                  <option value="Horario ocupado de último minuto">
+                                    Horario ocupado de último minuto
+                                  </option>
+                                  <option value="Imprevisto personal, intenta mañana">
+                                    Imprevisto personal, intenta mañana
+                                  </option>
+                                </select>
+                                <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                              </div>
                               <label className="flex items-center gap-2.5 min-h-[36px] text-[#9A9AA3]">
                                 <input
                                   type="checkbox"
@@ -2325,19 +2354,22 @@ export function OwnerPanelPage() {
                                       onChange={(e) => setChargeAmount(Number(e.target.value))}
                                       className="w-28 min-h-[48px] px-3 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm font-bold text-[#FAFAFA]"
                                     />
-                                    <select
-                                      value={chargeMethod}
-                                      onChange={(e) =>
-                                        setChargeMethod(
-                                          e.target.value as 'CASH' | 'TRANSFER' | 'CARD'
-                                        )
-                                      }
-                                      className="min-h-[48px] px-3 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
-                                    >
-                                      <option value="CASH">Efectivo</option>
-                                      <option value="TRANSFER">Transferencia SPEI</option>
-                                      <option value="CARD">Tarjeta</option>
-                                    </select>
+                                    <div className="relative">
+                                      <select
+                                        value={chargeMethod}
+                                        onChange={(e) =>
+                                          setChargeMethod(
+                                            e.target.value as 'CASH' | 'TRANSFER' | 'CARD'
+                                          )
+                                        }
+                                        className="min-h-[48px] appearance-none pl-3 pr-9 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                                      >
+                                        <option value="CASH">Efectivo</option>
+                                        <option value="TRANSFER">Transferencia SPEI</option>
+                                        <option value="CARD">Tarjeta</option>
+                                      </select>
+                                      <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                                    </div>
                                     <input
                                       type="text"
                                       value={chargeExtra}
@@ -2438,21 +2470,13 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const prevMode = walkInCategory;
+                  if (walkInCategory === 'WALK_IN_SERVICE') return;
                   setWalkInCategory('WALK_IN_SERVICE');
-                  const hadProduct = Boolean(walkInProductId);
-                  const hadPromo = Boolean(walkInPromoId) || prevMode === 'PROMO';
                   setWalkInProductId('');
                   setWalkInPromoId('');
                   setWalkInQty(1);
-                  if (
-                    walkInConcept === '' ||
-                    walkInConcept === 'Venta de producto' ||
-                    hadProduct ||
-                    hadPromo
-                  ) {
-                    setWalkInConcept('Corte sin cita');
-                  }
+                  setWalkInConcept('');
+                  setWalkInAmount('');
                 }}
                 className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'WALK_IN_SERVICE'
@@ -2465,18 +2489,13 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const prevMode = walkInCategory;
+                  if (walkInCategory === 'PRODUCT_SALE') return;
                   setWalkInCategory('PRODUCT_SALE');
+                  setWalkInProductId('');
                   setWalkInPromoId('');
-                  if (
-                    walkInConcept === '' ||
-                    walkInConcept.includes('(Sin cita)') ||
-                    walkInConcept.includes('Sin cita') ||
-                    walkInConcept === 'Corte sin cita' ||
-                    prevMode === 'PROMO'
-                  ) {
-                    setWalkInConcept('Venta de producto');
-                  }
+                  setWalkInQty(1);
+                  setWalkInConcept('');
+                  setWalkInAmount('');
                 }}
                 className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'PRODUCT_SALE'
@@ -2489,29 +2508,13 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const prevMode = walkInCategory;
+                  if (walkInCategory === 'PROMO') return;
                   setWalkInCategory('PROMO');
-                  const hadProduct = Boolean(walkInProductId);
                   setWalkInProductId('');
+                  setWalkInPromoId('');
                   setWalkInQty(1);
-                  const comingFromOther =
-                    prevMode !== 'PROMO' ||
-                    walkInConcept === '' ||
-                    walkInConcept === 'Venta de producto' ||
-                    walkInConcept === 'Corte sin cita' ||
-                    walkInConcept.includes('(Sin cita)') ||
-                    hadProduct;
-                  if (comingFromOther) {
-                    const first = activePromotions[0];
-                    if (first) {
-                      setWalkInPromoId(first.id);
-                      setWalkInConcept(first.title);
-                      setWalkInAmount(first.promoPriceMxn);
-                    } else {
-                      setWalkInPromoId('');
-                      setWalkInConcept('');
-                    }
-                  }
+                  setWalkInConcept('');
+                  setWalkInAmount('');
                 }}
                 className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'PROMO'
@@ -2540,7 +2543,7 @@ export function OwnerPanelPage() {
                           setWalkInPromoId('');
                           setWalkInQty(1);
                           setWalkInConcept(`${s.name} (Sin cita)`);
-                          setWalkInAmount(s.priceMxn);
+                          setWalkInAmount(String(s.priceMxn));
                         }}
                         className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                           selected
@@ -2567,7 +2570,7 @@ export function OwnerPanelPage() {
                     {activePromotions.map((pr) => {
                       const selected =
                         walkInPromoId === pr.id ||
-                        (walkInConcept === pr.title && walkInAmount === pr.promoPriceMxn);
+                        (walkInConcept === pr.title && Number(walkInAmount) === pr.promoPriceMxn);
                       return (
                         <button
                           key={pr.id}
@@ -2577,7 +2580,7 @@ export function OwnerPanelPage() {
                             setWalkInQty(1);
                             setWalkInPromoId(pr.id);
                             setWalkInConcept(pr.title);
-                            setWalkInAmount(pr.promoPriceMxn);
+                            setWalkInAmount(String(pr.promoPriceMxn));
                           }}
                           className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                             selected
@@ -2652,7 +2655,7 @@ export function OwnerPanelPage() {
               )
             ) : activeProducts.length > 0 ? (
               <div className="space-y-2">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                   {activeProducts.map((p) => {
                     const out = caps.allowInventory && p.trackInventory && p.stockQty <= 0;
                     const selected = walkInProductId === p.id;
@@ -2666,7 +2669,7 @@ export function OwnerPanelPage() {
                           setWalkInProductId(p.id);
                           setWalkInQty(1);
                           setWalkInConcept(p.name);
-                          setWalkInAmount(p.priceMxn);
+                          setWalkInAmount(String(p.priceMxn));
                         }}
                         className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                           selected
@@ -2722,7 +2725,7 @@ export function OwnerPanelPage() {
                   { name: 'Aceite de Barba', price: 180 },
                   { name: 'Shampoo / Minoxidil', price: 220 }
                 ].map((p) => {
-                  const selected = walkInConcept === p.name && walkInAmount === p.price;
+                  const selected = walkInConcept === p.name && Number(walkInAmount) === p.price;
                   return (
                     <button
                       key={p.name}
@@ -2732,7 +2735,7 @@ export function OwnerPanelPage() {
                         setWalkInProductId('');
                         setWalkInQty(1);
                         setWalkInConcept(p.name);
-                        setWalkInAmount(p.price);
+                        setWalkInAmount(String(p.price));
                       }}
                       className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                         selected
@@ -2780,7 +2783,7 @@ export function OwnerPanelPage() {
                   required
                   min={1}
                   value={walkInAmount}
-                  onChange={(e) => setWalkInAmount(Number(e.target.value))}
+                  onChange={(e) => setWalkInAmount(e.target.value)}
                   placeholder="Monto"
                   aria-label="Monto a cobrar en pesos"
                   className="w-full min-h-[48px] pl-7 pr-3.5 rounded-xl border border-white/[0.10] text-base font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:border-white/[0.3] focus:outline-none"
@@ -2798,7 +2801,7 @@ export function OwnerPanelPage() {
                         const q = Math.max(1, walkInQty - 1);
                         setWalkInQty(q);
                         const prod = activeProducts.find((p) => p.id === walkInProductId);
-                        if (prod) setWalkInAmount(Number((prod.priceMxn * q).toFixed(2)));
+                        if (prod) setWalkInAmount(String(Number((prod.priceMxn * q).toFixed(2))));
                       }}
                       className="min-w-[44px] min-h-[44px] rounded-xl border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-[#FAFAFA] font-bold inline-flex items-center justify-center transition"
                     >
@@ -2814,7 +2817,7 @@ export function OwnerPanelPage() {
                         const q = Math.min(20, walkInQty + 1);
                         setWalkInQty(q);
                         const prod = activeProducts.find((p) => p.id === walkInProductId);
-                        if (prod) setWalkInAmount(Number((prod.priceMxn * q).toFixed(2)));
+                        if (prod) setWalkInAmount(String(Number((prod.priceMxn * q).toFixed(2))));
                       }}
                       className="min-w-[44px] min-h-[44px] rounded-xl border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-[#FAFAFA] font-bold inline-flex items-center justify-center transition"
                     >
@@ -2825,19 +2828,22 @@ export function OwnerPanelPage() {
               )}
 
               {staffList.filter((s) => s.isActive).length > 1 && (
-                <select
-                  value={walkInStaffId}
-                  onChange={(e) => setWalkInStaffId(e.target.value)}
-                  className="sm:col-span-12 min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] focus:border-white/[0.3] focus:outline-none"
-                >
-                  {staffList
-                    .filter((s) => s.isActive)
-                    .map((st) => (
-                      <option key={st.id} value={st.id}>
-                        Atendió / Vendió: {st.displayName}
-                      </option>
-                    ))}
-                </select>
+                <div className="sm:col-span-12 relative">
+                  <select
+                    value={walkInStaffId}
+                    onChange={(e) => setWalkInStaffId(e.target.value)}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] focus:border-white/[0.3] focus:outline-none"
+                  >
+                    {staffList
+                      .filter((s) => s.isActive)
+                      .map((st) => (
+                        <option key={st.id} value={st.id}>
+                          Atendió / Vendió: {st.displayName}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               )}
             </div>
 
@@ -2869,12 +2875,23 @@ export function OwnerPanelPage() {
             </div>
 
             {/* Giant White Pill Submit CTA */}
-            <button
-              type="submit"
-              className="w-full min-h-[52px] px-6 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[#0B0B0D] text-base font-extrabold tracking-tight transition shadow-sm"
-            >
-              Cobrar ${Number.isFinite(walkInAmount) && walkInAmount > 0 ? walkInAmount : 0}
-            </button>
+            {(() => {
+              const numericWalkInAmount = Number(walkInAmount);
+              const hasValidWalkInAmount =
+                walkInAmount.trim() !== '' &&
+                Number.isFinite(numericWalkInAmount) &&
+                numericWalkInAmount > 0;
+              const canChargeWalkIn = walkInConcept.trim().length > 0 && hasValidWalkInAmount;
+              return (
+                <button
+                  type="submit"
+                  disabled={!canChargeWalkIn}
+                  className="w-full min-h-[52px] px-6 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[#0B0B0D] text-base font-extrabold tracking-tight transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#FFFFFF]"
+                >
+                  Cobrar ${hasValidWalkInAmount ? numericWalkInAmount : 0}
+                </button>
+              );
+            })()}
           </form>
 
           {/* BLOCK 2: Collapsible "Resumen y cierre" */}
@@ -3269,7 +3286,7 @@ export function OwnerPanelPage() {
 
                   <div>
                     <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
-                      Foto cuadrada (comprimida auto a .webp &lt;80 KB)
+                      Foto cuadrada (Se optimiza automáticamente)
                     </label>
                     <div className="flex items-center gap-2">
                       <label className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-xs font-semibold text-[#FAFAFA] cursor-pointer hover:border-white/[0.25] transition">
@@ -3314,17 +3331,20 @@ export function OwnerPanelPage() {
                       <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
                         Categoría
                       </label>
-                      <select
-                        value={prodCategory}
-                        onChange={(e) => setProdCategory(e.target.value)}
-                        className="w-full min-h-[48px] px-3 rounded-xl border border-white/[0.10] text-xs sm:text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                      >
-                        {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="relative">
+                        <select
+                          value={prodCategory}
+                          onChange={(e) => setProdCategory(e.target.value)}
+                          className="w-full min-h-[48px] appearance-none pl-3 pr-9 rounded-xl border border-white/[0.10] text-xs sm:text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                        >
+                          {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
@@ -3335,8 +3355,9 @@ export function OwnerPanelPage() {
                         required
                         min={0}
                         value={prodPrice}
-                        onChange={(e) => setProdPrice(Number(e.target.value))}
-                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA]"
+                        onChange={(e) => setProdPrice(e.target.value)}
+                        placeholder="Ej. 140"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:font-normal placeholder:text-[#9A9AA3]/60"
                       />
                     </div>
                   </div>
@@ -3374,8 +3395,9 @@ export function OwnerPanelPage() {
                             min={0}
                             disabled={!prodTrackInv}
                             value={prodStockQty}
-                            onChange={(e) => setProdStockQty(Number(e.target.value))}
-                            className="w-full min-h-[44px] px-2.5 rounded-xl border border-white/[0.10] bg-[#141417] font-bold text-[#FAFAFA]"
+                            onChange={(e) => setProdStockQty(e.target.value)}
+                            placeholder="Ej. 6"
+                            className="w-full min-h-[44px] px-2.5 rounded-xl border border-white/[0.10] bg-[#141417] font-bold text-[#FAFAFA] placeholder:font-normal placeholder:text-[#9A9AA3]/60"
                           />
                         </div>
                         <div>
@@ -3601,31 +3623,37 @@ export function OwnerPanelPage() {
                         placeholder="Ej. Combo Corte + Barba + Cera"
                         className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
                       />
-                      <select
-                        value={promoServiceId}
-                        onChange={(e) => setPromoServiceId(e.target.value)}
-                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
-                      >
-                        {services
-                          .filter((s) => s.isActive)
-                          .map((s) => (
-                            <option key={s.id} value={s.id}>
-                              Servicio base: {s.name} (${s.priceMxn})
+                      <div className="relative">
+                        <select
+                          value={promoServiceId}
+                          onChange={(e) => setPromoServiceId(e.target.value)}
+                          className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                        >
+                          {services
+                            .filter((s) => s.isActive)
+                            .map((s) => (
+                              <option key={s.id} value={s.id}>
+                                Servicio base: {s.name} (${s.priceMxn})
+                              </option>
+                            ))}
+                        </select>
+                        <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
+                      <div className="relative">
+                        <select
+                          value={promoProductId}
+                          onChange={(e) => setPromoProductId(e.target.value)}
+                          className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                        >
+                          <option value="">Sin producto incluido (solo descuento servicio)</option>
+                          {activeProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              + Incluir producto: {p.name} (${p.priceMxn})
                             </option>
                           ))}
-                      </select>
-                      <select
-                        value={promoProductId}
-                        onChange={(e) => setPromoProductId(e.target.value)}
-                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
-                      >
-                        <option value="">Sin producto incluido (solo descuento servicio)</option>
-                        {activeProducts.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            + Incluir producto: {p.name} (${p.priceMxn})
-                          </option>
-                        ))}
-                      </select>
+                        </select>
+                        <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
                       <div className="grid grid-cols-2 gap-2">
                         <input
                           type="number"
@@ -3752,22 +3780,38 @@ export function OwnerPanelPage() {
                 className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
               />
             </div>
+            <div>
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                Descripción (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={240}
+                value={newSvcDesc}
+                onChange={(e) => setNewSvcDesc(e.target.value)}
+                placeholder="Ej. Incluye toalla caliente y navaja"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
                   Duración (min)
                 </label>
-                <select
-                  value={newSvcDuration}
-                  onChange={(e) => setNewSvcDuration(Number(e.target.value))}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                >
-                  <option value={15}>15 min</option>
-                  <option value={30}>30 min</option>
-                  <option value={45}>45 min</option>
-                  <option value={60}>60 min</option>
-                  <option value={90}>90 min</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={newSvcDuration}
+                    onChange={(e) => setNewSvcDuration(Number(e.target.value))}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                  >
+                    <option value={15}>15 min</option>
+                    <option value={30}>30 min</option>
+                    <option value={45}>45 min</option>
+                    <option value={60}>60 min</option>
+                    <option value={90}>90 min</option>
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
@@ -3778,8 +3822,9 @@ export function OwnerPanelPage() {
                   required
                   min={0}
                   value={newSvcPrice}
-                  onChange={(e) => setNewSvcPrice(Number(e.target.value))}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA]"
+                  onChange={(e) => setNewSvcPrice(e.target.value)}
+                  placeholder="Ej. 150"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:font-normal placeholder:text-[#9A9AA3]/60"
                 />
               </div>
             </div>
@@ -3924,7 +3969,7 @@ export function OwnerPanelPage() {
                 Cada silla secundaria puede iniciar sesión por PIN en{' '}
                 <Link
                   to={`/silla?shop=${overview.shop.slug}`}
-                  className="font-bold text-amber-300 underline"
+                  className="font-bold text-[#FAFAFA] hover:text-white underline underline-offset-2 transition"
                 >
                   /silla?shop={overview.shop.slug}
                 </Link>
@@ -4089,11 +4134,11 @@ export function OwnerPanelPage() {
           <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-amber-300" /> Planes Kortea GDL ($0 / $50 / $150 MXN)
+                <Crown className="w-4 h-4 text-[#9A9AA3]" /> Planes Kortea GDL ($0 / $50 / $150 MXN)
               </h2>
               {overview.shop.planExpiresAt && (
                 <span className="text-xs text-[#9A9AA3]">
-                  Vigencia actual hasta: <strong className="text-[#FAFAFA]">{overview.shop.planExpiresAt}</strong>
+                  Vigencia actual hasta: <strong className="text-[#FAFAFA]">{formatCashDateMx(overview.shop.planExpiresAt)}</strong>
                 </span>
               )}
             </div>
@@ -4377,23 +4422,29 @@ export function OwnerPanelPage() {
               </p>
 
               {overview.shop.telegramConnected ? (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={tgBusy}
-                    onClick={connectTelegram}
-                    className="flex-1 min-h-[44px] px-3 rounded-full border border-white/[0.12] bg-[#0B0B0D] text-xs font-semibold text-[#FAFAFA] hover:border-white/[0.25] transition"
-                  >
-                    Re-vincular otro chat
-                  </button>
-                  <button
-                    type="button"
-                    disabled={tgBusy}
-                    onClick={disconnectTelegram}
-                    className="min-h-[44px] px-4 rounded-full border border-red-700/60 bg-[#0B0B0D] text-xs font-semibold text-red-300 hover:bg-red-950/40 transition"
-                  >
-                    Desconectar
-                  </button>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={tgBusy}
+                      onClick={connectTelegram}
+                      className="flex-1 min-h-[44px] px-3 rounded-full border border-white/[0.12] bg-[#0B0B0D] text-xs font-semibold text-[#FAFAFA] hover:border-white/[0.25] transition"
+                    >
+                      Re-vincular otro chat
+                    </button>
+                    <button
+                      type="button"
+                      disabled={tgBusy || isDemoShop}
+                      title={isDemoShop ? 'Deshabilitado en cuenta demo' : undefined}
+                      onClick={disconnectTelegram}
+                      className="min-h-[44px] px-4 rounded-full border border-red-700/60 bg-[#0B0B0D] text-xs font-semibold text-red-300 hover:bg-red-950/40 transition disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#0B0B0D]"
+                    >
+                      Desconectar
+                    </button>
+                  </div>
+                  {isDemoShop && (
+                    <p className="text-[11px] text-[#9A9AA3]">Deshabilitado en cuenta demo</p>
+                  )}
                 </div>
               ) : (
                 <button
@@ -4545,7 +4596,7 @@ export function OwnerPanelPage() {
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] text-[#9A9AA3]">1:1 .webp &lt;80 KB automático</div>
+                  <div className="text-[11px] text-[#9A9AA3]">Se optimiza automáticamente</div>
                 </div>
               </div>
             </div>
@@ -4564,51 +4615,60 @@ export function OwnerPanelPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Giro</label>
-                <select
-                  value={profCategory}
-                  onChange={(e) => setProfCategory(e.target.value)}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                >
-                  <option value="BARBERSHOP">Barbería</option>
-                  <option value="SALON">Estética / Salón</option>
-                  <option value="UNISEX">Unisex</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={profCategory}
+                    onChange={(e) => setProfCategory(e.target.value)}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                  >
+                    <option value="BARBERSHOP">Barbería</option>
+                    <option value="SALON">Estética / Salón</option>
+                    <option value="UNISEX">Unisex</option>
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Municipio</label>
-                <select
-                  value={profMunicipality}
-                  onChange={(e) => {
-                    setProfMunicipality(e.target.value);
-                    const first =
-                      ZMG_ZONES.find((z) => z.municipality === e.target.value)?.neighborhoods[0] ||
-                      '';
-                    setProfNeighborhood(first);
-                  }}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                >
-                  {ZMG_ZONES.map((z) => (
-                    <option key={z.municipality} value={z.municipality}>
-                      {z.municipality}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={profMunicipality}
+                    onChange={(e) => {
+                      setProfMunicipality(e.target.value);
+                      const first =
+                        ZMG_ZONES.find((z) => z.municipality === e.target.value)?.neighborhoods[0] ||
+                        '';
+                      setProfNeighborhood(first);
+                    }}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                  >
+                    {ZMG_ZONES.map((z) => (
+                      <option key={z.municipality} value={z.municipality}>
+                        {z.municipality}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Colonia</label>
-                <select
-                  value={profNeighborhood}
-                  onChange={(e) => setProfNeighborhood(e.target.value)}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                >
-                  {neighborhoods.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={profNeighborhood}
+                    onChange={(e) => setProfNeighborhood(e.target.value)}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                  >
+                    {neighborhoods.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
             </div>
             <div>
@@ -4680,15 +4740,18 @@ export function OwnerPanelPage() {
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
                   Intervalo de bloques
                 </label>
-                <select
-                  value={profSlotInterval}
-                  onChange={(e) => setProfSlotInterval(Number(e.target.value))}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                >
-                  <option value={15}>Cada 15 minutos</option>
-                  <option value={30}>Cada 30 minutos</option>
-                  <option value={60}>Cada 60 minutos</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={profSlotInterval}
+                    onChange={(e) => setProfSlotInterval(Number(e.target.value))}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                  >
+                    <option value={15}>Cada 15 minutos</option>
+                    <option value={30}>Cada 30 minutos</option>
+                    <option value={60}>Cada 60 minutos</option>
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
@@ -4725,8 +4788,8 @@ export function OwnerPanelPage() {
                     Galería de trabajos ({profGalleryUrls.length}/6)
                   </div>
                   <p className="text-[11px] text-[#9A9AA3]">
-                    Muestra tus mejores cortes o peinados en tu perfil público (se comprimen a .webp
-                    automáticamente).
+                    Muestra tus mejores cortes o peinados en tu perfil público. Se optimiza
+                    automáticamente.
                   </p>
                 </div>
                 {overview.shop.planTier !== 'FREE' && profGalleryUrls.length < 6 && (
@@ -4897,16 +4960,19 @@ export function OwnerPanelPage() {
               ))}
             </div>
 
-            <select
-              value={expCategory}
-              onChange={(e) => setExpCategory(e.target.value as typeof expCategory)}
-              className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-            >
-              <option value="SUPPLIES">Insumos (navajas, alcohol, papel)</option>
-              <option value="RENT_UTILITIES">Renta / Luz / Agua</option>
-              <option value="STAFF_PAY">Pago / Adelanto barbero</option>
-              <option value="OTHER_EXPENSE">Otros gastos</option>
-            </select>
+            <div className="relative">
+              <select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value as typeof expCategory)}
+                className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+              >
+                <option value="SUPPLIES">Insumos (navajas, alcohol, papel)</option>
+                <option value="RENT_UTILITIES">Renta / Luz / Agua</option>
+                <option value="STAFF_PAY">Pago / Adelanto barbero</option>
+                <option value="OTHER_EXPENSE">Otros gastos</option>
+              </select>
+              <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+            </div>
 
             <div className="grid grid-cols-3 gap-2">
               {(
@@ -5157,19 +5223,22 @@ export function OwnerPanelPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block font-medium text-[#9A9AA3] mb-1">Categoría</label>
-                <select
-                  value={editingProduct.category}
-                  onChange={(e) =>
-                    setEditingProduct({ ...editingProduct, category: e.target.value })
-                  }
-                  className="w-full min-h-[48px] px-3 rounded-xl border border-white/[0.10] text-xs sm:text-sm bg-[#0B0B0D] text-[#FAFAFA]"
-                >
-                  {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={editingProduct.category}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, category: e.target.value })
+                    }
+                    className="w-full min-h-[48px] appearance-none pl-3 pr-9 rounded-xl border border-white/[0.10] text-xs sm:text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                  >
+                    {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
               <div>
                 <label className="block font-medium text-[#9A9AA3] mb-1">Precio Venta (MXN)</label>
