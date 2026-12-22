@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
-import { ExternalLink, LogOut, Menu, Power, Settings } from 'lucide-react';
+import { ExternalLink, LogOut, Menu, Power, Settings, ShoppingBag, Sparkles } from 'lucide-react';
 import { HomeSearchPage } from './pages/HomeSearchPage.js';
 import { ShopProfilePage } from './pages/ShopProfilePage.js';
 import { AppointmentTrackPage } from './pages/AppointmentTrackPage.js';
@@ -186,8 +186,7 @@ function AppHeader({
   const isClientAuthActive = pathname === '/cliente' || pathname === '/mis-citas';
   const isBusinessAuthActive = pathname === '/acceso' || pathname === '/registro';
   const isMisCitasActive = pathname === '/mis-citas' || pathname.startsWith('/c/');
-  const isPanelActive =
-    pathname === '/panel' || pathname === '/panel/ajustes' || pathname.startsWith('/panel/');
+  const isPanelActive = pathname === '/panel' || pathname.startsWith('/panel/');
   const isSillaActive = pathname === '/silla' || pathname.startsWith('/silla/');
   const isAdminActive = pathname === '/admin' || pathname.startsWith('/admin/');
 
@@ -333,6 +332,34 @@ function AppHeader({
                         <span>Ver mi página</span>
                       </button>
                     )}
+
+                    <Link
+                      to="/panel/tienda"
+                      role="menuitem"
+                      onClick={() => setOwnerMenuOpen(false)}
+                      className={`min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium transition ${
+                        pathname === '/panel/tienda'
+                          ? 'bg-[#1C1C21] text-[#FFFFFF] font-semibold'
+                          : 'text-[#FAFAFA] hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <ShoppingBag className="w-4 h-4 text-[#9A9AA3] shrink-0" />
+                      <span>Tienda</span>
+                    </Link>
+
+                    <Link
+                      to="/panel/promociones"
+                      role="menuitem"
+                      onClick={() => setOwnerMenuOpen(false)}
+                      className={`min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium transition ${
+                        pathname === '/panel/promociones'
+                          ? 'bg-[#1C1C21] text-[#FFFFFF] font-semibold'
+                          : 'text-[#FAFAFA] hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <Sparkles className="w-4 h-4 text-[#9A9AA3] shrink-0" />
+                      <span>Promociones</span>
+                    </Link>
 
                     <Link
                       to="/panel/ajustes"
@@ -644,6 +671,8 @@ function AppShell() {
           <Route path="/acceso" element={<AuthPage mode="login" />} />
           <Route path="/registro" element={<AuthPage mode="register" />} />
           <Route path="/panel" element={<OwnerPanelPage />} />
+          <Route path="/panel/tienda" element={<OwnerPanelPage />} />
+          <Route path="/panel/promociones" element={<OwnerPanelPage />} />
           <Route path="/panel/ajustes" element={<OwnerPanelPage />} />
           <Route path="/silla" element={<StaffChairPage />} />
           <Route path="/admin" element={<AdminPanelPage />} />

@@ -335,14 +335,30 @@ function formatCashDateMx(dateStr: string): string {
 export function OwnerPanelPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const isSettingsRoute = location.pathname === '/panel/ajustes';
+  const panelView: 'MAIN' | 'STORE' | 'PROMOS' | 'SETTINGS' =
+    location.pathname === '/panel/tienda'
+      ? 'STORE'
+      : location.pathname === '/panel/promociones'
+        ? 'PROMOS'
+        : location.pathname === '/panel/ajustes'
+          ? 'SETTINGS'
+          : 'MAIN';
+  const isMainRoute = panelView === 'MAIN';
+  const isStoreRoute = panelView === 'STORE';
+  const isPromosRoute = panelView === 'PROMOS';
+  const isSettingsRoute = panelView === 'SETTINGS';
   const agendaDateInputRef = useRef<HTMLInputElement | null>(null);
-  const [tab, setTab] = useState<'AGENDA' | 'CASH' | 'STORE'>('AGENDA');
+  const [tab, setTab] = useState<'AGENDA' | 'CASH'>('AGENDA');
   const [settingsTab, setSettingsTab] = useState<'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR'>(
     'SERVICES'
   );
   const [cashSummaryOpen, setCashSummaryOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+
+  function openMainTab(target: 'AGENDA' | 'CASH') {
+    setTab(target);
+    navigate('/panel', { state: { mainTab: target } });
+  }
 
   function openSettings(sub: 'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR') {
     setSettingsTab(sub);
@@ -352,11 +368,15 @@ export function OwnerPanelPage() {
   useEffect(() => {
     const navState = location.state as {
       settingsTab?: 'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR';
+      mainTab?: 'AGENDA' | 'CASH';
     } | null;
     if (isSettingsRoute && navState?.settingsTab) {
       setSettingsTab(navState.settingsTab);
     }
-  }, [isSettingsRoute, location.state]);
+    if (isMainRoute && navState?.mainTab) {
+      setTab(navState.mainTab);
+    }
+  }, [isSettingsRoute, isMainRoute, location.state]);
   const [selectedDate, setSelectedDate] = useState('');
   const [cashPeriod, setCashPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
 
@@ -434,7 +454,7 @@ export function OwnerPanelPage() {
   // Staff form
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffPin, setNewStaffPin] = useState('');
-  const [newStaffComm, setNewStaffComm] = useState(50);
+  const [newStaffCommInput, setNewStaffCommInput] = useState('50');
 
   // New service form
   const [newSvcName, setNewSvcName] = useState('');
@@ -455,7 +475,7 @@ export function OwnerPanelPage() {
     id: string;
     displayName: string;
     isOwnerChair: boolean;
-    commissionPct: number;
+    commissionInput: string;
     pinCode: string;
     isActive: boolean;
   } | null>(null);
@@ -1021,6 +1041,12 @@ export function OwnerPanelPage() {
   // --- STAFF CHAIRS ---
   async function addStaffMember(e: FormEvent) {
     e.preventDefault();
+    const trimmedComm = newStaffCommInput.trim();
+    const parsedComm = trimmedComm === '' ? 0 : Number(trimmedComm);
+    if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 100) {
+      setError('La comisión debe estar entre 0% y 100%.');
+      return;
+    }
     try {
       await apiRequest(
         '/api/panel/staff',
@@ -1029,13 +1055,14 @@ export function OwnerPanelPage() {
           body: JSON.stringify({
             displayName: newStaffName,
             pinCode: newStaffPin || undefined,
-            commissionPct: Number(newStaffComm)
+            commissionPct: parsedComm
           })
         },
         true
       );
       setNewStaffName('');
       setNewStaffPin('');
+      setNewStaffCommInput('50');
       setMsg('Nueva silla / barbero agregado.');
       await loadAll();
     } catch (err) {
@@ -1056,6 +1083,12 @@ export function OwnerPanelPage() {
   async function saveEditedStaff(e: FormEvent) {
     e.preventDefault();
     if (!editingStaff) return;
+    const trimmedComm = editingStaff.commissionInput.trim();
+    const parsedComm = trimmedComm === '' ? 0 : Number(trimmedComm);
+    if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 100) {
+      setError('La comisión debe estar entre 0% y 100%.');
+      return;
+    }
     try {
       await apiRequest(
         `/api/panel/staff/${editingStaff.id}`,
@@ -1063,7 +1096,7 @@ export function OwnerPanelPage() {
           method: 'PUT',
           body: JSON.stringify({
             displayName: editingStaff.displayName.trim(),
-            commissionPct: Number(editingStaff.commissionPct),
+            commissionPct: parsedComm,
             pinCode: editingStaff.isOwnerChair ? undefined : editingStaff.pinCode.trim(),
             isActive: editingStaff.isActive
           })
@@ -1645,8 +1678,7 @@ export function OwnerPanelPage() {
   }
 
   const caps = overview.shop.capabilities;
-  const activeOpTab: 'AGENDA' | 'CASH' | 'STORE' =
-    tab === 'CASH' || tab === 'STORE' ? tab : 'AGENDA';
+  const activeOpTab: 'AGENDA' | 'CASH' = tab === 'CASH' ? 'CASH' : 'AGENDA';
   const activeProducts = products.filter((p) => p.isActive);
   const activePromotions = promotions.filter(
     (pr) => pr.isActive && (!pr.validUntil || pr.validUntil >= overview.todayGdl)
@@ -1750,8 +1782,8 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* Main Navigation — 3 Primary Tabs on /panel, compact back header on /panel/ajustes */}
-      {isSettingsRoute ? (
+      {/* Main Navigation — 2 Primary Tabs on /panel, compact back header on sub-routes */}
+      {!isMainRoute ? (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-1">
           <Link
             to="/panel"
@@ -1761,13 +1793,13 @@ export function OwnerPanelPage() {
             <span>Volver a Mi Panel</span>
           </Link>
           <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#FAFAFA] truncate">
-            Ajustes
+            {isStoreRoute ? 'Tienda' : isPromosRoute ? 'Promociones' : 'Ajustes'}
           </h1>
         </div>
       ) : (
         <nav
           aria-label="Navegación principal del panel"
-          className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-[#141417] border border-white/[0.08]"
+          className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[#141417] border border-white/[0.08]"
         >
           {(
             [
@@ -1780,8 +1812,7 @@ export function OwnerPanelPage() {
                     ? overview.pendingAppointments.length
                     : null
               },
-              { id: 'CASH' as const, label: 'Caja', icon: Wallet, badge: null },
-              { id: 'STORE' as const, label: 'Tienda', icon: ShoppingBag, badge: null }
+              { id: 'CASH' as const, label: 'Caja', icon: Wallet, badge: null }
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -1791,7 +1822,7 @@ export function OwnerPanelPage() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`min-h-[48px] px-2 sm:px-4 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-xs sm:text-sm font-semibold transition relative ${
+                className={`min-h-[52px] px-3 sm:px-4 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold transition ${
                   active
                     ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
                     : 'text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.04]'
@@ -1801,7 +1832,7 @@ export function OwnerPanelPage() {
                 <span className="truncate">{t.label}</span>
                 {t.badge !== null && (
                   <span
-                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center sm:static absolute top-1 right-1.5 ${
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center ${
                       active ? 'bg-[#0B0B0D] text-[#FFFFFF]' : 'bg-[#FFFFFF] text-[#0B0B0D]'
                     }`}
                   >
@@ -1815,7 +1846,7 @@ export function OwnerPanelPage() {
       )}
 
       {/* TAB 1: AGENDA & APPROVALS */}
-      {!isSettingsRoute && activeOpTab === 'AGENDA' && (
+      {isMainRoute && activeOpTab === 'AGENDA' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="min-w-0">
@@ -2399,7 +2430,7 @@ export function OwnerPanelPage() {
       )}
 
       {/* TAB 2: CASH REGISTER — Inverted "Cobro Rápido" on top + collapsible "Resumen y cierre" */}
-      {!isSettingsRoute && activeOpTab === 'CASH' && cashSummary && (
+      {isMainRoute && activeOpTab === 'CASH' && cashSummary && (
         <div className="space-y-4">
           {/* BLOCK 1 (TOP): Cobro Rápido in 2 taps */}
           <form
@@ -2582,10 +2613,10 @@ export function OwnerPanelPage() {
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => setTab('STORE')}
+                      onClick={() => navigate('/panel/promociones')}
                       className="min-h-[36px] text-xs font-medium text-[#9A9AA3] hover:text-[#FFFFFF] underline underline-offset-4 transition"
                     >
-                      + Administrar en Tienda
+                      + Administrar Promociones
                     </button>
                   </div>
                 </div>
@@ -2597,10 +2628,10 @@ export function OwnerPanelPage() {
                   {caps.allowPromotions ? (
                     <button
                       type="button"
-                      onClick={() => setTab('STORE')}
+                      onClick={() => navigate('/panel/promociones')}
                       className="min-h-[40px] px-4 rounded-full border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-xs font-semibold text-[#FAFAFA] transition"
                     >
-                      Crear combo en Tienda
+                      Crear combo en Promociones
                     </button>
                   ) : (
                     <p className="text-[11px] text-[#9A9AA3]/80">
@@ -2667,7 +2698,7 @@ export function OwnerPanelPage() {
                 <div className="flex justify-end">
                   <button
                     type="button"
-                    onClick={() => setTab('STORE')}
+                    onClick={() => navigate('/panel/tienda')}
                     className="min-h-[36px] text-xs font-medium text-[#9A9AA3] hover:text-[#FFFFFF] underline underline-offset-4 transition"
                   >
                     + Administrar en Tienda
@@ -3198,8 +3229,8 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* TAB 3: MI TIENDA (Productos + Stock + Promociones) */}
-      {!isSettingsRoute && activeOpTab === 'STORE' && (
+      {/* ROUTE: /panel/tienda (Productos + Stock) */}
+      {isStoreRoute && (
         <div className="space-y-5">
           {caps.maxProducts <= 0 ? (
             <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 text-center space-y-3">
@@ -3400,7 +3431,7 @@ export function OwnerPanelPage() {
                     </h2>
                     <button
                       type="button"
-                      onClick={() => setTab('CASH')}
+                      onClick={() => openMainTab('CASH')}
                       className="min-h-[36px] text-xs font-bold text-[#FAFAFA] hover:underline"
                     >
                       Ir a vender en Caja →
@@ -3553,25 +3584,42 @@ export function OwnerPanelPage() {
                   )}
                 </div>
               </div>
+            </>
+          )}
+        </div>
+      )}
 
-              {/* Combos / Promociones */}
-              <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-amber-300" />{' '}
-                    {caps.allowPromotions
-                      ? 'Promociones y Combos'
-                      : 'Promociones y Combos (Plan Pro)'}
-                  </h2>
-                  {!caps.allowPromotions && (
-                    <span className="text-xs font-bold text-amber-300 bg-amber-950/50 border border-amber-700/60 px-2.5 py-1 rounded-full">
-                      Exclusivo Plan Pro ($150/mes)
-                    </span>
-                  )}
-                </div>
+      {/* ROUTE: /panel/promociones (Combos y Promociones) */}
+      {isPromosRoute && (
+        <div className="space-y-5">
+          {!caps.allowPromotions ? (
+            <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 text-center space-y-3">
+              <Sparkles className="w-8 h-8 text-amber-300 mx-auto" />
+              <h2 className="text-base font-bold text-[#FAFAFA]">
+                Promociones y Combos (Plan Pro)
+              </h2>
+              <p className="text-xs text-[#9A9AA3] max-w-lg mx-auto">
+                Crea combos de servicio + producto con precio especial para aumentar tu ticket
+                promedio y mostrarlos en tu página pública y Caja. Exclusivo de{' '}
+                <strong className="text-[#FAFAFA]">Plan Pro ($150/mes)</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={() => openSettings('TEAM')}
+                className="min-h-[48px] px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-bold transition"
+              >
+                Ver cómo subir a Plan Pro
+              </button>
+            </div>
+          ) : (
+            <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-300" /> Promociones y Combos
+                </h2>
+              </div>
 
-                {caps.allowPromotions && (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                     <form onSubmit={addPromotion} className="lg:col-span-5 space-y-2.5 text-xs">
                       <input
                         type="text"
@@ -3670,9 +3718,7 @@ export function OwnerPanelPage() {
                       )}
                     </div>
                   </div>
-                )}
-              </div>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -3959,11 +4005,17 @@ export function OwnerPanelPage() {
                   <label className="block text-[11px] text-[#9A9AA3] mb-1">Comisión (%)</label>
                   <input
                     type="number"
+                    inputMode="numeric"
+                    required
                     min={0}
                     max={100}
-                    value={newStaffComm}
-                    onChange={(e) => setNewStaffComm(Number(e.target.value))}
-                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA]"
+                    placeholder="0 - 100"
+                    value={newStaffCommInput}
+                    onChange={(e) => setNewStaffCommInput(e.target.value.replace(/^0+(?=\d)/, ''))}
+                    onBlur={() => {
+                      if (newStaffCommInput.trim() === '') setNewStaffCommInput('0');
+                    }}
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:font-normal placeholder:text-[#9A9AA3]/60"
                   />
                 </div>
               </div>
@@ -4037,7 +4089,7 @@ export function OwnerPanelPage() {
                               id: st.id,
                               displayName: st.displayName,
                               isOwnerChair: st.isOwnerChair,
-                              commissionPct: st.commissionPct,
+                              commissionInput: String(st.commissionPct ?? 0),
                               pinCode: st.pinCode || '',
                               isActive: st.isActive
                             })
@@ -5353,14 +5405,24 @@ export function OwnerPanelPage() {
                 <label className="block font-medium text-[#9A9AA3] mb-1">Comisión (%)</label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   required
                   min={0}
                   max={100}
-                  value={editingStaff.commissionPct}
+                  placeholder="0 - 100"
+                  value={editingStaff.commissionInput}
                   onChange={(e) =>
-                    setEditingStaff({ ...editingStaff, commissionPct: Number(e.target.value) })
+                    setEditingStaff({
+                      ...editingStaff,
+                      commissionInput: e.target.value.replace(/^0+(?=\d)/, '')
+                    })
                   }
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA]"
+                  onBlur={() => {
+                    if (editingStaff.commissionInput.trim() === '') {
+                      setEditingStaff((prev) => (prev ? { ...prev, commissionInput: '0' } : prev));
+                    }
+                  }}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:font-normal placeholder:text-[#9A9AA3]/60"
                 />
               </div>
               {!editingStaff.isOwnerChair && (
