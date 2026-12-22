@@ -7,7 +7,8 @@ import {
   SlidersHorizontal,
   X,
   ArrowUpRight,
-  ChevronDown
+  ChevronDown,
+  Loader2
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { formatDistanceKm } from '../../shared/geo.js';
@@ -322,8 +323,9 @@ export function HomeSearchPage() {
     setHasPromos(false);
   }
 
-  async function loadShops() {
-    setLoading(true);
+  const requestIdRef = useRef(0);
+
+  async function loadShops(requestId: number) {
     setError('');
     try {
       const params = new URLSearchParams();
@@ -341,17 +343,23 @@ export function HomeSearchPage() {
       }
 
       const res = await apiRequest<{ shops: ShopCard[] }>(`/api/public/shops?${params.toString()}`);
+      if (requestId !== requestIdRef.current) return;
       setShops(res.shops);
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       setError(err instanceof Error ? err.message : 'No se pudieron cargar las barberías.');
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
     const timer = setTimeout(() => {
-      void loadShops();
+      void loadShops(requestId);
     }, 180);
     return () => clearTimeout(timer);
   }, [q, municipality, neighborhood, category, openToday, openSunday, hasStore, hasPromos, userCoords]);
@@ -431,6 +439,7 @@ export function HomeSearchPage() {
                   type="text"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
+                  aria-label="Buscar barbería, estética o colonia"
                   placeholder="Busca barbería, estética o colonia..."
                   className="w-full pl-11 pr-9 py-2.5 bg-transparent text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none"
                 />
@@ -623,13 +632,28 @@ export function HomeSearchPage() {
                 ))}
               </div>
 
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 transition"
-              >
-                Limpiar filtros
-              </button>
+              <div className="flex items-center gap-3">
+                {loading && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 text-xs text-[#9A9AA3]"
+                  >
+                    <Loader2
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
+                    />
+                    Actualizando...
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 transition"
+                >
+                  Limpiar filtros
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -645,9 +669,20 @@ export function HomeSearchPage() {
       <section className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="font-display text-lg font-bold tracking-tight text-[#FAFAFA]">
+            <h2
+              aria-live="polite"
+              className="font-display text-lg font-bold tracking-tight text-[#FAFAFA] inline-flex items-center gap-2"
+            >
+              {loading && (
+                <Loader2
+                  aria-hidden="true"
+                  className="w-4 h-4 text-[#9A9AA3] animate-spin motion-reduce:animate-none shrink-0"
+                />
+              )}
               {loading
-                ? 'Buscando locales...'
+                ? shops.length > 0
+                  ? 'Actualizando resultados...'
+                  : 'Buscando locales...'
                 : `${shops.length} negocio${shops.length === 1 ? '' : 's'} disponible${shops.length === 1 ? '' : 's'}`}
             </h2>
             {userCoords && (
@@ -675,28 +710,45 @@ export function HomeSearchPage() {
           </div>
         )}
 
-        {!loading && shops.length === 0 && (
-          <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-3">
-            <div className="font-display text-base font-bold text-[#FAFAFA]">
-              No encontramos locales con esos filtros
+        {!loading && shops.length === 0 && (() => {
+          const trimmedQuery = q.trim();
+          const isTextOnlySearch = Boolean(trimmedQuery) && activeFiltersCount === 0;
+          const isCombinedSearch = Boolean(trimmedQuery) && activeFiltersCount > 0;
+          const emptyTitle = isTextOnlySearch
+            ? `No encontramos negocios para '${trimmedQuery}' — intenta con otro nombre o colonia`
+            : isCombinedSearch
+              ? `No encontramos negocios para '${trimmedQuery}' con esos filtros`
+              : 'No encontramos locales con esos filtros';
+          const emptySubtitle = isTextOnlySearch
+            ? 'Revisa la ortografía o explora todos los locales disponibles en la ZMG.'
+            : isCombinedSearch
+              ? 'Prueba quitando algunos filtros o buscando otro nombre o colonia.'
+              : 'Prueba cambiando la colonia o quitando el filtro de lugares hoy.';
+          const emptyActionLabel = isTextOnlySearch
+            ? 'Limpiar búsqueda'
+            : isCombinedSearch
+              ? 'Limpiar búsqueda y filtros'
+              : 'Limpiar filtros';
+
+          return (
+            <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-3">
+              <div className="font-display text-base font-bold text-[#FAFAFA]">{emptyTitle}</div>
+              <p className="text-sm text-[#9A9AA3]">{emptySubtitle}</p>
+              {(activeFiltersCount > 0 || trimmedQuery) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQ('');
+                    clearFilters();
+                  }}
+                  className="inline-flex items-center px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition"
+                >
+                  {emptyActionLabel}
+                </button>
+              )}
             </div>
-            <p className="text-sm text-[#9A9AA3]">
-              Prueba cambiando la colonia o quitando el filtro de lugares hoy.
-            </p>
-            {(activeFiltersCount > 0 || q.trim()) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQ('');
-                  clearFilters();
-                }}
-                className="inline-flex items-center px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition"
-              >
-                Limpiar filtros
-              </button>
-            )}
-          </div>
-        )}
+          );
+        })()}
 
         {loading && shops.length === 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -716,11 +768,14 @@ export function HomeSearchPage() {
           </div>
         ) : (
           <div
-            className={
+            aria-busy={loading}
+            className={`${
               shops.length <= 2
                 ? 'grid grid-cols-1 md:grid-cols-2 gap-8'
                 : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8'
-            }
+            } transition-opacity duration-200 motion-reduce:transition-none ${
+              loading ? 'opacity-60' : 'opacity-100'
+            }`}
           >
             {shops.map((shop) => (
               <ShopCatalogCard key={shop.id} shop={shop} reducedMotion={reducedMotion} />

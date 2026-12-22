@@ -272,6 +272,15 @@ export function ShopProfilePage() {
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [closedReason, setClosedReason] = useState('NONE');
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [autoSkippedToday, setAutoSkippedToday] = useState(false);
+  const autoAdvancePendingRef = useRef(true);
+  const prefetchedSlotsRef = useRef<{ key: string; slots: SlotItem[]; closedReason: string } | null>(null);
+  const shopContextRef = useRef<{ todayGdl: string; schedules: ScheduleItem[]; shop: ShopDetail | null }>({
+    todayGdl: '',
+    schedules: [],
+    shop: null
+  });
+  shopContextRef.current = { todayGdl, schedules, shop };
 
   // Client session state
   const [clientMe, setClientMe] = useState<ClientMe | null>(null);
@@ -486,8 +495,17 @@ export function ShopProfilePage() {
 
   useEffect(() => {
     if (!slug) return;
+    let cancelled = false;
     setLoading(true);
     setError('');
+    setSelectedServiceId('');
+    setSelectedStaffId('');
+    setSelectedDate('');
+    setSelectedTime('');
+    setSlots([]);
+    setAutoSkippedToday(false);
+    autoAdvancePendingRef.current = true;
+    prefetchedSlotsRef.current = null;
     setSelectedPromoId('');
     setProductCart({});
     apiRequest<{
@@ -501,6 +519,7 @@ export function ShopProfilePage() {
       todayGdl: string;
     }>(`/api/public/shops/${encodeURIComponent(slug)}`)
       .then((res) => {
+        if (cancelled) return;
         setShop(res.shop);
         setServices(res.services);
         setProducts(res.products || []);
@@ -519,32 +538,117 @@ export function ShopProfilePage() {
         setSelectedDate(firstOpen ? firstOpen.date : res.todayGdl);
       })
       .catch((err) => {
+        if (cancelled) return;
         setError(err instanceof Error ? err.message : 'No pudimos abrir este perfil.');
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (cancelled) return;
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   useEffect(() => {
     if (!slug || !selectedDate || !selectedServiceId) return;
+    const currentSlug = slug;
+    const currentServiceId = selectedServiceId;
+    const currentStaffId = selectedStaffId;
+    const currentKey = `${currentSlug}|${selectedDate}|${currentServiceId}|${currentStaffId}`;
+
+    if (prefetchedSlotsRef.current && prefetchedSlotsRef.current.key === currentKey) {
+      const cached = prefetchedSlotsRef.current;
+      prefetchedSlotsRef.current = null;
+      setSlots(cached.slots);
+      setClosedReason(cached.closedReason);
+      setSelectedTime('');
+      setSlotsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
     setSlotsLoading(true);
     setSelectedTime('');
-    const params = new URLSearchParams({
-      date: selectedDate,
-      serviceId: selectedServiceId
-    });
-    if (selectedStaffId) params.set('staffId', selectedStaffId);
 
-    apiRequest<{ slots: SlotItem[]; closedReason: string }>(
-      `/api/public/shops/${encodeURIComponent(slug)}/slots?${params.toString()}`
-    )
-      .then((res) => {
+    const fetchSlotsForDate = async (dateStr: string) => {
+      const params = new URLSearchParams({
+        date: dateStr,
+        serviceId: currentServiceId
+      });
+      if (currentStaffId) params.set('staffId', currentStaffId);
+      return apiRequest<{ slots: SlotItem[]; closedReason: string }>(
+        `/api/public/shops/${encodeURIComponent(currentSlug)}/slots?${params.toString()}`
+      );
+    };
+
+    void (async () => {
+      try {
+        const res = await fetchSlotsForDate(selectedDate);
+        if (cancelled) return;
+
+        if (res.slots.length > 0) {
+          autoAdvancePendingRef.current = false;
+          setSlots(res.slots);
+          setClosedReason(res.closedReason);
+          return;
+        }
+
+        if (autoAdvancePendingRef.current) {
+          autoAdvancePendingRef.current = false;
+          const {
+            todayGdl: currentToday,
+            schedules: currentSchedules,
+            shop: currentShop
+          } = shopContextRef.current;
+
+          if (currentToday) {
+            const candidates = getUpcomingDates(currentToday, 14).filter(
+              (d) =>
+                d.date > selectedDate &&
+                !isShopClosedOnDate(d.date, currentToday, currentSchedules, currentShop)
+            );
+            for (const cand of candidates) {
+              try {
+                const candRes = await fetchSlotsForDate(cand.date);
+                if (cancelled) return;
+                if (candRes.slots.length > 0) {
+                  prefetchedSlotsRef.current = {
+                    key: `${currentSlug}|${cand.date}|${currentServiceId}|${currentStaffId}`,
+                    slots: candRes.slots,
+                    closedReason: candRes.closedReason
+                  };
+                  setSlots(candRes.slots);
+                  setClosedReason(candRes.closedReason);
+                  if (selectedDate === currentToday) {
+                    setAutoSkippedToday(true);
+                  }
+                  setSelectedDate(cand.date);
+                  return;
+                }
+              } catch {
+                if (cancelled) return;
+              }
+            }
+          }
+        }
+
         setSlots(res.slots);
         setClosedReason(res.closedReason);
-      })
-      .catch(() => {
-        setSlots([]);
-      })
-      .finally(() => setSlotsLoading(false));
+      } catch {
+        if (!cancelled) {
+          setSlots([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setSlotsLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [slug, selectedDate, selectedServiceId, selectedStaffId]);
 
   const selectedService = services.find((s) => s.id === selectedServiceId);
@@ -555,6 +659,9 @@ export function ShopProfilePage() {
         isClosed: isShopClosedOnDate(dc.date, todayGdl, schedules, shop)
       }))
     : [];
+  const nextOpenDate = dateChips.find((dc) => !dc.isClosed && dc.date > selectedDate) || null;
+  const tomorrowDate = dateChips[1]?.date || '';
+  const todayDow = todayGdl ? getDayOfWeekUtc(todayGdl) : -1;
 
   const cartItems = Object.entries(productCart)
     .filter(([, qty]) => qty > 0)
@@ -785,6 +892,14 @@ export function ShopProfilePage() {
       : galleryPhotos.length === 2
         ? 'grid-cols-2'
         : 'grid-cols-3';
+
+  let stepCursor = 1;
+  const serviceStepNum = stepCursor++;
+  const productsStepNum = products.length > 0 ? stepCursor++ : null;
+  const staffStepNum = staff.length > 1 ? stepCursor++ : null;
+  const dateStepNum = stepCursor++;
+  const slotsStepNum = stepCursor++;
+  const accountStepNum = stepCursor++;
 
   return (
     <div
@@ -1102,11 +1217,11 @@ export function ShopProfilePage() {
           </section>
         )}
 
-        {/* Step 1: Service */}
+        {/* Step: Service */}
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
-              <Scissors className="w-4 h-4 text-neutral-400" /> 1. Elige el servicio
+              <Scissors className="w-4 h-4 text-neutral-400" /> {serviceStepNum}. Elige el servicio
             </h2>
             <span className="text-xs text-neutral-500 tabular-nums">
               {services.length} {services.length === 1 ? 'opción' : 'opciones'}
@@ -1176,9 +1291,9 @@ export function ShopProfilePage() {
           <section className="space-y-4 pt-8 border-t border-white/[0.08]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-neutral-400" /> Aparta productos
+                <ShoppingBag className="w-4 h-4 text-neutral-400" /> {productsStepNum}. Aparta productos
               </h2>
-              <span className="text-xs text-neutral-500">Pagas en el local</span>
+              <span className="text-xs text-neutral-500">Opcional · Pagas en el local</span>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -1234,15 +1349,22 @@ export function ShopProfilePage() {
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center justify-between gap-1.5 flex-wrap pt-0.5">
-                          <div className="text-sm font-bold text-white tabular-nums">
-                            ${prod.priceMxn} <span className="text-[11px] font-medium text-neutral-400">MXN</span>
+                        <div className="space-y-1.5 pt-0.5">
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                            <div className="text-sm font-bold text-white tabular-nums">
+                              ${prod.priceMxn}{' '}
+                              <span className="text-[11px] font-medium text-neutral-400">MXN</span>
+                            </div>
+                            {includedInCombo && (
+                              <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
+                                Incluido en combo
+                              </span>
+                            )}
                           </div>
-                          {includedInCombo && (
-                            <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
-                              Incluido en combo
-                            </span>
-                          )}
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-neutral-400 group-hover:text-white underline underline-offset-2 decoration-white/25 group-hover:decoration-white/70 transition">
+                            Ver detalle
+                            <ChevronRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+                          </span>
                         </div>
                       </div>
                     </button>
@@ -1293,7 +1415,7 @@ export function ShopProfilePage() {
         {staff.length > 1 && (
           <section className="space-y-3 pt-8 border-t border-white/[0.08]">
             <h2 className="text-base font-bold tracking-tight text-white">
-              Con quién te atiendes
+              {staffStepNum}. Con quién te atiendes
             </h2>
             <div className="flex flex-wrap gap-2">
               {staff.map((st) => {
@@ -1317,11 +1439,11 @@ export function ShopProfilePage() {
           </section>
         )}
 
-        {/* Step 2: Date Carousel */}
+        {/* Step: Date Carousel */}
         <section className="space-y-3 pt-8 border-t border-white/[0.08]">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-neutral-400" /> 2. Elige el día
+              <Calendar className="w-4 h-4 text-neutral-400" /> {dateStepNum}. Elige el día
             </h2>
             <div className="hidden sm:flex items-center gap-1.5">
               <button
@@ -1354,7 +1476,15 @@ export function ShopProfilePage() {
                   key={dc.date}
                   type="button"
                   disabled={dc.isClosed}
-                  onClick={dc.isClosed ? undefined : () => setSelectedDate(dc.date)}
+                  onClick={
+                    dc.isClosed
+                      ? undefined
+                      : () => {
+                          autoAdvancePendingRef.current = false;
+                          setAutoSkippedToday(false);
+                          setSelectedDate(dc.date);
+                        }
+                  }
                   className={`shrink-0 snap-start w-[calc((100%-30px)/4)] sm:w-[calc((100%-40px)/5)] md:w-[calc((100%-50px)/6)] rounded-2xl border py-3 px-2 min-h-[72px] flex flex-col items-center justify-center text-center transition ${
                     dc.isClosed
                       ? 'bg-[#141417]/40 text-neutral-500 border-white/[0.05] opacity-40 cursor-not-allowed'
@@ -1380,20 +1510,42 @@ export function ShopProfilePage() {
           </div>
         </section>
 
-        {/* Step 3: Time Slots */}
+        {/* Step: Time Slots */}
         <section className="space-y-3 pt-8 border-t border-white/[0.08]">
           <h2 className="text-base font-bold tracking-tight text-white">
-            3. Horarios disponibles
+            {slotsStepNum}. Horarios disponibles
           </h2>
+          {autoSkippedToday && !slotsLoading && slots.length > 0 && (
+            <p className="text-xs text-neutral-400">
+              Hoy ya no tiene horarios disponibles — mostramos el próximo día libre.
+            </p>
+          )}
           {slotsLoading ? (
             <div className="text-xs text-neutral-400 py-3">Calculando espacios libres...</div>
           ) : slots.length === 0 ? (
-            <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] text-xs text-neutral-400">
-              {closedReason === 'CLOSED_TODAY_OVERRIDE'
-                ? 'El barbero cerró agenda por el resto del día de hoy. Prueba seleccionando mañana.'
-                : closedReason === 'SCHEDULE_CLOSED'
-                  ? 'Este negocio no abre este día de la semana. Elige otro día arriba.'
-                  : 'Ya no quedan horarios disponibles este día. Selecciona otro día en el calendario.'}
+            <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-neutral-400">
+                {closedReason === 'CLOSED_TODAY_OVERRIDE'
+                  ? 'El barbero cerró agenda por el resto del día de hoy. Prueba seleccionando mañana.'
+                  : closedReason === 'SCHEDULE_CLOSED'
+                    ? 'Este negocio no abre este día de la semana. Elige otro día arriba.'
+                    : 'Ya no quedan horarios disponibles este día. Selecciona otro día en el calendario.'}
+              </p>
+              {nextOpenDate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    autoAdvancePendingRef.current = false;
+                    setAutoSkippedToday(false);
+                    setSelectedDate(nextOpenDate.date);
+                  }}
+                  className="self-start sm:self-auto shrink-0 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] px-4 py-2 text-xs font-semibold transition cursor-pointer"
+                >
+                  {nextOpenDate.date === tomorrowDate
+                    ? 'Ver horarios de mañana'
+                    : `Ver horarios del ${nextOpenDate.label} ${nextOpenDate.sub}`}
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
@@ -1418,11 +1570,11 @@ export function ShopProfilePage() {
           )}
         </section>
 
-        {/* Step 4: Client Account Session */}
+        {/* Step: Client Account Session */}
         <section className="space-y-4 pt-8 border-t border-white/[0.08]">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-base font-bold tracking-tight text-white">
-              4. Tu cuenta de cliente
+              {accountStepNum}. Tu cuenta de cliente
             </h2>
             <span className="text-xs text-neutral-500">
               Para confirmaciones y sumar visitas
@@ -1665,24 +1817,34 @@ export function ShopProfilePage() {
       {/* Weekly Hours Summary */}
       <section className="pt-8 border-t border-white/[0.08] text-xs space-y-3">
         <h3 className="text-sm font-bold tracking-tight text-white">Horario habitual</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 text-neutral-400">
-          {schedules.map((sc) => (
-            <div
-              key={sc.day_of_week}
-              className="flex items-center justify-between gap-4 py-2.5 border-b border-white/[0.08]"
-            >
-              <span className="font-medium text-white">{DAY_NAMES_ES[sc.day_of_week]}</span>
-              <span
-                className={`shrink-0 tabular-nums ${
-                  sc.is_closed ? 'text-neutral-600' : 'text-neutral-400'
-                }`}
+        <div className="rounded-2xl bg-[#141417] border border-white/[0.08] divide-y divide-white/[0.08] px-4 sm:px-5 text-neutral-400">
+          {schedules.map((sc) => {
+            const isToday = todayDow === sc.day_of_week;
+            return (
+              <div
+                key={sc.day_of_week}
+                className="flex items-center justify-between gap-4 py-2.5"
               >
-                {sc.is_closed
-                  ? 'Cerrado'
-                  : `${formatTime12(sc.open_time)} – ${formatTime12(sc.close_time)}`}
-              </span>
-            </div>
-          ))}
+                <span className="font-medium text-white inline-flex items-center gap-2">
+                  <span>{DAY_NAMES_ES[sc.day_of_week]}</span>
+                  {isToday && (
+                    <span className="rounded-full bg-white/10 border border-white/15 px-2 py-0.5 text-[10px] font-semibold text-neutral-200">
+                      Hoy
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`shrink-0 tabular-nums ${
+                    sc.is_closed ? 'text-neutral-600' : 'text-neutral-400'
+                  }`}
+                >
+                  {sc.is_closed
+                    ? 'Cerrado'
+                    : `${formatTime12(sc.open_time)} – ${formatTime12(sc.close_time)}`}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </section>
 
