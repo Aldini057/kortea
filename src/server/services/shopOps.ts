@@ -459,11 +459,63 @@ export async function applyAppointmentDecisionOp(params: {
   throw new HttpError(400, 'Acción no válida.');
 }
 
+export async function getTodayActiveAppointmentsSummaryOp(
+  db: D1Database,
+  shopId: string
+): Promise<{
+  todayGdl: string;
+  isClosedRestOfToday: boolean;
+  activeCount: number;
+  confirmedCount: number;
+  pendingCount: number;
+}> {
+  const nowGdl = getGdlNow();
+  await expireStalePendingAppointments(db, shopId);
+
+  const [shopRes, countsRes] = await Promise.all([
+    query<{ closed_today_override: string | null }>(
+      db,
+      `SELECT closed_today_override FROM shops WHERE id = ? LIMIT 1`,
+      [shopId]
+    ),
+    query<{
+      active_count: number;
+      confirmed_count: number | null;
+      pending_count: number | null;
+    }>(
+      db,
+      `SELECT
+         COUNT(*) AS active_count,
+         SUM(CASE WHEN status = 'CONFIRMED' THEN 1 ELSE 0 END) AS confirmed_count,
+         SUM(CASE WHEN status IN ('PENDING', 'COUNTER_PROPOSED') THEN 1 ELSE 0 END) AS pending_count
+       FROM appointments
+       WHERE shop_id = ?
+         AND appointment_date = ?
+         AND status IN ('PENDING', 'CONFIRMED', 'COUNTER_PROPOSED')`,
+      [shopId, nowGdl.date]
+    )
+  ]);
+
+  const row = countsRes.rows[0];
+  return {
+    todayGdl: nowGdl.date,
+    isClosedRestOfToday: shopRes.rows[0]?.closed_today_override === nowGdl.date,
+    activeCount: Number(row?.active_count || 0),
+    confirmedCount: Number(row?.confirmed_count || 0),
+    pendingCount: Number(row?.pending_count || 0)
+  };
+}
+
 export async function setShopClosedTodayOp(
   db: D1Database,
   shopId: string,
-  mode: 'TOGGLE' | 'CLOSE' | 'OPEN'
-): Promise<{ isClosedRestOfToday: boolean; todayGdl: string }> {
+  mode: 'TOGGLE' | 'CLOSE' | 'OPEN',
+  options?: { cancelTodayAppointments?: boolean }
+): Promise<{
+  isClosedRestOfToday: boolean;
+  todayGdl: string;
+  cancelledAppointmentsCount: number;
+}> {
   const nowGdl = getGdlNow();
   const shopRes = await query<{ closed_today_override: string | null }>(
     db,
@@ -473,10 +525,42 @@ export async function setShopClosedTodayOp(
   const currentlyClosed = shopRes.rows[0]?.closed_today_override === nowGdl.date;
   const nextClosed =
     mode === 'CLOSE' ? true : mode === 'OPEN' ? false : !currentlyClosed;
+
+  if (nextClosed && options?.cancelTodayAppointments) {
+    await expireStalePendingAppointments(db, shopId);
+    const batchRes = await db.batch([
+      db.prepare(`UPDATE shops SET closed_today_override = ? WHERE id = ?`).bind(
+        nowGdl.date,
+        shopId
+      ),
+      db
+        .prepare(
+          `UPDATE appointments
+           SET status = 'CANCELLED',
+               rejection_reason = COALESCE(NULLIF(rejection_reason, ''), ?),
+               responded_at = ?
+           WHERE shop_id = ?
+             AND appointment_date = ?
+             AND status IN ('PENDING', 'CONFIRMED', 'COUNTER_PROPOSED')`
+        )
+        .bind('Cierre de emergencia del negocio por hoy.', nowIso(), shopId, nowGdl.date)
+    ]);
+    const cancelledAppointmentsCount = Number(batchRes[1]?.meta?.changes ?? 0);
+    return {
+      isClosedRestOfToday: true,
+      todayGdl: nowGdl.date,
+      cancelledAppointmentsCount
+    };
+  }
+
   const nextValue = nextClosed ? nowGdl.date : null;
 
   await query(db, `UPDATE shops SET closed_today_override = ? WHERE id = ?`, [nextValue, shopId]);
-  return { isClosedRestOfToday: nextClosed, todayGdl: nowGdl.date };
+  return {
+    isClosedRestOfToday: nextClosed,
+    todayGdl: nowGdl.date,
+    cancelledAppointmentsCount: 0
+  };
 }
 
 export async function getCashSummaryOp(

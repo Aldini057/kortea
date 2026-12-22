@@ -11,6 +11,7 @@ import {
   completeAppointmentOp,
   expireStalePendingAppointments,
   getCashSummaryOp,
+  getTodayActiveAppointmentsSummaryOp,
   HttpError,
   recordCartSaleOp,
   recordExpenseOp,
@@ -618,13 +619,39 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     }
   });
 
+  app.get('/api/panel/close-today-summary', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const summary = await getTodayActiveAppointmentsSummaryOp(c.env.DB, auth.shopId!);
+    return c.json(summary);
+  });
+
   app.post('/api/panel/toggle-close-today', async (c) => {
     const authRes = await requireOwnerAuth(c);
     if (!authRes.ok) return authRes.res;
     const auth = authRes.auth;
 
-    const result = await setShopClosedTodayOp(c.env.DB, auth.shopId!, 'TOGGLE');
-    return c.json({ isClosedRestOfToday: result.isClosedRestOfToday });
+    const body = (await c.req.json().catch(() => ({}))) as {
+      cancelTodayAppointments?: boolean;
+      mode?: 'TOGGLE' | 'CLOSE' | 'OPEN';
+    };
+    const cancelTodayAppointments = Boolean(body.cancelTodayAppointments);
+    const mode: 'TOGGLE' | 'CLOSE' | 'OPEN' =
+      body.mode === 'CLOSE' || body.mode === 'OPEN'
+        ? body.mode
+        : cancelTodayAppointments
+          ? 'CLOSE'
+          : 'TOGGLE';
+
+    const result = await setShopClosedTodayOp(c.env.DB, auth.shopId!, mode, {
+      cancelTodayAppointments
+    });
+    return c.json({
+      isClosedRestOfToday: result.isClosedRestOfToday,
+      cancelledAppointmentsCount: result.cancelledAppointmentsCount
+    });
   });
 
   app.put('/api/panel/profile', async (c) => {

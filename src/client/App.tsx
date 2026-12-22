@@ -13,6 +13,7 @@ import { AdminPanelPage } from './pages/AdminPanelPage.js';
 import { LegalPage } from './pages/LegalPage.js';
 import { registerKorteaServiceWorker } from './pwa.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
+import { CloseTodayModal, type CloseTodaySummary } from '../components/CloseTodayModal.js';
 import {
   apiRequest,
   clearAllSessions,
@@ -139,19 +140,73 @@ function AppHeader({
   ownerShop,
   ownerToggleBusy,
   onToggleCloseToday,
+  onSyncClosedToday,
   onOwnerLogout
 }: {
   sessionRole: SessionRole;
   alertsCount: number;
   ownerShop: OwnerShopSummary | null;
   ownerToggleBusy: boolean;
-  onToggleCloseToday: () => Promise<void>;
+  onToggleCloseToday: (opts?: {
+    mode?: 'TOGGLE' | 'CLOSE' | 'OPEN';
+    cancelTodayAppointments?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    isClosedRestOfToday?: boolean;
+    cancelledAppointmentsCount?: number;
+  }>;
+  onSyncClosedToday: (isClosedRestOfToday: boolean) => void;
   onOwnerLogout: () => void;
 }) {
   const { pathname } = useLocation();
   const [ownerMenuOpen, setOwnerMenuOpen] = useState(false);
   const [closeTodayConfirmOpen, setCloseTodayConfirmOpen] = useState(false);
+  const [closeTodaySummary, setCloseTodaySummary] = useState<CloseTodaySummary | null>(null);
+  const [closeTodaySummaryLoading, setCloseTodaySummaryLoading] = useState(false);
+  const [closeTodaySummaryError, setCloseTodaySummaryError] = useState('');
+  const [closeTodayActionError, setCloseTodayActionError] = useState('');
+  const [closeTodaySubmittingMode, setCloseTodaySubmittingMode] = useState<
+    'pause' | 'cancel-all' | null
+  >(null);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const ownerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const loadCloseTodaySummary = useCallback(async (isActive: () => boolean) => {
+    setCloseTodaySummaryLoading(true);
+    setCloseTodaySummaryError('');
+    setCloseTodayActionError('');
+    try {
+      const res = await apiRequest<CloseTodaySummary>(
+        '/api/panel/close-today-summary',
+        {},
+        'owner'
+      );
+      if (!isActive()) return;
+      if (res.isClosedRestOfToday) {
+        onSyncClosedToday(true);
+        setCloseTodayConfirmOpen(false);
+        return;
+      }
+      setCloseTodaySummary(res);
+    } catch (err) {
+      if (!isActive()) return;
+      setCloseTodaySummaryError(
+        err instanceof Error ? err.message : 'No se pudo consultar tus citas de hoy.'
+      );
+    } finally {
+      if (isActive()) setCloseTodaySummaryLoading(false);
+    }
+  }, [onSyncClosedToday]);
+
+  useEffect(() => {
+    if (!closeTodayConfirmOpen) return;
+    let active = true;
+    void loadCloseTodaySummary(() => active);
+    return () => {
+      active = false;
+    };
+  }, [closeTodayConfirmOpen, loadCloseTodaySummary]);
 
   useEffect(() => {
     setOwnerMenuOpen(false);
@@ -160,6 +215,8 @@ function AppHeader({
   useEffect(() => {
     if (sessionRole !== 'owner') {
       setOwnerMenuOpen(false);
+      setCloseTodayConfirmOpen(false);
+      setLogoutConfirmOpen(false);
     }
   }, [sessionRole]);
 
@@ -383,9 +440,14 @@ function AppHeader({
                       disabled={ownerToggleBusy || !ownerShop}
                       onClick={() => {
                         if (ownerShop?.isClosedRestOfToday) {
-                          void onToggleCloseToday().finally(() => setOwnerMenuOpen(false));
+                          void onToggleCloseToday({ mode: 'OPEN' }).finally(() =>
+                            setOwnerMenuOpen(false)
+                          );
                         } else {
                           setOwnerMenuOpen(false);
+                          setCloseTodaySummary(null);
+                          setCloseTodaySummaryError('');
+                          setCloseTodayActionError('');
                           setCloseTodayConfirmOpen(true);
                         }
                       }}
@@ -412,7 +474,7 @@ function AppHeader({
                       role="menuitem"
                       onClick={() => {
                         setOwnerMenuOpen(false);
-                        onOwnerLogout();
+                        setLogoutConfirmOpen(true);
                       }}
                       className="min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium text-left text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition"
                     >
@@ -447,19 +509,72 @@ function AppHeader({
         </nav>
       </div>
 
-      <ConfirmModal
+      <CloseTodayModal
         open={closeTodayConfirmOpen}
-        variant="danger"
-        title="¿Cerrar reservas por hoy?"
-        summaryItems={ownerShop ? [{ label: 'Negocio', value: ownerShop.name }] : undefined}
-        warningText="Se bloquearán las reservas nuevas por el resto del día de hoy. Tus citas ya confirmadas se mantienen en agenda y puedes reabrir desde este menú."
-        confirmLabel="Sí, cerrar por hoy"
-        loading={ownerToggleBusy}
-        onConfirm={async () => {
-          await onToggleCloseToday();
-          setCloseTodayConfirmOpen(false);
+        shopName={ownerShop?.name}
+        summary={closeTodaySummary}
+        loadingSummary={closeTodaySummaryLoading}
+        summaryError={closeTodaySummaryError}
+        actionError={closeTodayActionError}
+        submittingMode={closeTodaySubmittingMode}
+        onRetrySummary={() => void loadCloseTodaySummary(() => true)}
+        onPauseNewBookings={async () => {
+          setCloseTodayActionError('');
+          setCloseTodaySubmittingMode('pause');
+          try {
+            const res = await onToggleCloseToday({
+              mode: 'CLOSE',
+              cancelTodayAppointments: false
+            });
+            if (res.ok) {
+              setCloseTodayConfirmOpen(false);
+            } else {
+              setCloseTodayActionError(
+                res.error || 'No se pudo cerrar el negocio por hoy.'
+              );
+            }
+          } finally {
+            setCloseTodaySubmittingMode(null);
+          }
         }}
-        onCancel={() => setCloseTodayConfirmOpen(false)}
+        onCloseAndCancelToday={async () => {
+          setCloseTodayActionError('');
+          setCloseTodaySubmittingMode('cancel-all');
+          try {
+            const res = await onToggleCloseToday({
+              mode: 'CLOSE',
+              cancelTodayAppointments: true
+            });
+            if (res.ok) {
+              setCloseTodayConfirmOpen(false);
+            } else {
+              setCloseTodayActionError(
+                res.error || 'No se pudo cerrar y cancelar las citas de hoy.'
+              );
+            }
+          } finally {
+            setCloseTodaySubmittingMode(null);
+          }
+        }}
+        onCancel={() => {
+          if (closeTodaySubmittingMode === null) {
+            setCloseTodayConfirmOpen(false);
+          }
+        }}
+      />
+
+      <ConfirmModal
+        open={logoutConfirmOpen}
+        variant="confirm"
+        title="¿Cerrar sesión?"
+        warningText="Tendrás que volver a iniciar sesión para acceder a tu cuenta."
+        cancelLabel="Cancelar"
+        confirmLabel="Sí, cerrar sesión"
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          onOwnerLogout();
+        }}
+        onCancel={() => setLogoutConfirmOpen(false)}
       />
     </header>
   );
@@ -541,29 +656,73 @@ function AppShell() {
     }
   }, []);
 
-  const handleToggleCloseToday = useCallback(async () => {
-    if (!getAuthToken()) return;
-    setOwnerToggleBusy(true);
-    try {
-      const res = await apiRequest<{ isClosedRestOfToday: boolean }>(
-        '/api/panel/toggle-close-today',
-        { method: 'POST' },
-        'owner'
-      );
-      setOwnerShop((prev) =>
-        prev ? { ...prev, isClosedRestOfToday: res.isClosedRestOfToday } : prev
-      );
-      window.dispatchEvent(
-        new CustomEvent('kortea-shop-updated', {
-          detail: { isClosedRestOfToday: res.isClosedRestOfToday, source: 'header' }
-        })
-      );
-    } catch {
-      // ignore cleanly
-    } finally {
-      setOwnerToggleBusy(false);
-    }
+  const handleSyncClosedToday = useCallback((isClosedRestOfToday: boolean) => {
+    setOwnerShop((prev) =>
+      prev ? { ...prev, isClosedRestOfToday } : prev
+    );
   }, []);
+
+  const handleToggleCloseToday = useCallback(
+    async (opts?: {
+      mode?: 'TOGGLE' | 'CLOSE' | 'OPEN';
+      cancelTodayAppointments?: boolean;
+    }): Promise<{
+      ok: boolean;
+      error?: string;
+      isClosedRestOfToday?: boolean;
+      cancelledAppointmentsCount?: number;
+    }> => {
+      if (!getAuthToken()) {
+        return { ok: false, error: 'Tu sesión expiró. Inicia sesión nuevamente.' };
+      }
+      setOwnerToggleBusy(true);
+      try {
+        const res = await apiRequest<{
+          isClosedRestOfToday: boolean;
+          cancelledAppointmentsCount?: number;
+        }>(
+          '/api/panel/toggle-close-today',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              mode: opts?.mode,
+              cancelTodayAppointments: Boolean(opts?.cancelTodayAppointments)
+            })
+          },
+          'owner'
+        );
+        const cancelledAppointmentsCount = Number(res.cancelledAppointmentsCount ?? 0);
+        setOwnerShop((prev) =>
+          prev ? { ...prev, isClosedRestOfToday: res.isClosedRestOfToday } : prev
+        );
+        window.dispatchEvent(
+          new CustomEvent('kortea-shop-updated', {
+            detail: {
+              isClosedRestOfToday: res.isClosedRestOfToday,
+              cancelledAppointmentsCount,
+              source: 'header'
+            }
+          })
+        );
+        return {
+          ok: true,
+          isClosedRestOfToday: res.isClosedRestOfToday,
+          cancelledAppointmentsCount
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo actualizar el estado del negocio.'
+        };
+      } finally {
+        setOwnerToggleBusy(false);
+      }
+    },
+    []
+  );
 
   const handleOwnerLogout = useCallback(() => {
     clearAllSessions();
@@ -678,6 +837,7 @@ function AppShell() {
         ownerShop={ownerShop}
         ownerToggleBusy={ownerToggleBusy}
         onToggleCloseToday={handleToggleCloseToday}
+        onSyncClosedToday={handleSyncClosedToday}
         onOwnerLogout={handleOwnerLogout}
       />
 

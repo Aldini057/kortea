@@ -659,14 +659,29 @@ export function OwnerPanelPage() {
 
   useEffect(() => {
     const onShopUpdated = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ isClosedRestOfToday?: boolean; source?: string }>).detail;
+      const detail = (
+        ev as CustomEvent<{
+          isClosedRestOfToday?: boolean;
+          cancelledAppointmentsCount?: number;
+          source?: string;
+        }>
+      ).detail;
       if (detail?.source === 'panel') return;
       if (typeof detail?.isClosedRestOfToday === 'boolean') {
-        setMsg(
-          detail.isClosedRestOfToday
-            ? 'Agenda cerrada por el resto de hoy. Mañana abre normal.'
-            : 'Reabriste tu agenda para hoy.'
-        );
+        const cancelledCount = detail.cancelledAppointmentsCount ?? 0;
+        if (detail.isClosedRestOfToday && cancelledCount > 0) {
+          setMsg(
+            `Agenda cerrada por el resto de hoy y se cancelaron ${cancelledCount} ${
+              cancelledCount === 1 ? 'cita pendiente' : 'citas pendientes'
+            } de hoy.`
+          );
+        } else if (detail.isClosedRestOfToday) {
+          setMsg(
+            'Agenda cerrada por el resto de hoy. Tus citas ya agendadas se mantienen intactas.'
+          );
+        } else {
+          setMsg('Reabriste tu agenda para hoy.');
+        }
       }
       void loadAllRef.current();
     };

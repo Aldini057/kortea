@@ -830,7 +830,17 @@ export function StaffChairPage() {
 
         <button
           type="button"
-          onClick={logout}
+          onClick={() =>
+            setPendingConfirm({
+              variant: 'confirm',
+              title: '¿Cerrar sesión?',
+              warningText: 'Tendrás que volver a iniciar sesión para acceder a tu cuenta.',
+              confirmLabel: 'Sí, cerrar sesión',
+              action: async () => {
+                logout();
+              }
+            })
+          }
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition"
         >
           <LogOut className="w-3.5 h-3.5" /> Salir de silla

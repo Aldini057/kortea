@@ -94,6 +94,7 @@ export function ClientDashboardPage() {
     date: string;
     startTime: string;
   } | null>(null);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   async function loadDashboard() {
     if (!getClientToken()) {
@@ -273,7 +274,7 @@ export function ClientDashboardPage() {
             </Link>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => setLogoutConfirmOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition"
             >
               <LogOut className="w-3.5 h-3.5" /> Salir
@@ -636,6 +637,20 @@ export function ClientDashboardPage() {
           }
         }}
         onCancel={() => setCancelTarget(null)}
+      />
+
+      <ConfirmModal
+        open={logoutConfirmOpen}
+        variant="confirm"
+        title="¿Cerrar sesión?"
+        warningText="Tendrás que volver a iniciar sesión para acceder a tu cuenta."
+        cancelLabel="Cancelar"
+        confirmLabel="Sí, cerrar sesión"
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          logout();
+        }}
+        onCancel={() => setLogoutConfirmOpen(false)}
       />
     </div>
   );
