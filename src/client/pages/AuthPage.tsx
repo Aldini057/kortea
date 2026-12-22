@@ -298,6 +298,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             id="reg-shop-name"
             name="shopName"
             type="text"
+            autoComplete="organization"
             required
             value={shopName}
             onChange={(e) => setShopName(e.target.value)}
@@ -344,6 +345,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             id="reg-full-name"
             name="fullName"
             type="text"
+            autoComplete="name"
             required
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
@@ -362,6 +364,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             id="reg-phone"
             name="phone"
             type="tel"
+            autoComplete="tel"
             required
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
@@ -444,6 +447,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           id="reg-address"
           name="addressLine"
           type="text"
+          autoComplete="street-address"
           required
           value={addressLine}
           onChange={(e) => setAddressLine(e.target.value)}
@@ -464,6 +468,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             id="reg-email"
             name="email"
             type="email"
+            autoComplete="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -483,6 +488,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               id="reg-password"
               name="password"
               type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
               required
               minLength={8}
               value={password}

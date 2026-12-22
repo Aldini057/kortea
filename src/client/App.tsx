@@ -23,9 +23,12 @@ import {
   getActiveSessionRole,
   getAuthToken,
   getClientToken,
+  getSavedOwnerShop,
   isAuthError,
+  saveOwnerShop,
   setAuthToken,
   setClientToken,
+  type OwnerShopSummary,
   type SessionRole
 } from './api.js';
 
@@ -38,14 +41,6 @@ interface ClientAlert {
   proposedStartTime: string | null;
   shopName: string;
   serviceName: string;
-}
-
-interface OwnerShopSummary {
-  id: string;
-  slug: string;
-  name: string;
-  isClosedRestOfToday: boolean;
-  logoUrl?: string | null;
 }
 
 function getShopInitials(name: string): string {
@@ -139,6 +134,7 @@ function AppHeader({
   sessionRole,
   alertsCount,
   ownerShop,
+  ownerShopLoading,
   ownerToggleBusy,
   onToggleCloseToday,
   onSyncClosedToday,
@@ -147,6 +143,7 @@ function AppHeader({
   sessionRole: SessionRole;
   alertsCount: number;
   ownerShop: OwnerShopSummary | null;
+  ownerShopLoading: boolean;
   ownerToggleBusy: boolean;
   onToggleCloseToday: (opts?: {
     mode?: 'TOGGLE' | 'CLOSE' | 'OPEN';
@@ -249,6 +246,7 @@ function AppHeader({
   const isPanelActive = pathname === '/panel' || pathname.startsWith('/panel/');
   const isSillaActive = pathname === '/silla' || pathname.startsWith('/silla/');
   const isAdminActive = pathname === '/admin' || pathname.startsWith('/admin/');
+  const isOwner = sessionRole === 'owner';
 
   return (
     <header
@@ -312,7 +310,7 @@ function AppHeader({
             </Link>
           )}
 
-          {sessionRole === 'owner' && ownerShop && (
+          {isOwner && (
             <>
               <Link
                 to="/panel"
@@ -322,7 +320,8 @@ function AppHeader({
                 Mi Panel
               </Link>
 
-              <div ref={ownerMenuRef} className="relative shrink-0">
+              {ownerShop ? (
+                <div ref={ownerMenuRef} className="relative shrink-0">
                 <button
                   type="button"
                   aria-label="Menú de la barbería"
@@ -485,6 +484,12 @@ function AppHeader({
                   </div>
                 )}
               </div>
+              ) : ownerShopLoading ? (
+                <span
+                  aria-hidden="true"
+                  className="h-9 sm:h-10 w-[58px] sm:w-[66px] rounded-full bg-[#141417] border border-white/[0.08] animate-pulse shrink-0"
+                />
+              ) : null}
             </>
           )}
 
@@ -510,73 +515,77 @@ function AppHeader({
         </nav>
       </div>
 
-      <CloseTodayModal
-        open={closeTodayConfirmOpen}
-        shopName={ownerShop?.name}
-        summary={closeTodaySummary}
-        loadingSummary={closeTodaySummaryLoading}
-        summaryError={closeTodaySummaryError}
-        actionError={closeTodayActionError}
-        submittingMode={closeTodaySubmittingMode}
-        onRetrySummary={() => void loadCloseTodaySummary(() => true)}
-        onPauseNewBookings={async () => {
-          setCloseTodayActionError('');
-          setCloseTodaySubmittingMode('pause');
-          try {
-            const res = await onToggleCloseToday({
-              mode: 'CLOSE',
-              cancelTodayAppointments: false
-            });
-            if (res.ok) {
-              setCloseTodayConfirmOpen(false);
-            } else {
-              setCloseTodayActionError(
-                res.error || 'No se pudo cerrar el negocio por hoy.'
-              );
-            }
-          } finally {
-            setCloseTodaySubmittingMode(null);
-          }
-        }}
-        onCloseAndCancelToday={async () => {
-          setCloseTodayActionError('');
-          setCloseTodaySubmittingMode('cancel-all');
-          try {
-            const res = await onToggleCloseToday({
-              mode: 'CLOSE',
-              cancelTodayAppointments: true
-            });
-            if (res.ok) {
-              setCloseTodayConfirmOpen(false);
-            } else {
-              setCloseTodayActionError(
-                res.error || 'No se pudo cerrar y cancelar las citas de hoy.'
-              );
-            }
-          } finally {
-            setCloseTodaySubmittingMode(null);
-          }
-        }}
-        onCancel={() => {
-          if (closeTodaySubmittingMode === null) {
-            setCloseTodayConfirmOpen(false);
-          }
-        }}
-      />
+      {isOwner && (
+        <>
+          <CloseTodayModal
+            open={closeTodayConfirmOpen}
+            shopName={ownerShop?.name}
+            summary={closeTodaySummary}
+            loadingSummary={closeTodaySummaryLoading}
+            summaryError={closeTodaySummaryError}
+            actionError={closeTodayActionError}
+            submittingMode={closeTodaySubmittingMode}
+            onRetrySummary={() => void loadCloseTodaySummary(() => true)}
+            onPauseNewBookings={async () => {
+              setCloseTodayActionError('');
+              setCloseTodaySubmittingMode('pause');
+              try {
+                const res = await onToggleCloseToday({
+                  mode: 'CLOSE',
+                  cancelTodayAppointments: false
+                });
+                if (res.ok) {
+                  setCloseTodayConfirmOpen(false);
+                } else {
+                  setCloseTodayActionError(
+                    res.error || 'No se pudo cerrar el negocio por hoy.'
+                  );
+                }
+              } finally {
+                setCloseTodaySubmittingMode(null);
+              }
+            }}
+            onCloseAndCancelToday={async () => {
+              setCloseTodayActionError('');
+              setCloseTodaySubmittingMode('cancel-all');
+              try {
+                const res = await onToggleCloseToday({
+                  mode: 'CLOSE',
+                  cancelTodayAppointments: true
+                });
+                if (res.ok) {
+                  setCloseTodayConfirmOpen(false);
+                } else {
+                  setCloseTodayActionError(
+                    res.error || 'No se pudo cerrar y cancelar las citas de hoy.'
+                  );
+                }
+              } finally {
+                setCloseTodaySubmittingMode(null);
+              }
+            }}
+            onCancel={() => {
+              if (closeTodaySubmittingMode === null) {
+                setCloseTodayConfirmOpen(false);
+              }
+            }}
+          />
 
-      <ConfirmModal
-        open={logoutConfirmOpen}
-        variant="confirm"
-        title="¿Cerrar sesión?"
-        warningText="Tendrás que volver a iniciar sesión para acceder a tu cuenta."
-        cancelLabel="Cancelar"
-        confirmLabel="Sí, cerrar sesión"
-        onConfirm={() => {
-          setLogoutConfirmOpen(false);
-          onOwnerLogout();
-        }}
-        onCancel={() => setLogoutConfirmOpen(false)}
-      />
+          <ConfirmModal
+            open={logoutConfirmOpen}
+            variant="confirm"
+            title="¿Cerrar sesión?"
+            warningText="Tendrás que volver a iniciar sesión para acceder a tu cuenta."
+            cancelLabel="Cancelar"
+            confirmLabel="Sí, cerrar sesión"
+            onConfirm={() => {
+              setLogoutConfirmOpen(false);
+              onOwnerLogout();
+            }}
+            onCancel={() => setLogoutConfirmOpen(false)}
+          />
+        </>
+      )}
     </header>
   );
 }
@@ -593,7 +602,12 @@ function AppShell() {
   const [alerts, setAlerts] = useState<ClientAlert[]>([]);
   const [clientVerified, setClientVerified] = useState(false);
   const [hasActiveAppointments, setHasActiveAppointments] = useState(false);
-  const [ownerShop, setOwnerShop] = useState<OwnerShopSummary | null>(null);
+  const [ownerShop, setOwnerShop] = useState<OwnerShopSummary | null>(() =>
+    getActiveSessionRole(pathname) === 'owner' ? getSavedOwnerShop() : null
+  );
+  const [ownerShopLoading, setOwnerShopLoading] = useState<boolean>(() =>
+    getActiveSessionRole(pathname) === 'owner' && !getSavedOwnerShop()
+  );
   const [ownerToggleBusy, setOwnerToggleBusy] = useState(false);
 
   useEffect(() => {
@@ -636,7 +650,13 @@ function AppShell() {
     const tokenAtStart = getAuthToken();
     if (!tokenAtStart) {
       setOwnerShop(null);
+      setOwnerShopLoading(false);
+      saveOwnerShop(null);
       return;
+    }
+
+    if (!getSavedOwnerShop()) {
+      setOwnerShopLoading(true);
     }
 
     try {
@@ -646,26 +666,33 @@ function AppShell() {
         'owner'
       );
       if (getAuthToken() !== tokenAtStart) return;
-      setOwnerShop({
+      const summary: OwnerShopSummary = {
         id: res.shop.id,
         slug: res.shop.slug,
         name: res.shop.name,
         isClosedRestOfToday: Boolean(res.shop.isClosedRestOfToday),
         logoUrl: res.shop.logoUrl || null
-      });
+      };
+      setOwnerShop(summary);
+      saveOwnerShop(summary);
+      setOwnerShopLoading(false);
     } catch (err) {
       if (getAuthToken() !== tokenAtStart) return;
-      setOwnerShop(null);
+      setOwnerShopLoading(false);
       if (isAuthError(err)) {
+        setOwnerShop(null);
         setAuthToken(null);
       }
     }
   }, []);
 
   const handleSyncClosedToday = useCallback((isClosedRestOfToday: boolean) => {
-    setOwnerShop((prev) =>
-      prev ? { ...prev, isClosedRestOfToday } : prev
-    );
+    setOwnerShop((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, isClosedRestOfToday };
+      saveOwnerShop(next);
+      return next;
+    });
   }, []);
 
   const handleToggleCloseToday = useCallback(
@@ -698,9 +725,12 @@ function AppShell() {
           'owner'
         );
         const cancelledAppointmentsCount = Number(res.cancelledAppointmentsCount ?? 0);
-        setOwnerShop((prev) =>
-          prev ? { ...prev, isClosedRestOfToday: res.isClosedRestOfToday } : prev
-        );
+        setOwnerShop((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev, isClosedRestOfToday: res.isClosedRestOfToday };
+          saveOwnerShop(next);
+          return next;
+        });
         window.dispatchEvent(
           new CustomEvent('kortea-shop-updated', {
             detail: {
@@ -734,6 +764,7 @@ function AppShell() {
     clearAllSessions();
     setClientVerified(false);
     setOwnerShop(null);
+    setOwnerShopLoading(false);
     if (pathnameRef.current === '/panel' || pathnameRef.current.startsWith('/panel/')) {
       navigate('/');
     }
@@ -755,9 +786,13 @@ function AppShell() {
         setHasActiveAppointments(false);
       }
       if (nextRole === 'owner') {
+        const cached = getSavedOwnerShop();
+        setOwnerShop(cached);
+        setOwnerShopLoading(!cached);
         void fetchOwnerShop();
       } else {
         setOwnerShop(null);
+        setOwnerShopLoading(false);
       }
     };
     const onAppointmentSync = () => {
@@ -793,9 +828,13 @@ function AppShell() {
       setHasActiveAppointments(false);
     }
     if (sessionRole === 'owner') {
+      const cached = getSavedOwnerShop();
+      setOwnerShop(cached);
+      setOwnerShopLoading(!cached);
       void fetchOwnerShop();
     } else {
       setOwnerShop(null);
+      setOwnerShopLoading(false);
     }
   }, [sessionRole, fetchClientAlerts, fetchOwnerShop]);
 
@@ -835,26 +874,20 @@ function AppShell() {
     }
   }
 
+  const activeSessionRole = getActiveSessionRole(pathname);
   const headerRole: SessionRole =
-    sessionRole === 'owner'
-      ? ownerShop
-        ? 'owner'
-        : 'visitor'
-      : sessionRole === 'client'
-        ? clientVerified
-          ? 'client'
-          : 'visitor'
-        : sessionRole;
+    sessionRole === activeSessionRole ? sessionRole : activeSessionRole;
 
-  const topAlert = headerRole === 'client' ? alerts[0] || null : null;
+  const topAlert = headerRole === 'client' && clientVerified ? alerts[0] || null : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0B0B0D] text-[#FAFAFA]">
       {/* Header */}
       <AppHeader
         sessionRole={headerRole}
-        alertsCount={headerRole === 'client' ? alerts.length : 0}
+        alertsCount={headerRole === 'client' && clientVerified ? alerts.length : 0}
         ownerShop={ownerShop}
+        ownerShopLoading={ownerShopLoading}
         ownerToggleBusy={ownerToggleBusy}
         onToggleCloseToday={handleToggleCloseToday}
         onSyncClosedToday={handleSyncClosedToday}

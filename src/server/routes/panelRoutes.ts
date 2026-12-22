@@ -1692,8 +1692,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     const title = body.title?.trim();
     const serviceId = body.serviceId?.trim();
     const promoPrice = Number(body.promoPriceMxn);
-    if (!title || !serviceId || !Number.isFinite(promoPrice) || promoPrice < 0) {
-      return c.json({ error: 'Completa el título, servicio base y precio promo.' }, 400);
+    if (!title || !serviceId || !Number.isFinite(promoPrice) || promoPrice <= 0) {
+      return c.json({ error: 'Completa el título, servicio base y precio promo mayor a $0.' }, 400);
     }
 
     const svcRes = await query<{ price_mxn: number }>(
@@ -1718,6 +1718,12 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     const regularPrice = Number((Number(svc.price_mxn) + prodPrice).toFixed(2));
+    if (promoPrice >= regularPrice) {
+      return c.json(
+        { error: `El precio del combo debe ser menor al precio regular ($${regularPrice} MXN).` },
+        400
+      );
+    }
     const validDaysJson =
       Array.isArray(body.validDays) && body.validDays.length > 0
         ? JSON.stringify(body.validDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
@@ -1744,6 +1750,125 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       ]
     );
     return c.json({ id }, 201);
+  });
+
+  app.on(['PUT', 'PATCH'], '/api/panel/promotions/:id', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    if (!planInfo.capabilities.allowPromotions) {
+      return c.json(
+        { error: 'Los combos y promociones están disponibles exclusivamente en Plan Pro ($150/mes).' },
+        403
+      );
+    }
+
+    const id = c.req.param('id');
+    const existingRes = await query<{
+      id: string;
+      description: string | null;
+      valid_days: string | null;
+      valid_until: string | null;
+      is_active: number;
+    }>(
+      c.env.DB,
+      `SELECT id, description, valid_days, valid_until, is_active
+       FROM promotions WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) return c.json({ error: 'Promoción no encontrada.' }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      title?: string;
+      description?: string | null;
+      serviceId?: string;
+      includedProductId?: string | null;
+      promoPriceMxn?: number;
+      validDays?: number[] | null;
+      validUntil?: string | null;
+      isActive?: boolean;
+    };
+
+    const title = body.title?.trim();
+    const serviceId = body.serviceId?.trim();
+    const promoPrice = Number(body.promoPriceMxn);
+    if (!title || !serviceId || !Number.isFinite(promoPrice) || promoPrice <= 0) {
+      return c.json({ error: 'Completa el título, servicio base y precio promo mayor a $0.' }, 400);
+    }
+
+    const svcRes = await query<{ price_mxn: number }>(
+      c.env.DB,
+      `SELECT price_mxn FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [serviceId, auth.shopId]
+    );
+    const svc = svcRes.rows[0];
+    if (!svc) return c.json({ error: 'Servicio base no encontrado.' }, 404);
+
+    let includedProductId: string | null = null;
+    let prodPrice = 0;
+    if (body.includedProductId?.trim()) {
+      const pRes = await query<{ id: string; price_mxn: number }>(
+        c.env.DB,
+        `SELECT id, price_mxn FROM products WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [body.includedProductId.trim(), auth.shopId]
+      );
+      if (!pRes.rows[0]) return c.json({ error: 'Producto incluido no encontrado.' }, 404);
+      includedProductId = pRes.rows[0].id;
+      prodPrice = Number(pRes.rows[0].price_mxn);
+    }
+
+    const regularPrice = Number((Number(svc.price_mxn) + prodPrice).toFixed(2));
+    if (promoPrice >= regularPrice) {
+      return c.json(
+        { error: `El precio del combo debe ser menor al precio regular ($${regularPrice} MXN).` },
+        400
+      );
+    }
+
+    const nextDescription =
+      body.description !== undefined
+        ? body.description?.trim().slice(0, 280) || null
+        : existing.description;
+    const nextValidDays =
+      body.validDays !== undefined
+        ? Array.isArray(body.validDays) && body.validDays.length > 0
+          ? JSON.stringify(body.validDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+          : null
+        : existing.valid_days;
+    const nextValidUntil =
+      body.validUntil !== undefined ? body.validUntil?.trim() || null : existing.valid_until;
+    const nextIsActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.is_active;
+    const normalizedPromoPrice = Number(promoPrice.toFixed(2));
+
+    await query(
+      c.env.DB,
+      `UPDATE promotions
+       SET title = ?, description = ?, service_id = ?, included_product_id = ?,
+           regular_price_mxn = ?, promo_price_mxn = ?, valid_days = ?, valid_until = ?, is_active = ?
+       WHERE id = ? AND shop_id = ?`,
+      [
+        title.slice(0, 140),
+        nextDescription,
+        serviceId,
+        includedProductId,
+        regularPrice,
+        normalizedPromoPrice,
+        nextValidDays,
+        nextValidUntil,
+        nextIsActive,
+        id,
+        auth.shopId
+      ]
+    );
+    return c.json({ ok: true, id, regularPriceMxn: regularPrice, promoPriceMxn: normalizedPromoPrice });
   });
 
   app.delete('/api/panel/promotions/:id', async (c) => {

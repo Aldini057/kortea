@@ -475,8 +475,10 @@ export function OwnerPanelPage() {
   const [promoTitle, setPromoTitle] = useState('');
   const [promoServiceId, setPromoServiceId] = useState('');
   const [promoProductId, setPromoProductId] = useState('');
-  const [promoPrice, setPromoPrice] = useState(240);
+  const [promoPrice, setPromoPrice] = useState<string>('');
   const [promoUntil, setPromoUntil] = useState('');
+  const [editingPromoId, setEditingPromoId] = useState<string | null>(null);
+  const [promoFormError, setPromoFormError] = useState('');
 
   // Staff form
   const [newStaffName, setNewStaffName] = useState('');
@@ -629,7 +631,9 @@ export function OwnerPanelPage() {
         apiRequest<{ blockedPhones: BlockedPhoneRow[] }>('/api/panel/blocked-phones', {}, true)
       ]);
       setServices(svRes.services);
-      if (!promoServiceId && svRes.services[0]) setPromoServiceId(svRes.services[0].id);
+      if (!promoServiceId && svRes.services.length > 0) {
+        setPromoServiceId((svRes.services.find((s) => s.isActive) || svRes.services[0]).id);
+      }
       const weekOrder = [1, 2, 3, 4, 5, 6, 0];
       setSchedules(
         [...scRes.schedules].sort(
@@ -1214,59 +1218,128 @@ export function OwnerPanelPage() {
     }
   }
 
-  async function executeAddPromotion() {
+  function resetPromoForm() {
+    setEditingPromoId(null);
+    setPromoTitle('');
+    setPromoProductId('');
+    setPromoPrice('');
+    setPromoUntil('');
+    setPromoFormError('');
+    const firstActiveSvc = services.find((s) => s.isActive) || services[0];
+    setPromoServiceId(firstActiveSvc ? firstActiveSvc.id : '');
+  }
+
+  function startEditPromotion(pr: PromotionRow) {
+    setEditingPromoId(pr.id);
+    setPromoTitle(pr.title);
+    setPromoServiceId(pr.serviceId);
+    setPromoProductId(pr.includedProductId || '');
+    setPromoPrice(String(pr.promoPriceMxn));
+    setPromoUntil(pr.validUntil || '');
+    setPromoFormError('');
+    setError('');
+  }
+
+  async function executeSavePromotion(targetPromoId: string | null) {
     try {
       await apiRequest(
-        '/api/panel/promotions',
+        targetPromoId ? `/api/panel/promotions/${targetPromoId}` : '/api/panel/promotions',
         {
-          method: 'POST',
+          method: targetPromoId ? 'PUT' : 'POST',
           body: JSON.stringify({
-            title: promoTitle,
+            title: promoTitle.trim(),
             serviceId: promoServiceId,
             includedProductId: promoProductId || null,
-            promoPriceMxn: Number(promoPrice),
+            promoPriceMxn: Number(promoPrice.trim()),
             validUntil: promoUntil || null
           })
         },
         true
       );
-      setPromoTitle('');
-      setPromoUntil('');
-      setMsg('Combo promocional activado en tu perfil público.');
+      resetPromoForm();
+      setMsg(
+        targetPromoId
+          ? 'Promoción actualizada.'
+          : 'Combo promocional activado en tu perfil público.'
+      );
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo crear el combo.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : targetPromoId
+            ? 'No se pudo actualizar la promoción.'
+            : 'No se pudo crear el combo.';
+      setError(msg);
+      setPromoFormError(msg);
     }
   }
 
   function addPromotion(e: FormEvent) {
     e.preventDefault();
+    setPromoFormError('');
+    setError('');
+    const trimmedTitle = promoTitle.trim();
     const baseSvc = services.find((s) => s.id === promoServiceId);
-    const incProd = products.find((p) => p.id === promoProductId);
+    const incProd = promoProductId ? products.find((p) => p.id === promoProductId) : undefined;
+    const trimmedPrice = promoPrice.trim();
+    const parsedPromoPrice = Number(trimmedPrice);
+
+    if (!trimmedTitle) {
+      const warning = 'Escribe el nombre de la promoción.';
+      setPromoFormError(warning);
+      setError(warning);
+      return;
+    }
+    if (!baseSvc) {
+      const warning = 'Selecciona un servicio incluido.';
+      setPromoFormError(warning);
+      setError(warning);
+      return;
+    }
+    if (trimmedPrice === '' || !Number.isFinite(parsedPromoPrice) || parsedPromoPrice <= 0) {
+      const warning = 'Ingresa un precio del combo válido mayor a $0 MXN.';
+      setPromoFormError(warning);
+      setError(warning);
+      return;
+    }
+    const regularPrice = Number((baseSvc.priceMxn + (incProd?.priceMxn || 0)).toFixed(2));
+    if (parsedPromoPrice >= regularPrice) {
+      const warning = `El precio del combo ($${parsedPromoPrice} MXN) debe ser menor al precio regular ($${regularPrice} MXN).`;
+      setPromoFormError(warning);
+      setError(warning);
+      return;
+    }
+
+    const savings = Number((regularPrice - parsedPromoPrice).toFixed(2));
+    const targetPromoId = editingPromoId;
     setPendingConfirm({
       variant: 'confirm',
-      title: 'Confirmar nueva promoción',
+      title: targetPromoId ? 'Confirmar cambios en promoción' : 'Confirmar nueva promoción',
       summaryItems: [
-        { label: 'Promoción', value: promoTitle.trim() },
+        { label: 'Promoción', value: trimmedTitle },
         {
-          label: 'Servicio base',
-          value: baseSvc ? `${baseSvc.name} ($${baseSvc.priceMxn})` : 'Seleccionado'
+          label: 'Servicio incluido',
+          value: `${baseSvc.name} ($${baseSvc.priceMxn})`
         },
         {
           label: 'Producto incluido',
-          value: incProd ? `${incProd.name} ($${incProd.priceMxn})` : 'Solo descuento'
+          value: incProd ? `${incProd.name} ($${incProd.priceMxn})` : 'Ninguno (solo servicio)'
         },
-        { label: 'Precio promo', value: `$${Number(promoPrice)} MXN` },
-        { label: 'Vigencia', value: promoUntil || 'Sin fecha límite' }
+        { label: 'Precio regular', value: `$${regularPrice} MXN` },
+        { label: 'Precio del combo', value: `$${parsedPromoPrice} MXN` },
+        { label: 'Ahorro', value: `$${savings} MXN` },
+        { label: 'Vigente hasta', value: promoUntil || 'Sin fecha límite' }
       ],
-      confirmLabel: 'Confirmar y guardar',
-      action: executeAddPromotion
+      confirmLabel: targetPromoId ? 'Guardar cambios' : 'Confirmar y guardar',
+      action: () => executeSavePromotion(targetPromoId)
     });
   }
 
   async function deletePromotion(id: string) {
     try {
       await apiRequest(`/api/panel/promotions/${id}`, { method: 'DELETE' }, true);
+      if (editingPromoId === id) resetPromoForm();
       setMsg('Promoción eliminada.');
       await loadAll();
     } catch (err) {
@@ -3870,8 +3943,9 @@ export function OwnerPanelPage() {
                       <Plus className="w-4 h-4" /> Nuevo producto en tienda
                     </h2>
                     <span className="text-[11px] font-semibold text-[#9A9AA3]">
-                      {activeProducts.length} /{' '}
-                      {caps.maxProducts >= 900 ? '∞' : caps.maxProducts}
+                      {caps.maxProducts >= 900
+                        ? `${activeProducts.length} ${activeProducts.length === 1 ? 'producto' : 'productos'} · Ilimitados`
+                        : `${activeProducts.length} / ${caps.maxProducts}`}
                     </span>
                   </div>
 
@@ -4234,77 +4308,233 @@ export function OwnerPanelPage() {
               </button>
             </div>
           ) : (
-            <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-300" /> Promociones y Combos
-                </h2>
-              </div>
+            (() => {
+              const selectedPromoService = services.find((s) => s.id === promoServiceId) || null;
+              const selectedPromoProduct = promoProductId
+                ? products.find((p) => p.id === promoProductId) || null
+                : null;
+              const promoRegularPrice = Number(
+                (
+                  (selectedPromoService?.priceMxn || 0) + (selectedPromoProduct?.priceMxn || 0)
+                ).toFixed(2)
+              );
+              const trimmedPromoPrice = promoPrice.trim();
+              const parsedPromoPrice = trimmedPromoPrice === '' ? NaN : Number(trimmedPromoPrice);
+              const isPromoPriceValidNumber =
+                trimmedPromoPrice !== '' &&
+                Number.isFinite(parsedPromoPrice) &&
+                parsedPromoPrice > 0;
+              const promoSavings = isPromoPriceValidNumber
+                ? Number((promoRegularPrice - parsedPromoPrice).toFixed(2))
+                : null;
+              const isPromoPriceTooHigh =
+                isPromoPriceValidNumber &&
+                promoRegularPrice > 0 &&
+                parsedPromoPrice >= promoRegularPrice;
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    <form onSubmit={addPromotion} className="lg:col-span-5 space-y-2.5 text-xs">
-                      <input
-                        type="text"
-                        required
-                        value={promoTitle}
-                        onChange={(e) => setPromoTitle(e.target.value)}
-                        placeholder="Ej. Combo Corte + Barba + Cera"
-                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
-                      />
-                      <div className="relative">
-                        <select
-                          value={promoServiceId}
-                          onChange={(e) => setPromoServiceId(e.target.value)}
-                          className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+              return (
+                <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-amber-300" /> Promociones y Combos
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <form onSubmit={addPromotion} className="lg:col-span-5 space-y-3 text-xs">
+                      {editingPromoId && (
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-950/40 border border-amber-700/60 text-amber-200">
+                          <span className="font-semibold">Editando promoción</span>
+                          <button
+                            type="button"
+                            onClick={resetPromoForm}
+                            className="text-xs font-semibold underline underline-offset-2 text-amber-100 hover:text-white"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
+
+                      <div>
+                        <label
+                          htmlFor="promo-title"
+                          className="block text-xs font-medium text-[#9A9AA3] mb-1"
                         >
-                          {services
-                            .filter((s) => s.isActive)
-                            .map((s) => (
-                              <option key={s.id} value={s.id}>
-                                Servicio base: {s.name} (${s.priceMxn})
-                              </option>
-                            ))}
-                        </select>
-                        <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
-                      </div>
-                      <div className="relative">
-                        <select
-                          value={promoProductId}
-                          onChange={(e) => setPromoProductId(e.target.value)}
-                          className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
-                        >
-                          <option value="">Sin producto incluido (solo descuento servicio)</option>
-                          {activeProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              + Incluir producto: {p.name} (${p.priceMxn})
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
+                          Nombre de la promoción
+                        </label>
                         <input
-                          type="number"
+                          id="promo-title"
+                          type="text"
                           required
-                          min={0}
-                          value={promoPrice}
-                          onChange={(e) => setPromoPrice(Number(e.target.value))}
-                          placeholder="Precio Promo MXN"
-                          className="min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
-                        />
-                        <input
-                          type="date"
-                          value={promoUntil}
-                          onChange={(e) => setPromoUntil(e.target.value)}
-                          className="min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                          value={promoTitle}
+                          onChange={(e) => {
+                            setPromoTitle(e.target.value);
+                            setPromoFormError('');
+                          }}
+                          placeholder="Ej. Combo Corte + Barba + Cera"
+                          className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
                         />
                       </div>
-                      <button
-                        type="submit"
-                        className="w-full min-h-[48px] rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-bold transition"
-                      >
-                        Crear combo promocional
-                      </button>
+
+                      <div>
+                        <label
+                          htmlFor="promo-service"
+                          className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                        >
+                          Servicio incluido
+                        </label>
+                        <div className="relative">
+                          <select
+                            id="promo-service"
+                            value={promoServiceId}
+                            onChange={(e) => {
+                              setPromoServiceId(e.target.value);
+                              setPromoFormError('');
+                            }}
+                            className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                          >
+                            {services
+                              .filter((s) => s.isActive || s.id === promoServiceId)
+                              .map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name} (${s.priceMxn} MXN)
+                                </option>
+                              ))}
+                          </select>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="promo-product"
+                          className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                        >
+                          Producto incluido (opcional)
+                        </label>
+                        <div className="relative">
+                          <select
+                            id="promo-product"
+                            value={promoProductId}
+                            onChange={(e) => {
+                              setPromoProductId(e.target.value);
+                              setPromoFormError('');
+                            }}
+                            className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                          >
+                            <option value="">Ninguno (solo descuento en servicio)</option>
+                            {products
+                              .filter((p) => p.isActive || p.id === promoProductId)
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} (${p.priceMxn} MXN)
+                                </option>
+                              ))}
+                          </select>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label
+                            htmlFor="promo-price"
+                            className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                          >
+                            Precio del combo (MXN)
+                          </label>
+                          <input
+                            id="promo-price"
+                            type="number"
+                            inputMode="decimal"
+                            required
+                            min={1}
+                            step="any"
+                            value={promoPrice}
+                            onChange={(e) => {
+                              setPromoPrice(e.target.value);
+                              setPromoFormError('');
+                            }}
+                            placeholder="Ej. 250"
+                            className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:font-normal placeholder:text-[#9A9AA3]/60"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="promo-until"
+                            className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                          >
+                            Vigente hasta (opcional)
+                          </label>
+                          <input
+                            id="promo-until"
+                            type="date"
+                            value={promoUntil}
+                            onChange={(e) => setPromoUntil(e.target.value)}
+                            className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                          />
+                          <p className="mt-1 text-[11px] text-[#9A9AA3]">
+                            Fecha de vencimiento (déjalo vacío si no caduca)
+                          </p>
+                        </div>
+                      </div>
+
+                      {promoRegularPrice > 0 &&
+                        (isPromoPriceTooHigh ? (
+                          <div
+                            role="alert"
+                            className="px-3 py-2.5 rounded-xl bg-red-950/50 border border-red-700/60 text-xs text-red-200 font-medium"
+                          >
+                            Precio regular: ${promoRegularPrice} MXN · El precio del combo debe ser
+                            menor al precio regular.
+                          </div>
+                        ) : isPromoPriceValidNumber && promoSavings !== null ? (
+                          <div className="px-3 py-2.5 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-xs text-emerald-200 font-medium">
+                            Precio regular: ${promoRegularPrice} MXN · Ahorro: ${promoSavings} MXN
+                          </div>
+                        ) : trimmedPromoPrice !== '' ? (
+                          <div
+                            role="alert"
+                            className="px-3 py-2.5 rounded-xl bg-red-950/50 border border-red-700/60 text-xs text-red-200 font-medium"
+                          >
+                            Precio regular: ${promoRegularPrice} MXN · Ingresa un precio válido
+                            mayor a $0 MXN.
+                          </div>
+                        ) : (
+                          <div className="px-3 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-xs text-[#9A9AA3]">
+                            Precio regular: <strong className="text-[#FAFAFA]">${promoRegularPrice} MXN</strong> · Ingresa un precio menor para ver el ahorro
+                          </div>
+                        ))}
+
+                      {promoFormError && !isPromoPriceTooHigh && (
+                        <p role="alert" className="text-xs text-red-300 font-medium">
+                          {promoFormError}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="submit"
+                          className="flex-1 min-h-[48px] rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-bold transition"
+                        >
+                          {editingPromoId ? 'Guardar cambios' : 'Crear combo promocional'}
+                        </button>
+                        {editingPromoId && (
+                          <button
+                            type="button"
+                            onClick={resetPromoForm}
+                            className="min-h-[48px] px-4 rounded-full border border-white/[0.12] text-[#FAFAFA] hover:bg-white/[0.06] text-xs font-semibold transition"
+                          >
+                            Cancelar edición
+                          </button>
+                        )}
+                      </div>
                     </form>
 
                     <div className="lg:col-span-7 space-y-2 text-xs">
@@ -4316,44 +4546,62 @@ export function OwnerPanelPage() {
                         promotions.map((pr) => (
                           <div
                             key={pr.id}
-                            className="p-3 rounded-xl border border-amber-700/60 bg-amber-950/35 flex justify-between items-center gap-3"
+                            className={`p-3 rounded-xl border flex justify-between items-center gap-3 ${
+                              editingPromoId === pr.id
+                                ? 'border-amber-400 bg-amber-950/55'
+                                : 'border-amber-700/60 bg-amber-950/35'
+                            }`}
                           >
-                            <div>
-                              <div className="font-bold text-[#FAFAFA]">{pr.title}</div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-[#FAFAFA] truncate">{pr.title}</div>
                               <div className="text-[#9A9AA3]">
                                 {pr.serviceName}
                                 {pr.includedProductName ? ` + ${pr.includedProductName}` : ''} •{' '}
                                 <span className="line-through">${pr.regularPriceMxn}</span>{' '}
                                 <strong className="text-emerald-300">${pr.promoPriceMxn}</strong>
+                                {pr.validUntil ? ` · Vigente hasta ${pr.validUntil}` : ''}
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              aria-label={`Eliminar promoción ${pr.title}`}
-                              onClick={() =>
-                                setPendingConfirm({
-                                  variant: 'danger',
-                                  title: '¿Eliminar promoción?',
-                                  summaryItems: [
-                                    { label: 'Promoción', value: pr.title },
-                                    { label: 'Precio promo', value: `$${pr.promoPriceMxn} MXN` }
-                                  ],
-                                  warningText:
-                                    'Esta promoción dejará de aplicar el descuento en tu perfil público y en Caja. Esta acción es permanente.',
-                                  confirmLabel: 'Eliminar promoción',
-                                  action: () => deletePromotion(pr.id)
-                                })
-                              }
-                              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={`Editar promoción ${pr.title}`}
+                                title="Editar promoción"
+                                onClick={() => startEditPromotion(pr)}
+                                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06]"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Eliminar promoción ${pr.title}`}
+                                onClick={() =>
+                                  setPendingConfirm({
+                                    variant: 'danger',
+                                    title: '¿Eliminar promoción?',
+                                    summaryItems: [
+                                      { label: 'Promoción', value: pr.title },
+                                      { label: 'Precio promo', value: `$${pr.promoPriceMxn} MXN` }
+                                    ],
+                                    warningText:
+                                      'Esta promoción dejará de aplicar el descuento en tu perfil público y en Caja. Esta acción es permanente.',
+                                    confirmLabel: 'Eliminar promoción',
+                                    action: () => deletePromotion(pr.id)
+                                  })
+                                }
+                                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
                         ))
                       )}
                     </div>
                   </div>
-            </div>
+                </div>
+              );
+            })()
           )}
         </div>
       )}
@@ -4614,8 +4862,12 @@ export function OwnerPanelPage() {
                   <Users className="w-4 h-4" /> Barberos / Sillas
                 </h2>
                 <span className="text-[11px] font-semibold text-[#9A9AA3]">
-                  {staffList.filter((s) => s.isActive).length} /{' '}
-                  {caps.maxStaff >= 900 ? '∞' : caps.maxStaff}
+                  {(() => {
+                    const activeChairs = staffList.filter((s) => s.isActive).length;
+                    return caps.maxStaff >= 900
+                      ? `${activeChairs} ${activeChairs === 1 ? 'silla' : 'sillas'} · Ilimitadas`
+                      : `${activeChairs} / ${caps.maxStaff}`;
+                  })()}
                 </span>
               </div>
               <p className="text-xs text-[#9A9AA3]">
@@ -4629,14 +4881,23 @@ export function OwnerPanelPage() {
                 .
               </p>
 
-              <input
-                type="text"
-                required
-                value={newStaffName}
-                onChange={(e) => setNewStaffName(e.target.value)}
-                placeholder="Ej. Miguel (Silla 2)"
-                className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
-              />
+              <div>
+                <label
+                  htmlFor="new-staff-name"
+                  className="block text-[11px] text-[#9A9AA3] mb-1"
+                >
+                  Nombre del barbero / silla
+                </label>
+                <input
+                  id="new-staff-name"
+                  type="text"
+                  required
+                  value={newStaffName}
+                  onChange={(e) => setNewStaffName(e.target.value)}
+                  placeholder="Ej. Miguel (Silla 2)"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] text-[#9A9AA3] mb-1">

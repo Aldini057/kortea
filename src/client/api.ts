@@ -1,6 +1,15 @@
 export type SessionRole = 'visitor' | 'client' | 'owner' | 'staff' | 'admin';
 
+export interface OwnerShopSummary {
+  id: string;
+  slug: string;
+  name: string;
+  isClosedRestOfToday: boolean;
+  logoUrl?: string | null;
+}
+
 const TOKEN_KEY = 'kortea_owner_token';
+const OWNER_SHOP_KEY = 'kortea_owner_shop';
 const CLIENT_TOKEN_KEY = 'kortea_client_token';
 const CLIENT_INFO_KEY = 'kortea_client_info';
 const STAFF_TOKEN_KEY = 'kortea_staff_token';
@@ -17,6 +26,9 @@ export function emitAppointmentChange(): void {
 }
 
 function setExclusiveRoleToken(targetKey: string, token: string | null): void {
+  if (targetKey !== TOKEN_KEY || !token || localStorage.getItem(TOKEN_KEY) !== token) {
+    localStorage.removeItem(OWNER_SHOP_KEY);
+  }
   if (token) {
     for (const key of ALL_ROLE_TOKEN_KEYS) {
       if (key === targetKey) localStorage.setItem(key, token);
@@ -32,11 +44,46 @@ export function clearAllSessions(): void {
   for (const key of ALL_ROLE_TOKEN_KEYS) {
     localStorage.removeItem(key);
   }
+  localStorage.removeItem(OWNER_SHOP_KEY);
   emitAuthChange();
 }
 
 export function getAuthToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
+}
+
+export function getSavedOwnerShop(): OwnerShopSummary | null {
+  try {
+    if (!getAuthToken()) {
+      localStorage.removeItem(OWNER_SHOP_KEY);
+      return null;
+    }
+    const raw = localStorage.getItem(OWNER_SHOP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OwnerShopSummary>;
+    if (!parsed.id || !parsed.slug || !parsed.name) return null;
+    return {
+      id: parsed.id,
+      slug: parsed.slug,
+      name: parsed.name,
+      isClosedRestOfToday: Boolean(parsed.isClosedRestOfToday),
+      logoUrl: parsed.logoUrl || null
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveOwnerShop(shop: OwnerShopSummary | null): void {
+  try {
+    if (shop) {
+      localStorage.setItem(OWNER_SHOP_KEY, JSON.stringify(shop));
+    } else {
+      localStorage.removeItem(OWNER_SHOP_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function setAuthToken(token: string | null): void {
