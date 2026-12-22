@@ -1,4 +1,4 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { batch, nowIso, query, type Env } from '../db.js';
 import {
   getJwtSecret,
@@ -15,6 +15,8 @@ const OTP_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const SIX_DIGIT_REGEX = /^\d{6}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SUPER_ADMIN_ID = '11111111-1111-4111-8111-111111111199';
+const VALID_MEDIA_URL_RE = /^\/api\/media\/([a-zA-Z0-9_./-]+)$/;
 const RESET_GENERIC_MESSAGE =
   'Si el correo está registrado como cuenta de negocio, recibirás un código de 6 dígitos en unos momentos.';
 const encoder = new TextEncoder();
@@ -175,6 +177,181 @@ async function verifyOwnerOtp(
   return { ok: true };
 }
 
+async function issueOwnerOtpCode(
+  c: Context<{ Bindings: Env }>,
+  email: string,
+  purpose: OwnerOtpPurpose
+): Promise<{ ok: true; cooldownSeconds: number } | { ok: false; res: Response }> {
+  const recentRes = await query<{ created_at: string }>(
+    c.env.DB,
+    `SELECT created_at
+     FROM owner_verification_codes
+     WHERE email = ? AND purpose = ?
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [email, purpose]
+  );
+  const lastCreatedAt = recentRes.rows[0]?.created_at;
+  if (lastCreatedAt) {
+    const elapsedMs = Date.now() - Date.parse(lastCreatedAt);
+    if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < OTP_COOLDOWN_MS) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsedMs) / 1000));
+      c.header('Retry-After', String(retryAfterSeconds));
+      return {
+        ok: false,
+        res: c.json(
+          {
+            error: `Espera ${retryAfterSeconds} segundos antes de solicitar un nuevo código.`,
+            retryAfterSeconds
+          },
+          429
+        )
+      };
+    }
+  }
+
+  if (!c.env.RESEND_API_KEY?.trim()) {
+    return {
+      ok: false,
+      res: c.json(
+        { error: 'El servicio de correo aún no está configurado en el servidor.' },
+        503
+      )
+    };
+  }
+
+  const code = generateSixDigitOtp();
+  const codeHash = await hashOtpCode(email, purpose, code);
+  const codeId = crypto.randomUUID();
+  const createdAt = nowIso();
+  const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+
+  await query(
+    c.env.DB,
+    `INSERT INTO owner_verification_codes (id, email, code_hash, purpose, expires_at, attempts, used_at, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, NULL, ?)`,
+    [codeId, email, codeHash, purpose, expiresAt, createdAt]
+  );
+
+  const sendRes = await sendOwnerOtpEmail(c.env, {
+    to: email,
+    code,
+    purpose,
+    idempotencyKey: `otp-${purpose}-${codeId}`
+  });
+
+  if (!sendRes.ok) {
+    await query(c.env.DB, `DELETE FROM owner_verification_codes WHERE id = ?`, [codeId]);
+    return {
+      ok: false,
+      res: c.json(
+        { error: 'No pudimos enviar el código de verificación. Intenta de nuevo en unos momentos.' },
+        sendRes.status === 503 ? 503 : 502
+      )
+    };
+  }
+
+  await query(
+    c.env.DB,
+    `UPDATE owner_verification_codes
+     SET used_at = ?
+     WHERE email = ? AND purpose = ? AND used_at IS NULL AND id != ?`,
+    [createdAt, email, purpose, codeId]
+  );
+
+  return { ok: true, cooldownSeconds: 60 };
+}
+
+async function resolveAuthenticatedOwnerForDelete(c: Context<{ Bindings: Env }>): Promise<
+  | {
+      ok: true;
+      owner: { id: string; email: string };
+      shop: {
+        id: string;
+        owner_id: string;
+        name: string;
+        logo_url: string | null;
+        gallery_urls: string | null;
+      };
+    }
+  | { ok: false; res: Response }
+> {
+  const authRes = await requireOwnerAuth(c);
+  if (!authRes.ok) return authRes;
+  const auth = authRes.auth;
+
+  if (
+    auth.role === 'SUPER_ADMIN' ||
+    auth.role !== 'OWNER' ||
+    auth.userId === SUPER_ADMIN_ID
+  ) {
+    return {
+      ok: false,
+      res: c.json({ error: 'La cuenta de Super Admin no puede eliminarse.' }, 403)
+    };
+  }
+
+  const userRes = await query<{ id: string; role: string; email: string | null }>(
+    c.env.DB,
+    `SELECT id, role, email FROM users WHERE id = ? LIMIT 1`,
+    [auth.userId]
+  );
+  const user = userRes.rows[0];
+  if (!user) {
+    return { ok: false, res: c.json({ error: 'Cuenta de dueño no encontrada.' }, 404) };
+  }
+
+  const ownerEmail = (user.email || '').trim().toLowerCase();
+  if (
+    user.role !== 'OWNER' ||
+    user.id === SUPER_ADMIN_ID ||
+    ownerEmail === 'admin@kortea.mx'
+  ) {
+    return {
+      ok: false,
+      res: c.json({ error: 'La cuenta de Super Admin no puede eliminarse.' }, 403)
+    };
+  }
+
+  if (!isValidEmail(ownerEmail)) {
+    return {
+      ok: false,
+      res: c.json(
+        { error: 'Tu cuenta no tiene un correo electrónico válido registrado.' },
+        400
+      )
+    };
+  }
+
+  const shopRes = await query<{
+    id: string;
+    owner_id: string;
+    name: string;
+    logo_url: string | null;
+    gallery_urls: string | null;
+  }>(
+    c.env.DB,
+    `SELECT id, owner_id, name, logo_url, gallery_urls
+     FROM shops
+     WHERE id = ? AND owner_id = ?
+     LIMIT 1`,
+    [auth.shopId, user.id]
+  );
+  const shop = shopRes.rows[0];
+  if (!shop) {
+    return {
+      ok: false,
+      res: c.json({ error: 'No se encontró la barbería asociada a tu cuenta.' }, 404)
+    };
+  }
+
+  return {
+    ok: true,
+    owner: { id: user.id, email: ownerEmail },
+    shop
+  };
+}
+
 export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post('/api/auth/owner/send-code', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -183,15 +360,34 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       phone?: string;
     };
 
-    const email = (body.email || '').trim().toLowerCase();
     const purposeRaw = (body.purpose || '').trim();
 
-    if (!isValidEmail(email)) {
-      return c.json({ error: 'Ingresa un correo electrónico válido.' }, 400);
+    if (
+      purposeRaw !== 'register' &&
+      purposeRaw !== 'reset_password' &&
+      purposeRaw !== 'delete_shop'
+    ) {
+      return c.json({ error: 'Propósito de verificación inválido.' }, 400);
     }
 
-    if (purposeRaw !== 'register' && purposeRaw !== 'reset_password') {
-      return c.json({ error: 'Propósito de verificación inválido.' }, 400);
+    if (purposeRaw === 'delete_shop') {
+      const resolved = await resolveAuthenticatedOwnerForDelete(c);
+      if (!resolved.ok) return resolved.res;
+
+      const issued = await issueOwnerOtpCode(c, resolved.owner.email, 'delete_shop');
+      if (!issued.ok) return issued.res;
+
+      return c.json({
+        ok: true,
+        email: resolved.owner.email,
+        message: 'Enviamos un código de 6 dígitos a tu correo para confirmar la eliminación.',
+        cooldownSeconds: issued.cooldownSeconds
+      });
+    }
+
+    const email = (body.email || '').trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      return c.json({ error: 'Ingresa un correo electrónico válido.' }, 400);
     }
 
     const purpose: OwnerOtpPurpose = purposeRaw;
@@ -241,73 +437,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       }
     }
 
-    const recentRes = await query<{ created_at: string }>(
-      c.env.DB,
-      `SELECT created_at
-       FROM owner_verification_codes
-       WHERE email = ? AND purpose = ?
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      [email, purpose]
-    );
-    const lastCreatedAt = recentRes.rows[0]?.created_at;
-    if (lastCreatedAt) {
-      const elapsedMs = Date.now() - Date.parse(lastCreatedAt);
-      if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < OTP_COOLDOWN_MS) {
-        const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsedMs) / 1000));
-        c.header('Retry-After', String(retryAfterSeconds));
-        return c.json(
-          {
-            error: `Espera ${retryAfterSeconds} segundos antes de solicitar un nuevo código.`,
-            retryAfterSeconds
-          },
-          429
-        );
-      }
-    }
-
-    if (!c.env.RESEND_API_KEY?.trim()) {
-      return c.json(
-        { error: 'El servicio de correo aún no está configurado en el servidor.' },
-        503
-      );
-    }
-
-    const code = generateSixDigitOtp();
-    const codeHash = await hashOtpCode(email, purpose, code);
-    const codeId = crypto.randomUUID();
-    const createdAt = nowIso();
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
-
-    await query(
-      c.env.DB,
-      `INSERT INTO owner_verification_codes (id, email, code_hash, purpose, expires_at, attempts, used_at, created_at)
-       VALUES (?, ?, ?, ?, ?, 0, NULL, ?)`,
-      [codeId, email, codeHash, purpose, expiresAt, createdAt]
-    );
-
-    const sendRes = await sendOwnerOtpEmail(c.env, {
-      to: email,
-      code,
-      purpose,
-      idempotencyKey: `otp-${purpose}-${codeId}`
-    });
-
-    if (!sendRes.ok) {
-      await query(c.env.DB, `DELETE FROM owner_verification_codes WHERE id = ?`, [codeId]);
-      return c.json(
-        { error: 'No pudimos enviar el código de verificación. Intenta de nuevo en unos momentos.' },
-        sendRes.status === 503 ? 503 : 502
-      );
-    }
-
-    await query(
-      c.env.DB,
-      `UPDATE owner_verification_codes
-       SET used_at = ?
-       WHERE email = ? AND purpose = ? AND used_at IS NULL AND id != ?`,
-      [createdAt, email, purpose, codeId]
-    );
+    const issued = await issueOwnerOtpCode(c, email, purpose);
+    if (!issued.ok) return issued.res;
 
     return c.json({
       ok: true,
@@ -315,7 +446,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         purpose === 'register'
           ? 'Enviamos un código de 6 dígitos a tu correo.'
           : RESET_GENERIC_MESSAGE,
-      cooldownSeconds: 60
+      cooldownSeconds: issued.cooldownSeconds
     });
   });
 
@@ -613,8 +744,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         slug: shop.slug,
         name: shop.name,
         planTier: shop.plan_tier,
-        onboardingCompleted: Boolean(shop.onboarding_completed),
-        onboarding_completed: Number(shop.onboarding_completed ?? 1)
+        onboardingCompleted: Number(shop.onboarding_completed ?? 1) !== 0,
+        onboarding_completed: Number(shop.onboarding_completed ?? 1) === 0 ? 0 : 1
       }
     });
   });
@@ -649,16 +780,174 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     ]);
 
     const shopRow = shopRes.rows[0];
+    const onboardingVal = shopRow
+      ? Number(shopRow.onboarding_completed ?? 1) === 0
+        ? 0
+        : 1
+      : 1;
     return c.json({
       user: userRes.rows[0],
       shop: shopRow
         ? {
             ...shopRow,
-            onboarding_completed: Number(shopRow.onboarding_completed ?? 1),
-            onboardingCompleted: Boolean(shopRow.onboarding_completed)
+            onboarding_completed: onboardingVal,
+            onboardingCompleted: onboardingVal === 1
           }
         : null,
       qr: qrRes.rows[0] || null
     });
+  });
+
+  app.post('/api/owner/delete-shop/send-code', async (c) => {
+    const resolved = await resolveAuthenticatedOwnerForDelete(c);
+    if (!resolved.ok) return resolved.res;
+
+    const issued = await issueOwnerOtpCode(c, resolved.owner.email, 'delete_shop');
+    if (!issued.ok) return issued.res;
+
+    return c.json({
+      ok: true,
+      email: resolved.owner.email,
+      message: 'Enviamos un código de 6 dígitos a tu correo para confirmar la eliminación.',
+      cooldownSeconds: issued.cooldownSeconds
+    });
+  });
+
+  app.post('/api/owner/delete-shop', async (c) => {
+    const resolved = await resolveAuthenticatedOwnerForDelete(c);
+    if (!resolved.ok) return resolved.res;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      code?: string;
+    };
+    const code = (body.code || '').trim();
+
+    const verification = await verifyOwnerOtp(c.env.DB, {
+      email: resolved.owner.email,
+      purpose: 'delete_shop',
+      code
+    });
+    if (!verification.ok) {
+      return c.json({ error: verification.error }, verification.status);
+    }
+
+    const { owner, shop } = resolved;
+
+    const productImagesRes = await query<{ image_url: string | null }>(
+      c.env.DB,
+      `SELECT image_url FROM products WHERE shop_id = ? AND image_url IS NOT NULL`,
+      [shop.id]
+    );
+
+    const mediaKeys = new Set<string>();
+    const addMediaKey = (rawUrl: string | null | undefined) => {
+      if (!rawUrl || typeof rawUrl !== 'string') return;
+      const trimmed = rawUrl.trim();
+      const match = VALID_MEDIA_URL_RE.exec(trimmed);
+      if (match && match[1] && !match[1].includes('..')) {
+        mediaKeys.add(match[1]);
+      }
+    };
+
+    addMediaKey(shop.logo_url);
+    if (shop.gallery_urls) {
+      try {
+        const parsed = JSON.parse(shop.gallery_urls);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === 'string') addMediaKey(item);
+          }
+        }
+      } catch {
+        // ignore invalid gallery JSON
+      }
+    }
+    for (const row of productImagesRes.rows) {
+      addMediaKey(row.image_url);
+    }
+
+    const deleteStatements: Array<{ sql: string; params: unknown[] }> = [
+      {
+        sql: `DELETE FROM appointment_products WHERE appointment_id IN (SELECT id FROM appointments WHERE shop_id = ?)`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM cash_movements WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM appointments WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM promotions WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM products WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM services WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM shop_schedules WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM shop_staff WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM subscriptions_log WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM blocked_phones WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM push_subscriptions WHERE shop_id = ? OR user_id = ?`,
+        params: [shop.id, owner.id]
+      },
+      {
+        sql: `UPDATE qr_codes SET shop_id = NULL, assigned_at = NULL, scans_count = 0 WHERE shop_id = ?`,
+        params: [shop.id]
+      },
+      {
+        sql: `DELETE FROM shops WHERE id = ? AND owner_id = ?`,
+        params: [shop.id, owner.id]
+      },
+      {
+        sql: `UPDATE appointments SET client_user_id = NULL WHERE client_user_id = ?`,
+        params: [owner.id]
+      },
+      {
+        sql: `DELETE FROM owner_verification_codes WHERE LOWER(email) = ? AND purpose != 'delete_shop'`,
+        params: [owner.email]
+      },
+      {
+        sql: `DELETE FROM users WHERE id = ? AND role = 'OWNER' AND id != ? AND NOT EXISTS (SELECT 1 FROM shops WHERE owner_id = users.id)`,
+        params: [owner.id, SUPER_ADMIN_ID]
+      }
+    ];
+
+    await batch(c.env.DB, deleteStatements);
+
+    if (mediaKeys.size > 0) {
+      try {
+        const tasks: Array<Promise<unknown>> = [];
+        for (const key of mediaKeys) {
+          if (c.env.MEDIA_BUCKET) tasks.push(c.env.MEDIA_BUCKET.delete(key));
+          if (c.env.MEDIA_KV) tasks.push(c.env.MEDIA_KV.delete(key));
+        }
+        await Promise.allSettled(tasks);
+      } catch {
+        // Best-effort media cleanup; never fail shop deletion
+      }
+    }
+
+    return c.json({ ok: true });
   });
 }

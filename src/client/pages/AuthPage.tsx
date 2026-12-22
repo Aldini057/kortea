@@ -120,9 +120,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         method: 'POST',
         body: JSON.stringify({ identifier, password })
       });
-      const onboardingDone = !(
-        res.shop?.onboarding_completed === 0 || res.shop?.onboardingCompleted === false
-      );
+      const isOnboardingPending =
+        res.shop?.onboardingCompleted === false ||
+        (res.shop?.onboarding_completed !== undefined &&
+          Number(res.shop.onboarding_completed) === 0);
+      const onboardingDone = !isOnboardingPending;
       setAuthToken(
         res.token,
         res.shop
@@ -132,11 +134,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               name: res.shop.name,
               isClosedRestOfToday: false,
               logoUrl: null,
-              onboardingCompleted: onboardingDone
+              onboardingCompleted: onboardingDone,
+              onboarding_completed: onboardingDone ? 1 : 0
             }
           : undefined
       );
-      navigate(onboardingDone ? '/panel' : '/panel/bienvenida');
+      navigate(onboardingDone ? '/panel' : '/panel/bienvenida', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Correo/celular o contraseña incorrectos.');
     } finally {
@@ -234,9 +237,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           qrCode
         })
       });
-      const onboardingDone = !(
-        res.shop?.onboarding_completed === 0 || res.shop?.onboardingCompleted === false
-      );
       setAuthToken(
         res.token,
         res.shop
@@ -246,11 +246,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               name: res.shop.name,
               isClosedRestOfToday: false,
               logoUrl: null,
-              onboardingCompleted: onboardingDone
+              onboardingCompleted: false,
+              onboarding_completed: 0
             }
           : undefined
       );
-      navigate(onboardingDone ? '/panel' : '/panel/bienvenida');
+      navigate('/panel/bienvenida', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al confirmar el código y crear tu negocio.');
     } finally {

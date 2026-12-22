@@ -330,7 +330,13 @@ function AppHeader({
             ) : (
             <>
               <Link
-                to="/panel"
+                to={
+                  ownerShop?.onboardingCompleted === false ||
+                  (ownerShop?.onboarding_completed !== undefined &&
+                    Number(ownerShop.onboarding_completed) === 0)
+                    ? '/panel/bienvenida'
+                    : '/panel'
+                }
                 aria-current={isPanelActive ? 'page' : undefined}
                 className={navLinkClass(isPanelActive)}
               >
@@ -681,16 +687,19 @@ function AppShell() {
         shop: OwnerShopSummary & { onboarding_completed?: number };
       }>('/api/panel/overview', {}, 'owner');
       if (getAuthToken() !== tokenAtStart) return;
-      const onboardingCompleted = !(
-        res.shop.onboarding_completed === 0 || res.shop.onboardingCompleted === false
-      );
+      const isPendingOnboarding =
+        res.shop.onboardingCompleted === false ||
+        (res.shop.onboarding_completed !== undefined &&
+          Number(res.shop.onboarding_completed) === 0);
+      const onboardingCompleted = !isPendingOnboarding;
       const summary: OwnerShopSummary = {
         id: res.shop.id,
         slug: res.shop.slug,
         name: res.shop.name,
         isClosedRestOfToday: Boolean(res.shop.isClosedRestOfToday),
         logoUrl: res.shop.logoUrl || null,
-        onboardingCompleted
+        onboardingCompleted,
+        onboarding_completed: onboardingCompleted ? 1 : 0
       };
       setOwnerShop(summary);
       saveOwnerShop(summary);
@@ -822,7 +831,12 @@ function AppShell() {
     const onShopUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ source?: string; onboardingCompleted?: boolean }>).detail;
       if (detail?.onboardingCompleted === true) {
-        setOwnerShop((prev) => (prev ? { ...prev, onboardingCompleted: true } : prev));
+        setOwnerShop((prev) => {
+          const base = prev || getSavedOwnerShop();
+          return base
+            ? { ...base, onboardingCompleted: true, onboarding_completed: 1 }
+            : base;
+        });
       }
       if (detail?.source !== 'header' && getActiveSessionRole(pathnameRef.current) === 'owner') {
         void fetchOwnerShop();
@@ -842,15 +856,19 @@ function AppShell() {
   }, [fetchClientAlerts, fetchOwnerShop]);
 
   useEffect(() => {
+    const onboardingPending =
+      ownerShop?.onboardingCompleted === false ||
+      (ownerShop?.onboarding_completed !== undefined &&
+        Number(ownerShop.onboarding_completed) === 0);
     if (
       sessionRole === 'owner' &&
-      ownerShop?.onboardingCompleted === false &&
+      onboardingPending &&
       (pathname === '/panel' ||
         (pathname.startsWith('/panel/') && pathname !== '/panel/bienvenida'))
     ) {
       navigate('/panel/bienvenida', { replace: true });
     }
-  }, [sessionRole, ownerShop?.onboardingCompleted, pathname, navigate]);
+  }, [sessionRole, ownerShop?.onboardingCompleted, ownerShop?.onboarding_completed, pathname, navigate]);
 
   useEffect(() => {
     if (sessionRole === 'client') {

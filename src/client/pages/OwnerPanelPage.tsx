@@ -38,9 +38,11 @@ import {
 } from 'lucide-react';
 import {
   apiRequest,
+  clearAllSessions,
   formatDateFriendly,
   formatTime12,
   getAuthToken,
+  getSavedOwnerShop,
   isAuthError,
   setAuthToken
 } from '../api.js';
@@ -54,6 +56,7 @@ import {
 import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
+import { DeleteShopModal } from '../../components/DeleteShopModal.js';
 
 function getShopInitials(name: string): string {
   const words = name
@@ -561,6 +564,7 @@ export function OwnerPanelPage() {
     action: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [deleteShopModalOpen, setDeleteShopModalOpen] = useState(false);
 
   async function handleExecuteConfirm() {
     if (!pendingConfirm || confirmBusy) return;
@@ -587,6 +591,17 @@ export function OwnerPanelPage() {
       navigate('/acceso');
       return;
     }
+    const cachedShop = getSavedOwnerShop();
+    if (
+      cachedShop &&
+      (cachedShop.onboardingCompleted === false ||
+        (cachedShop.onboarding_completed !== undefined &&
+          Number(cachedShop.onboarding_completed) === 0))
+    ) {
+      navigate('/panel/bienvenida', { replace: true });
+      return;
+    }
+    let redirecting = false;
     try {
       const qDate = dateOverride || selectedDate;
       const targetPeriod = periodOverride || cashPeriod;
@@ -595,7 +610,11 @@ export function OwnerPanelPage() {
         {},
         true
       );
-      if (ov.shop.onboarding_completed === 0 || ov.shop.onboardingCompleted === false) {
+      if (
+        Number(ov.shop.onboarding_completed) === 0 ||
+        ov.shop.onboardingCompleted === false
+      ) {
+        redirecting = true;
         navigate('/panel/bienvenida', { replace: true });
         return;
       }
@@ -678,7 +697,9 @@ export function OwnerPanelPage() {
       }
       setError('No pudimos cargar la información en este momento');
     } finally {
-      setLoading(false);
+      if (!redirecting) {
+        setLoading(false);
+      }
     }
   }
 
@@ -5916,6 +5937,28 @@ export function OwnerPanelPage() {
               Guardar perfil
             </button>
           </form>
+
+          <div className="md:col-span-12 bg-[#141417] border border-red-500/20 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <h3 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>Zona de peligro</span>
+              </h3>
+              <p className="text-xs text-[#9A9AA3] leading-relaxed">
+                Elimina permanentemente tu barbería, perfil, servicios, horarios, sillas, tienda,
+                promociones, citas, caja y tu cuenta de dueño. Te enviaremos un código de 6 dígitos
+                a tu correo para confirmar.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDeleteShopModalOpen(true)}
+              className="min-h-[44px] px-5 rounded-full bg-red-950/50 hover:bg-red-600 border border-red-500/40 hover:border-red-500 text-red-200 hover:text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition shrink-0"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>Eliminar mi barbería</span>
+            </button>
+          </div>
         </div>
       )}
         </div>
@@ -6496,6 +6539,22 @@ export function OwnerPanelPage() {
         loading={confirmBusy}
         onConfirm={handleExecuteConfirm}
         onCancel={() => setPendingConfirm(null)}
+      />
+
+      <DeleteShopModal
+        open={deleteShopModalOpen}
+        shopName={overview.shop.name}
+        onClose={() => setDeleteShopModalOpen(false)}
+        onDeleted={() => {
+          try {
+            localStorage.removeItem(`kortea_panel_welcome_${overview.shop.id}`);
+          } catch {
+            // ignore storage errors
+          }
+          setDeleteShopModalOpen(false);
+          clearAllSessions();
+          navigate('/', { replace: true });
+        }}
       />
     </div>
   );

@@ -399,8 +399,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         dailyGoalMxn: Number(shop.daily_goal_mxn || 1500),
         galleryUrls: parseGalleryUrls(shop.gallery_urls),
         logoUrl: sanitizeLogoUrl(shop.logo_url),
-        onboardingCompleted: Boolean(shop.onboarding_completed),
-        onboarding_completed: Number(shop.onboarding_completed ?? 1)
+        onboardingCompleted: Number(shop.onboarding_completed ?? 1) !== 0,
+        onboarding_completed: Number(shop.onboarding_completed ?? 1) === 0 ? 0 : 1
       },
       adBanner,
       qr: {

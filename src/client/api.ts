@@ -7,6 +7,7 @@ export interface OwnerShopSummary {
   isClosedRestOfToday: boolean;
   logoUrl?: string | null;
   onboardingCompleted?: boolean;
+  onboarding_completed?: number;
 }
 
 const TOKEN_KEY = 'kortea_owner_token';
@@ -74,14 +75,21 @@ export function getSavedOwnerShop(): OwnerShopSummary | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<OwnerShopSummary>;
     if (!parsed.id || !parsed.slug || !parsed.name) return null;
+    const onboardingCompleted =
+      parsed.onboarding_completed !== undefined
+        ? Number(parsed.onboarding_completed) !== 0
+        : parsed.onboardingCompleted === undefined
+          ? undefined
+          : Boolean(parsed.onboardingCompleted);
     return {
       id: parsed.id,
       slug: parsed.slug,
       name: parsed.name,
       isClosedRestOfToday: Boolean(parsed.isClosedRestOfToday),
       logoUrl: parsed.logoUrl || null,
-      onboardingCompleted:
-        parsed.onboardingCompleted === undefined ? undefined : Boolean(parsed.onboardingCompleted)
+      onboardingCompleted,
+      onboarding_completed:
+        onboardingCompleted === undefined ? undefined : onboardingCompleted ? 1 : 0
     };
   } catch {
     return null;

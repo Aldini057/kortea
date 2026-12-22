@@ -210,14 +210,18 @@ export function OnboardingPage() {
         ]);
         if (!active) return;
 
-        if (ov.shop.onboardingCompleted === true && ov.shop.onboarding_completed !== 0) {
+        if (
+          Number(ov.shop.onboarding_completed) !== 0 &&
+          ov.shop.onboardingCompleted === true
+        ) {
           saveOwnerShop({
             id: ov.shop.id,
             slug: ov.shop.slug,
             name: ov.shop.name,
             isClosedRestOfToday: Boolean(ov.shop.isClosedRestOfToday),
             logoUrl: ov.shop.logoUrl || null,
-            onboardingCompleted: true
+            onboardingCompleted: true,
+            onboarding_completed: 1
           });
           navigate('/panel', { replace: true });
           return;
@@ -304,7 +308,8 @@ export function OnboardingPage() {
           name: shop.name,
           isClosedRestOfToday: Boolean(shop.isClosedRestOfToday),
           logoUrl: up.url,
-          onboardingCompleted: false
+          onboardingCompleted: false,
+          onboarding_completed: 0
         });
       }
       setNotice('Logo subido y optimizado.');
@@ -657,7 +662,8 @@ export function OnboardingPage() {
         name: shop.name,
         isClosedRestOfToday: Boolean(shop.isClosedRestOfToday),
         logoUrl: logoUrl || null,
-        onboardingCompleted: true
+        onboardingCompleted: true,
+        onboarding_completed: 1
       });
       window.dispatchEvent(
         new CustomEvent('kortea-shop-updated', {

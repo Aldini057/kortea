@@ -1,6 +1,6 @@
 import type { Env } from '../db.js';
 
-export type OwnerOtpPurpose = 'register' | 'reset_password';
+export type OwnerOtpPurpose = 'register' | 'reset_password' | 'delete_shop';
 
 export type SendEmailResult =
   | { ok: true; id: string | null }
@@ -30,19 +30,33 @@ function buildOtpEmailContent(purpose: OwnerOtpPurpose, code: string): {
   html: string;
   text: string;
 } {
-  const isRegister = purpose === 'register';
-  const subject = isRegister
-    ? 'Código de verificación de Kortea'
-    : 'Recupera tu contraseña en Kortea';
-  const heading = isRegister
-    ? 'Verifica tu correo para crear tu negocio'
-    : 'Restablece tu contraseña';
-  const intro = isRegister
-    ? 'Usa el siguiente código de 6 dígitos para confirmar tu correo y registrar tu barbería o estética en Kortea:'
-    : 'Recibimos una solicitud para cambiar la contraseña de tu cuenta de negocio en Kortea. Usa este código de 6 dígitos:';
-  const footerNote = isRegister
-    ? 'Si no intentaste registrar un negocio en Kortea, puedes ignorar este correo de forma segura.'
-    : 'Si no solicitaste restablecer tu contraseña, ignora este mensaje; tu cuenta seguirá protegida.';
+  let subject: string;
+  let heading: string;
+  let intro: string;
+  let footerNote: string;
+
+  if (purpose === 'register') {
+    subject = 'Código de verificación de Kortea';
+    heading = 'Verifica tu correo para crear tu negocio';
+    intro =
+      'Usa el siguiente código de 6 dígitos para confirmar tu correo y registrar tu barbería o estética en Kortea:';
+    footerNote =
+      'Si no intentaste registrar un negocio en Kortea, puedes ignorar este correo de forma segura.';
+  } else if (purpose === 'reset_password') {
+    subject = 'Recupera tu contraseña en Kortea';
+    heading = 'Restablece tu contraseña';
+    intro =
+      'Recibimos una solicitud para cambiar la contraseña de tu cuenta de negocio en Kortea. Usa este código de 6 dígitos:';
+    footerNote =
+      'Si no solicitaste restablecer tu contraseña, ignora este mensaje; tu cuenta seguirá protegida.';
+  } else {
+    subject = 'Código para eliminar tu barbería en Kortea';
+    heading = 'Confirma la eliminación permanente de tu barbería';
+    intro =
+      'Recibimos una solicitud para eliminar permanentemente tu barbería y tu cuenta de dueño en Kortea. Esta acción borrará perfil, servicios, horarios, sillas, tienda, promociones, citas y caja de forma irreversible. Ingresa este código de 6 dígitos solo si estás seguro:';
+    footerNote =
+      'Si no solicitaste eliminar tu barbería, ignora este mensaje y cambia tu contraseña de inmediato; tu cuenta seguirá activa.';
+  }
 
   const html = `<!doctype html>
 <html lang="es">
