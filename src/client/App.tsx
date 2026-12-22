@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { HomeSearchPage } from './pages/HomeSearchPage.js';
 import { ShopProfilePage } from './pages/ShopProfilePage.js';
@@ -35,6 +35,77 @@ interface ClientAlert {
   proposedStartTime: string | null;
   shopName: string;
   serviceName: string;
+}
+
+function ClientAlertBanner({
+  topAlert,
+  onDismiss
+}: {
+  topAlert: ClientAlert | null;
+  onDismiss: (id: string) => void;
+}) {
+  const { pathname } = useLocation();
+  if (!topAlert || pathname === '/panel' || pathname.startsWith('/panel/')) {
+    return null;
+  }
+
+  return (
+    <div className="bg-[#141417] border-b border-white/[0.08] px-4 sm:px-6 py-3 text-xs text-[#D4D4D8]">
+      <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 font-medium">
+          <span
+            aria-hidden="true"
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              topAlert.status === 'CONFIRMED'
+                ? 'bg-[#22C55E]'
+                : topAlert.status === 'COUNTER_PROPOSED'
+                  ? 'bg-[#FAFAFA]'
+                  : 'bg-[#F87171]'
+            }`}
+          />
+          <span>
+            {topAlert.status === 'CONFIRMED' && (
+              <>
+                <strong className="text-[#FAFAFA]">¡Cita confirmada!</strong> {topAlert.shopName} aceptó tu cita (
+                {formatDateFriendly(topAlert.date)} {formatTime12(topAlert.startTime)}).
+              </>
+            )}
+            {topAlert.status === 'COUNTER_PROPOSED' && (
+              <>
+                <strong className="text-[#FAFAFA]">Nuevo horario sugerido:</strong> {topAlert.shopName} te ofrece{' '}
+                {formatDateFriendly(topAlert.proposedDate || '')} a las{' '}
+                {formatTime12(topAlert.proposedStartTime || '')}.
+              </>
+            )}
+            {topAlert.status === 'REJECTED' && (
+              <>
+                <strong className="text-[#FAFAFA]">Solicitud rechazada:</strong> {topAlert.shopName} no pudo confirmar el
+                horario elegido.
+              </>
+            )}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Link
+            to="/mis-citas"
+            className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition"
+          >
+            Ver en Mis Citas
+          </Link>
+          {topAlert.status !== 'COUNTER_PROPOSED' && (
+            <button
+              type="button"
+              onClick={() => onDismiss(topAlert.id)}
+              className="text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 font-medium transition"
+            >
+              Entendido
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function App() {
@@ -202,64 +273,8 @@ export function App() {
           </div>
         </header>
 
-        {/* Live Notification Banner for Logged-in Client */}
-        {topAlert && (
-          <div className="bg-[#141417] border-b border-white/[0.08] px-4 sm:px-6 py-3 text-xs text-[#D4D4D8]">
-            <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 font-medium">
-                <span
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    topAlert.status === 'CONFIRMED'
-                      ? 'bg-[#22C55E]'
-                      : topAlert.status === 'COUNTER_PROPOSED'
-                        ? 'bg-[#FAFAFA]'
-                        : 'bg-[#F87171]'
-                  }`}
-                />
-                <span>
-                  {topAlert.status === 'CONFIRMED' && (
-                    <>
-                      <strong className="text-[#FAFAFA]">¡Cita confirmada!</strong> {topAlert.shopName} aceptó tu cita (
-                      {formatDateFriendly(topAlert.date)} {formatTime12(topAlert.startTime)}).
-                    </>
-                  )}
-                  {topAlert.status === 'COUNTER_PROPOSED' && (
-                    <>
-                      <strong className="text-[#FAFAFA]">Nuevo horario sugerido:</strong> {topAlert.shopName} te ofrece{' '}
-                      {formatDateFriendly(topAlert.proposedDate || '')} a las{' '}
-                      {formatTime12(topAlert.proposedStartTime || '')}.
-                    </>
-                  )}
-                  {topAlert.status === 'REJECTED' && (
-                    <>
-                      <strong className="text-[#FAFAFA]">Solicitud rechazada:</strong> {topAlert.shopName} no pudo confirmar el
-                      horario elegido.
-                    </>
-                  )}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <Link
-                  to="/mis-citas"
-                  className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition"
-                >
-                  Ver en Mis Citas
-                </Link>
-                {topAlert.status !== 'COUNTER_PROPOSED' && (
-                  <button
-                    type="button"
-                    onClick={() => dismissAlert(topAlert.id)}
-                    className="text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 font-medium transition"
-                  >
-                    Entendido
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Live Notification Banner for Logged-in Client (hidden on /panel) */}
+        <ClientAlertBanner topAlert={topAlert} onDismiss={(id) => void dismissAlert(id)} />
 
         {/* Main Content */}
         <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
