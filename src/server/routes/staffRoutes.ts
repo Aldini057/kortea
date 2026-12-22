@@ -7,9 +7,39 @@ import { notifyClientAppointmentDecisionPush } from '../webpush.js';
 import {
   applyAppointmentDecisionOp,
   completeAppointmentOp,
+  getStaffCashSummaryOp,
   HttpError,
+  recordCartSaleOp,
+  recordWalkInOp,
+  type CartSaleItemInput,
   type ExtraProductSaleInput
 } from '../services/shopOps.js';
+
+async function requirePartnerStaff(
+  db: D1Database,
+  shopId: string,
+  staffId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await query<{ id: string; is_active: number; can_collect: number }>(
+    db,
+    `SELECT id, is_active, COALESCE(can_collect, 0) AS can_collect
+     FROM shop_staff
+     WHERE id = ? AND shop_id = ?
+     LIMIT 1`,
+    [staffId, shopId]
+  );
+  const row = res.rows[0];
+  if (!row || !row.is_active) {
+    return { ok: false, error: 'Tu silla ya no se encuentra activa en el negocio.' };
+  }
+  if (!row.can_collect) {
+    return {
+      ok: false,
+      error: 'Tu silla no tiene permiso de cobro independiente. Cobra en Caja principal.'
+    };
+  }
+  return { ok: true };
+}
 
 export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/api/staff/shop-chairs', async (c) => {
@@ -118,9 +148,11 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
       is_owner_chair: number;
       pin_code: string | null;
       commission_pct: number;
+      can_collect: number;
     }>(
       c.env.DB,
-      `SELECT id, display_name, is_owner_chair, pin_code, commission_pct
+      `SELECT id, display_name, is_owner_chair, pin_code, commission_pct,
+              COALESCE(can_collect, 0) AS can_collect
        FROM shop_staff
        WHERE shop_id = ? AND is_active = 1
        ORDER BY is_owner_chair DESC, created_at ASC`,
@@ -138,6 +170,7 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'PIN incorrecto o silla inactiva en este plan.' }, 401);
     }
 
+    const canCollect = Boolean(matched.can_collect);
     const token = await signToken(
       {
         userId: matched.id,
@@ -154,7 +187,9 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
         id: matched.id,
         displayName: matched.display_name,
         commissionPct: Number(matched.commission_pct ?? 50),
-        isOwnerChair: Boolean(matched.is_owner_chair)
+        isOwnerChair: Boolean(matched.is_owner_chair),
+        can_collect: canCollect ? 1 : 0,
+        canCollect
       },
       shop: {
         id: shop.id,
@@ -191,9 +226,11 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
         is_owner_chair: number;
         is_active: number;
         commission_pct: number;
+        can_collect: number;
       }>(
         c.env.DB,
-        `SELECT id, display_name, is_owner_chair, is_active, commission_pct
+        `SELECT id, display_name, is_owner_chair, is_active, commission_pct,
+                COALESCE(can_collect, 0) AS can_collect
          FROM shop_staff WHERE id = ? AND shop_id = ? LIMIT 1`,
         [auth.staffId, auth.shopId]
       )
@@ -213,7 +250,9 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
       );
     }
 
-    const [pendingRes, dayRes, cashRes, productsRes] = await Promise.all([
+    const canCollect = Boolean(staff.can_collect);
+
+    const [pendingRes, dayRes, cashRes, productsRes, servicesRes, promotionsRes] = await Promise.all([
       query<{
         id: string;
         client_name: string;
@@ -292,7 +331,53 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
          FROM products WHERE shop_id = ? AND is_active = 1
          ORDER BY name ASC`,
         [shop.id]
-      )
+      ),
+      canCollect
+        ? query<{
+            id: string;
+            name: string;
+            duration_min: number;
+            price_mxn: number;
+          }>(
+            c.env.DB,
+            `SELECT id, name, duration_min, price_mxn
+             FROM services WHERE shop_id = ? AND is_active = 1
+             ORDER BY sort_order ASC, name ASC`,
+            [shop.id]
+          )
+        : Promise.resolve({ rows: [] as Array<{ id: string; name: string; duration_min: number; price_mxn: number }>, rowCount: 0 }),
+      canCollect && plan.capabilities.allowPromotions
+        ? query<{
+            id: string;
+            title: string;
+            regular_price_mxn: number;
+            promo_price_mxn: number;
+            service_name: string;
+            included_product_name: string | null;
+          }>(
+            c.env.DB,
+            `SELECT pr.id, pr.title, pr.regular_price_mxn, pr.promo_price_mxn,
+                    sv.name AS service_name,
+                    p.name AS included_product_name
+             FROM promotions pr
+             JOIN services sv ON sv.id = pr.service_id
+             LEFT JOIN products p ON p.id = pr.included_product_id
+             WHERE pr.shop_id = ? AND pr.is_active = 1
+               AND (pr.valid_until IS NULL OR pr.valid_until >= ?)
+             ORDER BY pr.created_at DESC`,
+            [shop.id, nowGdl.date]
+          )
+        : Promise.resolve({
+            rows: [] as Array<{
+              id: string;
+              title: string;
+              regular_price_mxn: number;
+              promo_price_mxn: number;
+              service_name: string;
+              included_product_name: string | null;
+            }>,
+            rowCount: 0
+          })
     ]);
 
     const apptIds = Array.from(
@@ -330,9 +415,10 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const grossTodayMxn = Number((Number(cashRes.rows[0]?.total_in || 0)).toFixed(2));
     const commissionPct = Number(staff.commission_pct ?? 50);
-    const estimatedCommissionMxn = staff.is_owner_chair
-      ? grossTodayMxn
-      : Number(((grossTodayMxn * commissionPct) / 100).toFixed(2));
+    const estimatedCommissionMxn =
+      staff.is_owner_chair || canCollect
+        ? grossTodayMxn
+        : Number(((grossTodayMxn * commissionPct) / 100).toFixed(2));
 
     return c.json({
       todayGdl: nowGdl.date,
@@ -347,7 +433,9 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
         id: staff.id,
         displayName: staff.display_name,
         commissionPct,
-        isOwnerChair: Boolean(staff.is_owner_chair)
+        isOwnerChair: Boolean(staff.is_owner_chair),
+        can_collect: canCollect ? 1 : 0,
+        canCollect
       },
       stats: {
         completedToday: Number(cashRes.rows[0]?.cnt || 0),
@@ -365,6 +453,20 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
           outOfStock:
             plan.effectiveTier === 'PRO' && Boolean(p.track_inventory) && Number(p.stock_qty) <= 0
         })),
+      services: servicesRes.rows.map((sv) => ({
+        id: sv.id,
+        name: sv.name,
+        durationMin: Number(sv.duration_min),
+        priceMxn: Number(sv.price_mxn)
+      })),
+      promotions: promotionsRes.rows.map((pr) => ({
+        id: pr.id,
+        title: pr.title,
+        serviceName: pr.service_name,
+        includedProductName: pr.included_product_name,
+        regularPriceMxn: Number(pr.regular_price_mxn),
+        promoPriceMxn: Number(pr.promo_price_mxn)
+      })),
       pendingAppointments: pendingRes.rows.map((r) => ({
         id: r.id,
         clientName: r.client_name,
@@ -427,6 +529,13 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
       extraProducts?: ExtraProductSaleInput[];
     };
 
+    if (body.action === 'COMPLETE') {
+      const partnerCheck = await requirePartnerStaff(c.env.DB, auth.shopId!, auth.staffId!);
+      if (!partnerCheck.ok) {
+        return c.json({ error: partnerCheck.error }, 403);
+      }
+    }
+
     try {
       const result = await applyAppointmentDecisionOp({
         db: c.env.DB,
@@ -480,6 +589,11 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!authRes.ok) return authRes.res;
     const auth = authRes.auth;
 
+    const partnerCheck = await requirePartnerStaff(c.env.DB, auth.shopId!, auth.staffId!);
+    if (!partnerCheck.ok) {
+      return c.json({ error: partnerCheck.error }, 403);
+    }
+
     const id = c.req.param('id');
     const check = await query<{ id: string }>(
       c.env.DB,
@@ -514,5 +628,125 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
       }
       throw err;
     }
+  });
+
+  app.get('/api/staff/cash/summary', async (c) => {
+    const authRes = await requireStaffAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const partnerCheck = await requirePartnerStaff(c.env.DB, auth.shopId!, auth.staffId!);
+    if (!partnerCheck.ok) {
+      return c.json({ error: partnerCheck.error }, 403);
+    }
+
+    const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const plan = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    if (plan.effectiveTier === 'FREE') {
+      return c.json(
+        { error: 'La cuenta regresó a Plan Gratis; las sillas secundarias están pausadas.' },
+        403
+      );
+    }
+
+    const period = c.req.query('period') === 'week' ? 'week' : 'today';
+    const summary = await getStaffCashSummaryOp(c.env.DB, auth.shopId!, auth.staffId!, period);
+    return c.json(summary);
+  });
+
+  app.post('/api/staff/cash/walk-in', async (c) => {
+    const authRes = await requireStaffAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const partnerCheck = await requirePartnerStaff(c.env.DB, auth.shopId!, auth.staffId!);
+    if (!partnerCheck.ok) {
+      return c.json({ error: partnerCheck.error }, 403);
+    }
+
+    const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+      c.env.DB,
+      `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const plan = resolveEffectivePlan(shopRes.rows[0] || {}, getGdlNow().date);
+    if (plan.effectiveTier === 'FREE') {
+      return c.json(
+        { error: 'La cuenta regresó a Plan Gratis; las sillas secundarias están pausadas.' },
+        403
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      items?: CartSaleItemInput[];
+      concept?: string;
+      amountMxn?: number;
+      paymentMethod?: string;
+      category?: string;
+      productId?: string;
+      qty?: number;
+    };
+
+    try {
+      if (Array.isArray(body.items) && body.items.length > 0) {
+        const saved = await recordCartSaleOp(c.env.DB, {
+          shopId: auth.shopId!,
+          staffId: auth.staffId!,
+          items: body.items,
+          paymentMethod: body.paymentMethod
+        });
+        return c.json(saved, 201);
+      }
+
+      const saved = await recordWalkInOp(c.env.DB, {
+        shopId: auth.shopId!,
+        staffId: auth.staffId!,
+        concept: body.concept,
+        amountMxn: body.amountMxn,
+        paymentMethod: body.paymentMethod,
+        category: body.category,
+        productId: body.productId,
+        qty: body.qty
+      });
+      return c.json(saved, 201);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        return c.json({ error: err.message }, err.statusCode as 400 | 404);
+      }
+      throw err;
+    }
+  });
+
+  app.delete('/api/staff/cash/:id', async (c) => {
+    const authRes = await requireStaffAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const partnerCheck = await requirePartnerStaff(c.env.DB, auth.shopId!, auth.staffId!);
+    if (!partnerCheck.ok) {
+      return c.json({ error: partnerCheck.error }, 403);
+    }
+
+    const id = c.req.param('id');
+    const todayGdl = getGdlNow().date;
+
+    const res = await query<{ id: string }>(
+      c.env.DB,
+      `DELETE FROM cash_movements
+       WHERE id = ? AND shop_id = ? AND staff_id = ? AND local_date = ? AND appointment_id IS NULL
+       RETURNING id`,
+      [id, auth.shopId, auth.staffId, todayGdl]
+    );
+    if (res.rows.length === 0) {
+      return c.json(
+        { error: 'Movimiento no encontrado o no puedes eliminar este registro.' },
+        404
+      );
+    }
+    return c.json({ ok: true });
   });
 }

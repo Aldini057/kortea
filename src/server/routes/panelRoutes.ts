@@ -12,9 +12,11 @@ import {
   expireStalePendingAppointments,
   getCashSummaryOp,
   HttpError,
+  recordCartSaleOp,
   recordExpenseOp,
   recordWalkInOp,
   setShopClosedTodayOp,
+  type CartSaleItemInput,
   type ExtraProductSaleInput
 } from '../services/shopOps.js';
 
@@ -1015,9 +1017,11 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       is_active: number;
       pin_code: string | null;
       commission_pct: number;
+      can_collect: number;
     }>(
       c.env.DB,
-      `SELECT id, display_name, is_owner_chair, is_active, pin_code, commission_pct
+      `SELECT id, display_name, is_owner_chair, is_active, pin_code, commission_pct,
+              COALESCE(can_collect, 0) AS can_collect
        FROM shop_staff
        WHERE shop_id = ?
        ORDER BY is_owner_chair DESC, created_at ASC`,
@@ -1025,14 +1029,19 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     );
 
     return c.json({
-      staff: res.rows.map((s) => ({
-        id: s.id,
-        displayName: s.display_name,
-        isOwnerChair: Boolean(s.is_owner_chair),
-        isActive: Boolean(s.is_active),
-        pinCode: s.pin_code || '',
-        commissionPct: Number(s.commission_pct ?? 50)
-      }))
+      staff: res.rows.map((s) => {
+        const canCollect = Boolean(s.can_collect) && !Boolean(s.is_owner_chair);
+        return {
+          id: s.id,
+          displayName: s.display_name,
+          isOwnerChair: Boolean(s.is_owner_chair),
+          isActive: Boolean(s.is_active),
+          pinCode: s.pin_code || '',
+          commissionPct: Number(s.commission_pct ?? 50),
+          canCollect,
+          can_collect: canCollect ? 1 : 0
+        };
+      })
     });
   });
 
@@ -1072,6 +1081,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       displayName?: string;
       pinCode?: string;
       commissionPct?: number;
+      canCollect?: boolean | number;
+      can_collect?: boolean | number;
     };
 
     const displayName = body.displayName?.trim();
@@ -1086,13 +1097,14 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       body.commissionPct !== undefined
         ? Math.max(0, Math.min(100, Number(body.commissionPct) || 0))
         : 50;
+    const canCollect = body.canCollect || body.can_collect ? 1 : 0;
 
     const id = crypto.randomUUID();
     await query(
       c.env.DB,
-      `INSERT INTO shop_staff (id, shop_id, display_name, is_owner_chair, is_active, pin_code, commission_pct)
-       VALUES (?, ?, ?, 0, 1, ?, ?)`,
-      [id, auth.shopId, displayName, pinCode, commissionPct]
+      `INSERT INTO shop_staff (id, shop_id, display_name, is_owner_chair, is_active, pin_code, commission_pct, can_collect)
+       VALUES (?, ?, ?, 0, 1, ?, ?, ?)`,
+      [id, auth.shopId, displayName, pinCode, commissionPct, canCollect]
     );
     return c.json({ id }, 201);
   });
@@ -1109,9 +1121,11 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       is_active: number;
       pin_code: string | null;
       commission_pct: number;
+      can_collect: number;
     }>(
       c.env.DB,
-      `SELECT id, is_owner_chair, is_active, pin_code, commission_pct
+      `SELECT id, is_owner_chair, is_active, pin_code, commission_pct,
+              COALESCE(can_collect, 0) AS can_collect
        FROM shop_staff WHERE id = ? AND shop_id = ? LIMIT 1`,
       [id, auth.shopId]
     );
@@ -1123,6 +1137,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       pinCode?: string | null;
       commissionPct?: number;
       isActive?: boolean;
+      canCollect?: boolean | number;
+      can_collect?: boolean | number;
     };
 
     if (existing.is_owner_chair && body.isActive === false) {
@@ -1175,19 +1191,29 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       nextComm = parsedComm;
     }
 
+    const nextCanCollect = existing.is_owner_chair
+      ? 0
+      : body.canCollect !== undefined || body.can_collect !== undefined
+        ? Number(Boolean(body.canCollect ?? body.can_collect))
+        : existing.can_collect
+          ? 1
+          : 0;
+
     await query(
       c.env.DB,
       `UPDATE shop_staff
        SET display_name = COALESCE(?, display_name),
            pin_code = ?,
            commission_pct = ?,
-           is_active = COALESCE(?, is_active)
+           is_active = COALESCE(?, is_active),
+           can_collect = ?
        WHERE id = ? AND shop_id = ?`,
       [
         body.displayName?.trim() || null,
         nextPin,
         nextComm,
         body.isActive !== undefined ? (body.isActive ? 1 : 0) : null,
+        nextCanCollect,
         id,
         auth.shopId
       ]
@@ -1902,7 +1928,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     return c.json({
       ...summary,
       effectivePlanTier: planInfo.effectiveTier,
-      staffBreakdown: planInfo.capabilities.allowStaffCommissions ? summary.staffBreakdown : [],
+      staffBreakdown: planInfo.capabilities.allowStaffCommissions
+        ? summary.staffBreakdown
+        : summary.staffBreakdown.filter((s) => s.canCollect),
       expenseByCategory: planInfo.effectiveTier === 'PRO' ? summary.expenseByCategory : [],
       topProducts: planInfo.effectiveTier === 'PRO' ? summary.topProducts : []
     });
@@ -1933,7 +1961,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const summary = await getCashSummaryOp(c.env.DB, auth.shopId!, period);
     const lines = [
-      ['Fecha', 'Hora', 'Tipo', 'Categoria', 'Concepto', 'Barbero', 'Metodo', 'Monto_MXN'].join(
+      ['Fecha', 'Hora', 'Tipo', 'Caja', 'Categoria', 'Concepto', 'Barbero', 'Metodo', 'Monto_MXN'].join(
         ','
       )
     ];
@@ -1943,6 +1971,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
           csvEscape(m.localDate),
           csvEscape(m.occurredTimeGdl || ''),
           csvEscape(m.type === 'IN' ? 'Entrada' : 'Salida'),
+          csvEscape(m.staffCanCollect ? 'Socio aparte' : 'Principal'),
           csvEscape(m.category),
           csvEscape(m.concept),
           csvEscape(m.staffName || ''),
@@ -1968,6 +1997,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     const auth = authRes.auth;
 
     const body = (await c.req.json().catch(() => ({}))) as {
+      items?: CartSaleItemInput[];
       concept?: string;
       amountMxn?: number;
       paymentMethod?: string;
@@ -1978,6 +2008,16 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     };
 
     try {
+      if (Array.isArray(body.items) && body.items.length > 0) {
+        const saved = await recordCartSaleOp(c.env.DB, {
+          shopId: auth.shopId!,
+          items: body.items,
+          paymentMethod: body.paymentMethod,
+          staffId: body.staffId
+        });
+        return c.json(saved, 201);
+      }
+
       const saved = await recordWalkInOp(c.env.DB, {
         shopId: auth.shopId!,
         concept: body.concept,

@@ -70,6 +70,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         is_active INTEGER NOT NULL DEFAULT 1,
         pin_code TEXT,
         commission_pct REAL NOT NULL DEFAULT 50,
+        can_collect INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -309,6 +310,11 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     'shop_staff',
     'commission_pct',
     'commission_pct REAL NOT NULL DEFAULT 50'
+  );
+  await ensureColumn(
+    'shop_staff',
+    'can_collect',
+    'can_collect INTEGER NOT NULL DEFAULT 0'
   );
   await ensureColumn(
     'appointments',

@@ -33,6 +33,14 @@ export interface ExtraProductSaleInput {
   qty?: number;
 }
 
+export interface CartSaleItemInput {
+  type: 'service' | 'product' | 'promo';
+  id?: string;
+  name: string;
+  price: number;
+  qty: number;
+}
+
 export async function expireStalePendingAppointments(
   db: D1Database,
   shopId?: string
@@ -492,6 +500,8 @@ export async function getCashSummaryOp(
       id: string;
       staff_id: string | null;
       staff_name: string | null;
+      staff_can_collect: number;
+      staff_is_owner_chair: number;
       appointment_id: string | null;
       movement_type: 'IN' | 'OUT';
       source_category: string;
@@ -502,7 +512,10 @@ export async function getCashSummaryOp(
       local_date: string;
     }>(
       db,
-      `SELECT cm.id, cm.staff_id, st.display_name AS staff_name, cm.appointment_id,
+      `SELECT cm.id, cm.staff_id, st.display_name AS staff_name,
+              COALESCE(st.can_collect, 0) AS staff_can_collect,
+              COALESCE(st.is_owner_chair, 0) AS staff_is_owner_chair,
+              cm.appointment_id,
               cm.movement_type, cm.source_category, cm.concept, cm.amount_mxn,
               cm.payment_method, cm.occurred_at, cm.local_date
        FROM cash_movements cm
@@ -524,9 +537,11 @@ export async function getCashSummaryOp(
       is_owner_chair: number;
       commission_pct: number;
       is_active: number;
+      can_collect: number;
     }>(
       db,
-      `SELECT id, display_name, is_owner_chair, commission_pct, is_active
+      `SELECT id, display_name, is_owner_chair, commission_pct, is_active,
+              COALESCE(can_collect, 0) AS can_collect
        FROM shop_staff
        WHERE shop_id = ?
        ORDER BY is_owner_chair DESC, created_at ASC`,
@@ -544,7 +559,9 @@ export async function getCashSummaryOp(
               SUM(ap.qty * ap.unit_price_mxn) AS total_mxn
        FROM appointment_products ap
        JOIN appointments a ON a.id = ap.appointment_id
+       JOIN shop_staff st ON st.id = a.staff_id
        WHERE a.shop_id = ? AND a.status = 'COMPLETED'
+         AND COALESCE(st.can_collect, 0) = 0
          AND a.appointment_date >= ? AND a.appointment_date <= ?
        GROUP BY ap.product_id, ap.product_name`,
       [shopId, startDate, todayGdl]
@@ -554,12 +571,20 @@ export async function getCashSummaryOp(
   let totalIn = 0;
   let totalOut = 0;
   let clientsCount = 0;
+  let partnerTotalIn = 0;
+  let partnerClientsCount = 0;
+  let partnerMovementsCount = 0;
   const byMethod: Record<'CASH' | 'TRANSFER' | 'CARD', number> = {
     CASH: 0,
     TRANSFER: 0,
     CARD: 0
   };
   const outByMethod: Record<'CASH' | 'TRANSFER' | 'CARD', number> = {
+    CASH: 0,
+    TRANSFER: 0,
+    CARD: 0
+  };
+  const partnerByMethod: Record<'CASH' | 'TRANSFER' | 'CARD', number> = {
     CASH: 0,
     TRANSFER: 0,
     CARD: 0
@@ -577,6 +602,7 @@ export async function getCashSummaryOp(
       staffId: string;
       displayName: string;
       isOwnerChair: boolean;
+      canCollect: boolean;
       commissionPct: number;
       grossInMxn: number;
       servicesCount: number;
@@ -588,6 +614,7 @@ export async function getCashSummaryOp(
         staffId: st.id,
         displayName: st.display_name,
         isOwnerChair: Boolean(st.is_owner_chair),
+        canCollect: Boolean(st.can_collect) && !Boolean(st.is_owner_chair),
         commissionPct: Number(st.commission_pct ?? 50),
         grossInMxn: 0,
         servicesCount: 0
@@ -607,25 +634,12 @@ export async function getCashSummaryOp(
 
   const movements = rowsRes.rows.map((r) => {
     const amount = Number(r.amount_mxn);
-    const dayBucket = dailyMap.get(r.local_date) || {
-      date: r.local_date,
-      totalIn: 0,
-      totalOut: 0,
-      netCash: 0,
-      movementsCount: 0
-    };
-    dayBucket.movementsCount += 1;
+    const isPartnerMovement =
+      r.movement_type === 'IN' &&
+      Boolean(r.staff_can_collect) &&
+      !Boolean(r.staff_is_owner_chair);
 
     if (r.movement_type === 'IN') {
-      totalIn += amount;
-      dayBucket.totalIn += amount;
-      if (r.source_category === 'APPOINTMENT' || r.source_category === 'WALK_IN_SERVICE') {
-        clientsCount += 1;
-      }
-      if (r.payment_method === 'TRANSFER') byMethod.TRANSFER += amount;
-      else if (r.payment_method === 'CARD') byMethod.CARD += amount;
-      else byMethod.CASH += amount;
-
       if (r.staff_id) {
         let sBucket = staffTotalsMap.get(r.staff_id);
         if (!sBucket) {
@@ -633,7 +647,10 @@ export async function getCashSummaryOp(
           sBucket = {
             staffId: r.staff_id,
             displayName: meta?.display_name || r.staff_name || 'Barbero',
-            isOwnerChair: Boolean(meta?.is_owner_chair),
+            isOwnerChair: Boolean(meta?.is_owner_chair ?? r.staff_is_owner_chair),
+            canCollect:
+              Boolean(meta?.can_collect ?? r.staff_can_collect) &&
+              !Boolean(meta?.is_owner_chair ?? r.staff_is_owner_chair),
             commissionPct: Number(meta?.commission_pct ?? 50),
             grossInMxn: 0,
             servicesCount: 0
@@ -644,20 +661,58 @@ export async function getCashSummaryOp(
         sBucket.servicesCount += 1;
       }
 
-      if (r.source_category === 'PRODUCT_SALE') {
-        const matchQty = r.concept.match(/^(.*?)\s+x(\d+)$/);
-        const prodLabel = (matchQty ? matchQty[1] : r.concept).trim();
-        const qty = matchQty ? Math.max(1, Number(matchQty[2])) : 1;
-        const prev = topProductsMap.get(prodLabel) || {
-          name: prodLabel,
-          qtySold: 0,
-          revenueMxn: 0
+      if (isPartnerMovement) {
+        partnerTotalIn += amount;
+        partnerMovementsCount += 1;
+        if (r.source_category === 'APPOINTMENT' || r.source_category === 'WALK_IN_SERVICE') {
+          partnerClientsCount += 1;
+        }
+        if (r.payment_method === 'TRANSFER') partnerByMethod.TRANSFER += amount;
+        else if (r.payment_method === 'CARD') partnerByMethod.CARD += amount;
+        else partnerByMethod.CASH += amount;
+      } else {
+        const dayBucket = dailyMap.get(r.local_date) || {
+          date: r.local_date,
+          totalIn: 0,
+          totalOut: 0,
+          netCash: 0,
+          movementsCount: 0
         };
-        prev.qtySold += qty;
-        prev.revenueMxn += amount;
-        topProductsMap.set(prodLabel, prev);
+        dayBucket.movementsCount += 1;
+        totalIn += amount;
+        dayBucket.totalIn += amount;
+        if (r.source_category === 'APPOINTMENT' || r.source_category === 'WALK_IN_SERVICE') {
+          clientsCount += 1;
+        }
+        if (r.payment_method === 'TRANSFER') byMethod.TRANSFER += amount;
+        else if (r.payment_method === 'CARD') byMethod.CARD += amount;
+        else byMethod.CASH += amount;
+
+        if (r.source_category === 'PRODUCT_SALE') {
+          const matchQty = r.concept.match(/^(.*?)\s+x(\d+)$/);
+          const prodLabel = (matchQty ? matchQty[1] : r.concept).trim();
+          const qty = matchQty ? Math.max(1, Number(matchQty[2])) : 1;
+          const prev = topProductsMap.get(prodLabel) || {
+            name: prodLabel,
+            qtySold: 0,
+            revenueMxn: 0
+          };
+          prev.qtySold += qty;
+          prev.revenueMxn += amount;
+          topProductsMap.set(prodLabel, prev);
+        }
+        dayBucket.netCash = Number((dayBucket.totalIn - dayBucket.totalOut).toFixed(2));
+        dailyMap.set(r.local_date, dayBucket);
       }
     } else {
+      const dayBucket = dailyMap.get(r.local_date) || {
+        date: r.local_date,
+        totalIn: 0,
+        totalOut: 0,
+        netCash: 0,
+        movementsCount: 0
+      };
+      dayBucket.movementsCount += 1;
       totalOut += amount;
       dayBucket.totalOut += amount;
       if (r.payment_method === 'TRANSFER') outByMethod.TRANSFER += amount;
@@ -665,15 +720,15 @@ export async function getCashSummaryOp(
       else outByMethod.CASH += amount;
 
       expenseMap.set(r.source_category, (expenseMap.get(r.source_category) || 0) + amount);
+      dayBucket.netCash = Number((dayBucket.totalIn - dayBucket.totalOut).toFixed(2));
+      dailyMap.set(r.local_date, dayBucket);
     }
-
-    dayBucket.netCash = Number((dayBucket.totalIn - dayBucket.totalOut).toFixed(2));
-    dailyMap.set(r.local_date, dayBucket);
 
     return {
       id: r.id,
       staffId: r.staff_id,
       staffName: r.staff_name,
+      staffCanCollect: isPartnerMovement,
       appointmentId: r.appointment_id,
       type: r.movement_type,
       category: r.source_category,
@@ -709,12 +764,14 @@ export async function getCashSummaryOp(
 
   const staffBreakdown = Array.from(staffTotalsMap.values()).map((s) => {
     const gross = Number(s.grossInMxn.toFixed(2));
-    const commissionPayableMxn = s.isOwnerChair
-      ? gross
-      : Number(((gross * s.commissionPct) / 100).toFixed(2));
-    const shopRetainedMxn = Number((gross - commissionPayableMxn).toFixed(2));
+    const commissionPayableMxn =
+      s.isOwnerChair || s.canCollect
+        ? gross
+        : Number(((gross * s.commissionPct) / 100).toFixed(2));
+    const shopRetainedMxn = s.canCollect ? 0 : Number((gross - commissionPayableMxn).toFixed(2));
     return {
       ...s,
+      can_collect: s.canCollect ? 1 : 0,
       grossInMxn: gross,
       commissionPayableMxn,
       shopRetainedMxn
@@ -745,6 +802,16 @@ export async function getCashSummaryOp(
     clientsCount,
     byMethod,
     outByMethod,
+    partnerSummary: {
+      totalIn: Number(partnerTotalIn.toFixed(2)),
+      clientsCount: partnerClientsCount,
+      movementsCount: partnerMovementsCount,
+      byMethod: {
+        CASH: Number(partnerByMethod.CASH.toFixed(2)),
+        TRANSFER: Number(partnerByMethod.TRANSFER.toFixed(2)),
+        CARD: Number(partnerByMethod.CARD.toFixed(2))
+      }
+    },
     weekMovementsCount,
     movements,
     dailySeries,
@@ -899,6 +966,276 @@ export async function recordWalkInOp(
     productId: null,
     qty: 1,
     stockRemaining: null
+  };
+}
+
+export async function recordCartSaleOp(
+  db: D1Database,
+  params: {
+    shopId: string;
+    items: CartSaleItemInput[];
+    paymentMethod?: string;
+    staffId?: string | null;
+  }
+) {
+  if (!Array.isArray(params.items) || params.items.length === 0) {
+    throw new HttpError(400, 'Agrega al menos un ítem al carrito antes de cobrar.');
+  }
+  if (params.items.length > 50) {
+    throw new HttpError(400, 'El carrito admite máximo 50 ítems por cobro.');
+  }
+
+  const normalizedItems = params.items.map((raw) => {
+    const type: 'service' | 'product' | 'promo' =
+      raw.type === 'product' || raw.type === 'promo' ? raw.type : 'service';
+    const name = String(raw.name || '').trim().slice(0, 80);
+    const price = Number(Number(raw.price).toFixed(2));
+    const qty = Math.max(1, Math.min(50, Math.round(Number(raw.qty) || 1)));
+    if (!name || !Number.isFinite(price) || price <= 0) {
+      throw new HttpError(400, 'Cada ítem del carrito debe tener nombre y precio mayor a $0.');
+    }
+    return {
+      type,
+      id: raw.id?.trim() || '',
+      name,
+      price,
+      qty
+    };
+  });
+
+  const method = ['CASH', 'TRANSFER', 'CARD'].includes(params.paymentMethod || '')
+    ? params.paymentMethod!
+    : 'CASH';
+  const todayGdl = getGdlNow().date;
+  const id = crypto.randomUUID();
+
+  let cleanStaffId: string | null = null;
+  if (params.staffId?.trim()) {
+    const stRes = await query<{ id: string }>(
+      db,
+      `SELECT id FROM shop_staff WHERE id = ? AND shop_id = ? LIMIT 1`,
+      [params.staffId.trim(), params.shopId]
+    );
+    cleanStaffId = stRes.rows[0]?.id || null;
+  }
+
+  const shopRes = await query<{ plan_tier: string; plan_expires_at: string | null }>(
+    db,
+    `SELECT plan_tier, plan_expires_at FROM shops WHERE id = ? LIMIT 1`,
+    [params.shopId]
+  );
+  const planInfo = resolveEffectivePlan(shopRes.rows[0] || {}, todayGdl);
+
+  const deductByProduct = new Map<string, number>();
+  const directProductIds = new Set<string>();
+  const promoQtyById = new Map<string, number>();
+
+  for (const it of normalizedItems) {
+    if (
+      it.type === 'product' &&
+      it.id &&
+      !it.id.startsWith('fallback-') &&
+      !it.id.startsWith('custom-')
+    ) {
+      directProductIds.add(it.id);
+      deductByProduct.set(it.id, (deductByProduct.get(it.id) || 0) + it.qty);
+    } else if (it.type === 'promo' && it.id && !it.id.startsWith('custom-')) {
+      promoQtyById.set(it.id, (promoQtyById.get(it.id) || 0) + it.qty);
+    }
+  }
+
+  if (promoQtyById.size > 0) {
+    const promoIds = Array.from(promoQtyById.keys());
+    const ph = promoIds.map(() => '?').join(',');
+    const promoRes = await query<{ id: string; included_product_id: string | null }>(
+      db,
+      `SELECT id, included_product_id FROM promotions WHERE shop_id = ? AND id IN (${ph})`,
+      [params.shopId, ...promoIds]
+    );
+    for (const pr of promoRes.rows) {
+      if (pr.included_product_id) {
+        const qty = promoQtyById.get(pr.id) || 0;
+        if (qty > 0) {
+          deductByProduct.set(
+            pr.included_product_id,
+            (deductByProduct.get(pr.included_product_id) || 0) + qty
+          );
+        }
+      }
+    }
+  }
+
+  const stockStatements: Array<{ sql: string; params?: unknown[] }> = [];
+  let stockDeductedCount = 0;
+
+  if (deductByProduct.size > 0) {
+    const prodIds = Array.from(deductByProduct.keys());
+    const ph = prodIds.map(() => '?').join(',');
+    const prodRes = await query<{
+      id: string;
+      name: string;
+      track_inventory: number;
+      stock_qty: number;
+    }>(
+      db,
+      `SELECT id, name, track_inventory, stock_qty
+       FROM products WHERE shop_id = ? AND id IN (${ph})`,
+      [params.shopId, ...prodIds]
+    );
+    const prodMap = new Map(prodRes.rows.map((p) => [p.id, p]));
+
+    for (const directId of directProductIds) {
+      if (!prodMap.has(directId)) {
+        throw new HttpError(404, 'Uno de los productos ya no existe en tu tienda.');
+      }
+    }
+
+    for (const [productId, totalQty] of deductByProduct.entries()) {
+      const prod = prodMap.get(productId);
+      if (!prod) continue;
+      const shouldDeduct = planInfo.effectiveTier === 'PRO' && Boolean(prod.track_inventory);
+      if (shouldDeduct && Number(prod.stock_qty) < totalQty) {
+        throw new HttpError(
+          400,
+          `Stock insuficiente para "${prod.name}" (quedan ${prod.stock_qty} piezas).`
+        );
+      }
+      if (shouldDeduct) {
+        stockStatements.push({
+          sql: `UPDATE products
+                SET stock_qty = MAX(0, stock_qty - ?)
+                WHERE id = ? AND shop_id = ? AND track_inventory = 1`,
+          params: [totalQty, prod.id, params.shopId]
+        });
+        stockDeductedCount += totalQty;
+      }
+    }
+  }
+
+  const totalAmount = Number(
+    normalizedItems.reduce((sum, it) => sum + it.price * it.qty, 0).toFixed(2)
+  );
+  const category = normalizedItems.every((it) => it.type === 'product')
+    ? ('PRODUCT_SALE' as const)
+    : ('WALK_IN_SERVICE' as const);
+  const concept = normalizedItems
+    .map((it) => (it.qty > 1 ? `${it.name} x${it.qty}` : it.name))
+    .join(' + ')
+    .slice(0, 140);
+  const itemsCount = normalizedItems.reduce((sum, it) => sum + it.qty, 0);
+
+  const statements: Array<{ sql: string; params?: unknown[] }> = [
+    {
+      sql: `INSERT INTO cash_movements (id, shop_id, staff_id, movement_type, source_category, concept, amount_mxn, payment_method, occurred_at, local_date)
+            VALUES (?, ?, ?, 'IN', ?, ?, ?, ?, ?, ?)`,
+      params: [id, params.shopId, cleanStaffId, category, concept, totalAmount, method, nowIso(), todayGdl]
+    },
+    ...stockStatements
+  ];
+
+  await batch(db, statements);
+  return {
+    id,
+    localDate: todayGdl,
+    amountMxn: totalAmount,
+    concept,
+    paymentMethod: method,
+    category,
+    itemsCount,
+    stockDeductedCount
+  };
+}
+
+export async function getStaffCashSummaryOp(
+  db: D1Database,
+  shopId: string,
+  staffId: string,
+  period: 'today' | 'week' = 'today'
+) {
+  const todayGdl = getGdlNow().date;
+  const startDate = period === 'week' ? addDaysToDateStr(todayGdl, -6) : todayGdl;
+
+  const rowsRes = await query<{
+    id: string;
+    appointment_id: string | null;
+    movement_type: 'IN' | 'OUT';
+    source_category: string;
+    concept: string;
+    amount_mxn: number;
+    payment_method: string;
+    occurred_at: string;
+    local_date: string;
+  }>(
+    db,
+    `SELECT id, appointment_id, movement_type, source_category, concept, amount_mxn,
+            payment_method, occurred_at, local_date
+     FROM cash_movements
+     WHERE shop_id = ? AND staff_id = ? AND movement_type = 'IN'
+       AND local_date >= ? AND local_date <= ?
+     ORDER BY occurred_at DESC`,
+    [shopId, staffId, startDate, todayGdl]
+  );
+
+  let totalIn = 0;
+  let clientsCount = 0;
+  const byMethod: Record<'CASH' | 'TRANSFER' | 'CARD', number> = {
+    CASH: 0,
+    TRANSFER: 0,
+    CARD: 0
+  };
+  const dailyMap = new Map<string, { date: string; totalIn: number; movementsCount: number }>();
+
+  const movements = rowsRes.rows.map((r) => {
+    const amount = Number(r.amount_mxn);
+    totalIn += amount;
+    if (r.source_category === 'APPOINTMENT' || r.source_category === 'WALK_IN_SERVICE') {
+      clientsCount += 1;
+    }
+    if (r.payment_method === 'TRANSFER') byMethod.TRANSFER += amount;
+    else if (r.payment_method === 'CARD') byMethod.CARD += amount;
+    else byMethod.CASH += amount;
+
+    const bucket = dailyMap.get(r.local_date) || {
+      date: r.local_date,
+      totalIn: 0,
+      movementsCount: 0
+    };
+    bucket.totalIn += amount;
+    bucket.movementsCount += 1;
+    dailyMap.set(r.local_date, bucket);
+
+    return {
+      id: r.id,
+      appointmentId: r.appointment_id,
+      type: r.movement_type,
+      category: r.source_category,
+      concept: r.concept,
+      amountMxn: amount,
+      paymentMethod: r.payment_method,
+      occurredAt: r.occurred_at,
+      occurredTimeGdl: formatTimestampTimeGdl(r.occurred_at),
+      localDate: r.local_date
+    };
+  });
+
+  const dailySeries = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((d) => ({ ...d, totalIn: Number(d.totalIn.toFixed(2)) }));
+
+  return {
+    date: todayGdl,
+    period,
+    startDate,
+    endDate: todayGdl,
+    totalIn: Number(totalIn.toFixed(2)),
+    clientsCount,
+    byMethod: {
+      CASH: Number(byMethod.CASH.toFixed(2)),
+      TRANSFER: Number(byMethod.TRANSFER.toFixed(2)),
+      CARD: Number(byMethod.CARD.toFixed(2))
+    },
+    dailySeries,
+    movements
   };
 }
 

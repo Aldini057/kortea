@@ -204,6 +204,14 @@ interface PromotionRow {
   isActive: boolean;
 }
 
+interface CartItem {
+  type: 'service' | 'product' | 'promo';
+  id: string;
+  name: string;
+  price: number;
+  qty: number;
+}
+
 interface StaffRow {
   id: string;
   displayName: string;
@@ -211,6 +219,8 @@ interface StaffRow {
   isActive: boolean;
   pinCode: string;
   commissionPct: number;
+  canCollect: boolean;
+  can_collect?: number;
 }
 
 interface BlockedPhoneRow {
@@ -232,6 +242,7 @@ interface CashMovementRow {
   id: string;
   staffId?: string | null;
   staffName?: string | null;
+  staffCanCollect?: boolean;
   appointmentId?: string | null;
   type: 'IN' | 'OUT';
   category: string;
@@ -255,6 +266,12 @@ interface CashSummary {
   clientsCount: number;
   byMethod: { CASH: number; TRANSFER: number; CARD: number };
   outByMethod: { CASH: number; TRANSFER: number; CARD: number };
+  partnerSummary?: {
+    totalIn: number;
+    clientsCount: number;
+    movementsCount: number;
+    byMethod: { CASH: number; TRANSFER: number; CARD: number };
+  };
   weekMovementsCount: number;
   movements: CashMovementRow[];
   dailySeries: Array<{
@@ -268,6 +285,8 @@ interface CashSummary {
     staffId: string;
     displayName: string;
     isOwnerChair: boolean;
+    canCollect?: boolean;
+    can_collect?: number;
     commissionPct: number;
     grossInMxn: number;
     servicesCount: number;
@@ -414,16 +433,16 @@ export function OwnerPanelPage() {
     Array<{ productId: string; name: string; priceMxn: number; qty: number }>
   >([]);
 
-  // Cash register quick forms (including registered product selection)
+  // Cash register cumulative cart state
   const [walkInCategory, setWalkInCategory] = useState<'WALK_IN_SERVICE' | 'PRODUCT_SALE' | 'PROMO'>(
     'WALK_IN_SERVICE'
   );
-  const [walkInProductId, setWalkInProductId] = useState<string>('');
-  const [walkInPromoId, setWalkInPromoId] = useState<string>('');
-  const [walkInQty, setWalkInQty] = useState<number>(1);
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [manualConcept, setManualConcept] = useState('');
+  const [manualAmount, setManualAmount] = useState('');
+  const [cashBusy, setCashBusy] = useState(false);
+  const [movementsScope, setMovementsScope] = useState<'MAIN' | 'PARTNERS'>('MAIN');
   const [walkInStaffId, setWalkInStaffId] = useState<string>('');
-  const [walkInConcept, setWalkInConcept] = useState('');
-  const [walkInAmount, setWalkInAmount] = useState<string>('');
   const [walkInMethod, setWalkInMethod] = useState<'CASH' | 'TRANSFER' | 'CARD'>('CASH');
 
   const [expConcept, setExpConcept] = useState('');
@@ -455,6 +474,7 @@ export function OwnerPanelPage() {
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffPin, setNewStaffPin] = useState('');
   const [newStaffCommInput, setNewStaffCommInput] = useState('50');
+  const [newStaffCanCollect, setNewStaffCanCollect] = useState(false);
 
   // New service form
   const [newSvcName, setNewSvcName] = useState('');
@@ -478,6 +498,7 @@ export function OwnerPanelPage() {
     commissionInput: string;
     pinCode: string;
     isActive: boolean;
+    canCollect: boolean;
   } | null>(null);
   const [editingProduct, setEditingProduct] = useState<{
     id: string;
@@ -585,7 +606,13 @@ export function OwnerPanelPage() {
       setProducts(prRes.products);
       setPromotions(promoRes.promotions);
       setStaffList(stRes.staff);
-      if (!walkInStaffId && stRes.staff[0]) setWalkInStaffId(stRes.staff[0].id);
+      if (!walkInStaffId) {
+        const defaultStaff =
+          stRes.staff.find((s) => s.isOwnerChair && s.isActive) ||
+          stRes.staff.find((s) => !s.canCollect && s.isActive) ||
+          stRes.staff[0];
+        if (defaultStaff) setWalkInStaffId(defaultStaff.id);
+      }
       setBlockedPhones(blkRes.blockedPhones);
       setError('');
     } catch (err) {
@@ -778,50 +805,126 @@ export function OwnerPanelPage() {
     }
   }
 
-  async function addWalkIn(e: FormEvent) {
-    e.preventDefault();
-    const parsedAmount = Number(walkInAmount);
-    if (
-      !walkInConcept.trim() ||
-      walkInAmount.trim() === '' ||
-      !Number.isFinite(parsedAmount) ||
-      parsedAmount <= 0
-    ) {
-      setError('Ingresa un concepto y un monto mayor a $0.');
+  function addToCart(item: Omit<CartItem, 'qty'>, maxStock?: number) {
+    setCartItems((prev) => {
+      const idx = prev.findIndex((it) => it.type === item.type && it.id === item.id);
+      if (idx >= 0) {
+        const current = prev[idx];
+        if (maxStock !== undefined && current.qty >= maxStock) {
+          setError(`Solo hay ${maxStock} pzas en stock de "${item.name}".`);
+          return prev;
+        }
+        if (current.qty >= 50) return prev;
+        const next = [...prev];
+        next[idx] = { ...current, qty: current.qty + 1 };
+        return next;
+      }
+      if (maxStock !== undefined && maxStock <= 0) {
+        setError(`"${item.name}" está agotado.`);
+        return prev;
+      }
+      return [...prev, { ...item, qty: 1 }];
+    });
+  }
+
+  function updateCartQty(type: CartItem['type'], id: string, delta: number) {
+    setCartItems((prev) => {
+      const idx = prev.findIndex((it) => it.type === type && it.id === id);
+      if (idx < 0) return prev;
+      const item = prev[idx];
+      const nextQty = item.qty + delta;
+      if (nextQty <= 0) {
+        return prev.filter((_, i) => i !== idx);
+      }
+      if (delta > 0 && type === 'product' && !id.startsWith('fallback-') && !id.startsWith('custom-')) {
+        const prod = products.find((p) => p.id === id);
+        if (prod && caps.allowInventory && prod.trackInventory && nextQty > prod.stockQty) {
+          setError(`Solo hay ${prod.stockQty} pzas en stock de "${prod.name}".`);
+          return prev;
+        }
+      }
+      if (nextQty > 50) return prev;
+      const next = [...prev];
+      next[idx] = { ...item, qty: nextQty };
+      return next;
+    });
+  }
+
+  function removeCartItem(type: CartItem['type'], id: string) {
+    setCartItems((prev) => prev.filter((it) => !(it.type === type && it.id === id)));
+  }
+
+  function addManualCartItem() {
+    const cleanName = manualConcept.trim();
+    const parsedPrice = Number(manualAmount);
+    if (!cleanName || manualAmount.trim() === '' || !Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      setError('Escribe un concepto libre y un monto mayor a $0 para agregar.');
       return;
     }
+    const itemType: CartItem['type'] =
+      walkInCategory === 'PRODUCT_SALE'
+        ? 'product'
+        : walkInCategory === 'PROMO'
+          ? 'promo'
+          : 'service';
+    setCartItems((prev) => [
+      ...prev,
+      {
+        type: itemType,
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName.slice(0, 80),
+        price: Number(parsedPrice.toFixed(2)),
+        qty: 1
+      }
+    ]);
+    setManualConcept('');
+    setManualAmount('');
+    setError('');
+  }
+
+  async function submitCartSale(e: FormEvent) {
+    e.preventDefault();
+    if (cartItems.length === 0) {
+      setError('Agrega al menos un servicio, producto o promo al carrito.');
+      return;
+    }
+    const totalAmount = Number(
+      cartItems.reduce((sum, it) => sum + it.price * it.qty, 0).toFixed(2)
+    );
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      setError('El total del carrito debe ser mayor a $0.');
+      return;
+    }
+    setCashBusy(true);
     try {
-      const res = await apiRequest<{ stockRemaining?: number | null }>(
+      const res = await apiRequest<{ stockDeductedCount?: number; amountMxn?: number }>(
         '/api/panel/cash/walk-in',
         {
           method: 'POST',
           body: JSON.stringify({
-            concept: walkInConcept.trim(),
-            amountMxn: parsedAmount,
+            items: cartItems,
             paymentMethod: walkInMethod,
-            category: walkInCategory === 'PRODUCT_SALE' ? 'PRODUCT_SALE' : 'WALK_IN_SERVICE',
-            productId: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInProductId : undefined,
-            qty: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInQty : 1,
             staffId: walkInStaffId || undefined
           })
         },
         true
       );
+      const chargedStaff = staffList.find((s) => s.id === walkInStaffId);
+      const isPartner = Boolean(chargedStaff?.canCollect && !chargedStaff?.isOwnerChair);
+      const deducted = Number(res.stockDeductedCount || 0);
       setMsg(
-        `+$${parsedAmount} MXN registrados en Caja del Día.${
-          res.stockRemaining !== null && res.stockRemaining !== undefined
-            ? ` (Quedan ${res.stockRemaining} pzas en stock)`
-            : ''
-        }`
+        `+$${res.amountMxn ?? totalAmount} MXN cobrados${
+          isPartner ? ` en cuenta aparte de ${chargedStaff?.displayName}` : ' en Caja Principal'
+        }.${deducted > 0 ? ` (${deducted} pza${deducted === 1 ? '' : 's'} descontada${deducted === 1 ? '' : 's'} de stock)` : ''}`
       );
-      setWalkInProductId('');
-      setWalkInPromoId('');
-      setWalkInQty(1);
-      setWalkInConcept('');
-      setWalkInAmount('');
+      setCartItems([]);
+      setManualConcept('');
+      setManualAmount('');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo registrar la venta.');
+    } finally {
+      setCashBusy(false);
     }
   }
 
@@ -1055,7 +1158,9 @@ export function OwnerPanelPage() {
           body: JSON.stringify({
             displayName: newStaffName,
             pinCode: newStaffPin || undefined,
-            commissionPct: parsedComm
+            commissionPct: parsedComm,
+            canCollect: newStaffCanCollect,
+            can_collect: newStaffCanCollect ? 1 : 0
           })
         },
         true
@@ -1063,6 +1168,7 @@ export function OwnerPanelPage() {
       setNewStaffName('');
       setNewStaffPin('');
       setNewStaffCommInput('50');
+      setNewStaffCanCollect(false);
       setMsg('Nueva silla / barbero agregado.');
       await loadAll();
     } catch (err) {
@@ -1089,6 +1195,7 @@ export function OwnerPanelPage() {
       setError('La comisión debe estar entre 0% y 100%.');
       return;
     }
+    const nextCanCollect = editingStaff.isOwnerChair ? false : editingStaff.canCollect;
     try {
       await apiRequest(
         `/api/panel/staff/${editingStaff.id}`,
@@ -1098,7 +1205,9 @@ export function OwnerPanelPage() {
             displayName: editingStaff.displayName.trim(),
             commissionPct: parsedComm,
             pinCode: editingStaff.isOwnerChair ? undefined : editingStaff.pinCode.trim(),
-            isActive: editingStaff.isActive
+            isActive: editingStaff.isActive,
+            canCollect: nextCanCollect,
+            can_collect: nextCanCollect ? 1 : 0
           })
         },
         true
@@ -1443,6 +1552,7 @@ export function OwnerPanelPage() {
   function openWhatsAppClose() {
     if (!overview || !cashSummary) return;
     const phone = overview.shop.phoneWhatsapp.replace(/\D/g, '').slice(-10);
+    const partnerTotal = Number(cashSummary.partnerSummary?.totalIn || 0);
     const lines = [
       `*CIERRE DE CAJA - ${overview.shop.name.toUpperCase()}*`,
       `Fecha: ${cashSummary.date} (GDL)`,
@@ -1455,6 +1565,7 @@ export function OwnerPanelPage() {
       `*DINERO LIBRE: $${cashSummary.netCash} MXN*`,
       `Efectivo fisico en cajon: $${cashSummary.cashInDrawer} MXN`,
       `Clientes atendidos: ${cashSummary.clientsCount}`,
+      ...(partnerTotal > 0 ? [`Socios independientes (cobro aparte): $${partnerTotal} MXN`] : []),
       `------------------------`,
       `Registrado con Kortea`
     ].join('\n');
@@ -1519,11 +1630,20 @@ export function OwnerPanelPage() {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.setTextColor(68, 64, 60);
+      const partnerTotal = Number(cashSummary.partnerSummary?.totalIn || 0);
       doc.text(
         `Entradas por metodo -> Efectivo: $${cashSummary.byMethod.CASH}  |  SPEI: $${cashSummary.byMethod.TRANSFER}  |  Tarjeta: $${cashSummary.byMethod.CARD}`,
         marginX,
         y
       );
+      if (partnerTotal > 0) {
+        y += 14;
+        doc.text(
+          `Socios independientes (cobro aparte, fuera de cajon principal): $${partnerTotal} MXN`,
+          marginX,
+          y
+        );
+      }
       y += 22;
 
       const drawTableHeader = (currY: number) => {
@@ -1541,13 +1661,14 @@ export function OwnerPanelPage() {
         return currY + 26;
       };
 
+      const mainMovs = cashSummary.movements.filter((m) => !m.staffCanCollect);
       y = drawTableHeader(y);
-      if (cashSummary.movements.length === 0) {
+      if (mainMovs.length === 0) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
         doc.text('Sin movimientos registrados.', marginX + 6, y + 12);
       } else {
-        for (const m of cashSummary.movements) {
+        for (const m of mainMovs) {
           const conceptLines = doc.splitTextToSize(m.concept, 185) as string[];
           const rowH = Math.max(20, conceptLines.length * 12 + 8);
           if (y + rowH > 785) {
@@ -1596,7 +1717,9 @@ export function OwnerPanelPage() {
       setError('Tu navegador bloqueó la ventana de impresión. Usa "Descargar PDF".');
       return;
     }
+    const partnerTotal = Number(cashSummary.partnerSummary?.totalIn || 0);
     const rowsHtml = cashSummary.movements
+      .filter((m) => !m.staffCanCollect)
       .map(
         (m) => `
         <tr>
@@ -1620,7 +1743,9 @@ export function OwnerPanelPage() {
         th{background:#f5f5f4}
       </style></head><body>
       <h1>${overview.shop.name.replace(/</g, '&lt;')}</h1>
-      <p>Corte (${cashSummary.startDate} → ${cashSummary.endDate}) • Libre: $${cashSummary.netCash} MXN</p>
+      <p>Corte (${cashSummary.startDate} → ${cashSummary.endDate}) • Libre: $${cashSummary.netCash} MXN${
+        partnerTotal > 0 ? ` • Socios aparte: $${partnerTotal} MXN` : ''
+      }</p>
       <table><thead><tr><th>Hora</th><th>Tipo</th><th>Categoría</th><th>Concepto</th><th>Método</th><th style="text-align:right">Monto</th></tr></thead>
       <tbody>${rowsHtml || '<tr><td colspan="6">Sin movimientos.</td></tr>'}</tbody></table>
       <script>window.onload=function(){window.print();}</script></body></html>`);
@@ -2429,12 +2554,32 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* TAB 2: CASH REGISTER — Inverted "Cobro Rápido" on top + collapsible "Resumen y cierre" */}
-      {isMainRoute && activeOpTab === 'CASH' && cashSummary && (
+      {/* TAB 2: CASH REGISTER — Cumulative Cart "Cobro Rápido" + collapsible "Resumen y cierre" */}
+      {isMainRoute && activeOpTab === 'CASH' && cashSummary && (() => {
+        const cartTotal = Number(
+          cartItems.reduce((sum, it) => sum + it.price * it.qty, 0).toFixed(2)
+        );
+        const cartItemsCount = cartItems.reduce((sum, it) => sum + it.qty, 0);
+        const activeStaff = staffList.filter((s) => s.isActive);
+        const partnerTotal = Number(cashSummary.partnerSummary?.totalIn || 0);
+        const hasPartnerChairs = cashSummary.staffBreakdown.some((s) => s.canCollect);
+        const mainMovements = cashSummary.movements.filter((m) => !m.staffCanCollect);
+        const partnerMovements = cashSummary.movements.filter((m) => m.staffCanCollect);
+        const displayedMovements =
+          partnerMovements.length > 0 && movementsScope === 'PARTNERS'
+            ? partnerMovements
+            : mainMovements;
+        const typeLabels: Record<CartItem['type'], string> = {
+          service: 'Servicio',
+          product: 'Producto',
+          promo: 'Promo'
+        };
+
+        return (
         <div className="space-y-4">
-          {/* BLOCK 1 (TOP): Cobro Rápido in 2 taps */}
+          {/* BLOCK 1 (TOP): Cobro Rápido con carrito acumulativo */}
           <form
-            onSubmit={addWalkIn}
+            onSubmit={submitCartSale}
             className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
@@ -2452,19 +2597,11 @@ export function OwnerPanelPage() {
               </button>
             </div>
 
-            {/* Mode Switch: Servicios | Productos | Promos */}
+            {/* Mode Switch: Servicios | Productos | Promos (preserves cartItems) */}
             <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[#0B0B0D] border border-white/[0.08]">
               <button
                 type="button"
-                onClick={() => {
-                  if (walkInCategory === 'WALK_IN_SERVICE') return;
-                  setWalkInCategory('WALK_IN_SERVICE');
-                  setWalkInProductId('');
-                  setWalkInPromoId('');
-                  setWalkInQty(1);
-                  setWalkInConcept('');
-                  setWalkInAmount('');
-                }}
+                onClick={() => setWalkInCategory('WALK_IN_SERVICE')}
                 className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'WALK_IN_SERVICE'
                     ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
@@ -2475,15 +2612,7 @@ export function OwnerPanelPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (walkInCategory === 'PRODUCT_SALE') return;
-                  setWalkInCategory('PRODUCT_SALE');
-                  setWalkInProductId('');
-                  setWalkInPromoId('');
-                  setWalkInQty(1);
-                  setWalkInConcept('');
-                  setWalkInAmount('');
-                }}
+                onClick={() => setWalkInCategory('PRODUCT_SALE')}
                 className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'PRODUCT_SALE'
                     ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
@@ -2494,15 +2623,7 @@ export function OwnerPanelPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (walkInCategory === 'PROMO') return;
-                  setWalkInCategory('PROMO');
-                  setWalkInProductId('');
-                  setWalkInPromoId('');
-                  setWalkInQty(1);
-                  setWalkInConcept('');
-                  setWalkInAmount('');
-                }}
+                onClick={() => setWalkInCategory('PROMO')}
                 className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'PROMO'
                     ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
@@ -2513,25 +2634,27 @@ export function OwnerPanelPage() {
               </button>
             </div>
 
-            {/* Active-Mode Chips ONLY (never mixed) */}
+            {/* Active-Mode Chips — each tap adds to the shared cart */}
             {walkInCategory === 'WALK_IN_SERVICE' ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {services
                   .filter((s) => s.isActive)
                   .map((s) => {
-                    const selected =
-                      walkInConcept === `${s.name} (Sin cita)` || walkInConcept === s.name;
+                    const inCartQty =
+                      cartItems.find((it) => it.type === 'service' && it.id === s.id)?.qty || 0;
+                    const selected = inCartQty > 0;
                     return (
                       <button
                         key={s.id}
                         type="button"
-                        onClick={() => {
-                          setWalkInProductId('');
-                          setWalkInPromoId('');
-                          setWalkInQty(1);
-                          setWalkInConcept(`${s.name} (Sin cita)`);
-                          setWalkInAmount(String(s.priceMxn));
-                        }}
+                        onClick={() =>
+                          addToCart({
+                            type: 'service',
+                            id: s.id,
+                            name: s.name,
+                            price: Number(s.priceMxn)
+                          })
+                        }
                         className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                           selected
                             ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
@@ -2539,12 +2662,19 @@ export function OwnerPanelPage() {
                         }`}
                       >
                         <span className="text-xs sm:text-sm font-semibold truncate">{s.name}</span>
-                        <span
-                          className={`text-xs sm:text-sm font-bold shrink-0 ${
-                            selected ? 'text-[#0B0B0D]' : 'text-[#9A9AA3]'
-                          }`}
-                        >
-                          ${s.priceMxn}
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {inCartQty > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#0B0B0D] text-[#FFFFFF] text-[10px] font-bold tabular-nums">
+                              ×{inCartQty}
+                            </span>
+                          )}
+                          <span
+                            className={`text-xs sm:text-sm font-bold tabular-nums ${
+                              selected ? 'text-[#0B0B0D]' : 'text-[#9A9AA3]'
+                            }`}
+                          >
+                            ${s.priceMxn}
+                          </span>
                         </span>
                       </button>
                     );
@@ -2555,20 +2685,21 @@ export function OwnerPanelPage() {
                 <div className="space-y-2">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {activePromotions.map((pr) => {
-                      const selected =
-                        walkInPromoId === pr.id ||
-                        (walkInConcept === pr.title && Number(walkInAmount) === pr.promoPriceMxn);
+                      const inCartQty =
+                        cartItems.find((it) => it.type === 'promo' && it.id === pr.id)?.qty || 0;
+                      const selected = inCartQty > 0;
                       return (
                         <button
                           key={pr.id}
                           type="button"
-                          onClick={() => {
-                            setWalkInProductId('');
-                            setWalkInQty(1);
-                            setWalkInPromoId(pr.id);
-                            setWalkInConcept(pr.title);
-                            setWalkInAmount(String(pr.promoPriceMxn));
-                          }}
+                          onClick={() =>
+                            addToCart({
+                              type: 'promo',
+                              id: pr.id,
+                              name: pr.title,
+                              price: Number(pr.promoPriceMxn)
+                            })
+                          }
                           className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                             selected
                               ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
@@ -2588,22 +2719,29 @@ export function OwnerPanelPage() {
                               {pr.includedProductName ? ` + ${pr.includedProductName}` : ''}
                             </span>
                           </span>
-                          <span className="shrink-0 text-right">
-                            {pr.regularPriceMxn > pr.promoPriceMxn && (
-                              <span
-                                className={`block text-[10px] line-through tabular-nums ${
-                                  selected ? 'text-[#0B0B0D]/55' : 'text-[#9A9AA3]/70'
-                                }`}
-                              >
-                                ${pr.regularPriceMxn}
+                          <span className="shrink-0 flex items-center gap-1.5">
+                            {inCartQty > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#0B0B0D] text-[#FFFFFF] text-[10px] font-bold tabular-nums">
+                                ×{inCartQty}
                               </span>
                             )}
-                            <span
-                              className={`block text-xs sm:text-sm font-bold tabular-nums ${
-                                selected ? 'text-[#0B0B0D]' : 'text-[#FAFAFA]'
-                              }`}
-                            >
-                              ${pr.promoPriceMxn}
+                            <span className="text-right">
+                              {pr.regularPriceMxn > pr.promoPriceMxn && (
+                                <span
+                                  className={`block text-[10px] line-through tabular-nums ${
+                                    selected ? 'text-[#0B0B0D]/55' : 'text-[#9A9AA3]/70'
+                                  }`}
+                                >
+                                  ${pr.regularPriceMxn}
+                                </span>
+                              )}
+                              <span
+                                className={`block text-xs sm:text-sm font-bold tabular-nums ${
+                                  selected ? 'text-[#0B0B0D]' : 'text-[#FAFAFA]'
+                                }`}
+                              >
+                                ${pr.promoPriceMxn}
+                              </span>
                             </span>
                           </span>
                         </button>
@@ -2644,33 +2782,41 @@ export function OwnerPanelPage() {
               <div className="space-y-2">
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                   {activeProducts.map((p) => {
-                    const out = caps.allowInventory && p.trackInventory && p.stockQty <= 0;
-                    const selected = walkInProductId === p.id;
+                    const tracked = caps.allowInventory && p.trackInventory;
+                    const out = tracked && p.stockQty <= 0;
+                    const inCartQty =
+                      cartItems.find((it) => it.type === 'product' && it.id === p.id)?.qty || 0;
+                    const selected = inCartQty > 0;
+                    const reachedMax = tracked && inCartQty >= p.stockQty;
                     return (
                       <button
                         key={p.id}
                         type="button"
-                        disabled={out}
-                        onClick={() => {
-                          setWalkInPromoId('');
-                          setWalkInProductId(p.id);
-                          setWalkInQty(1);
-                          setWalkInConcept(p.name);
-                          setWalkInAmount(String(p.priceMxn));
-                        }}
+                        disabled={out || reachedMax}
+                        onClick={() =>
+                          addToCart(
+                            {
+                              type: 'product',
+                              id: p.id,
+                              name: p.name,
+                              price: Number(p.priceMxn)
+                            },
+                            tracked ? p.stockQty : undefined
+                          )
+                        }
                         className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                           selected
                             ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
                             : out
                               ? 'bg-[#0B0B0D]/60 text-[#9A9AA3]/50 border-white/[0.05] cursor-not-allowed'
                               : 'bg-[#0B0B0D] text-[#FAFAFA] border-white/[0.10] hover:border-white/[0.25]'
-                        }`}
+                        } disabled:opacity-60 disabled:cursor-not-allowed`}
                       >
                         <span className="min-w-0">
                           <span className="block text-xs sm:text-sm font-semibold truncate">
                             {p.name}
                           </span>
-                          {caps.allowInventory && p.trackInventory && (
+                          {tracked && (
                             <span
                               className={`block text-[10px] font-medium ${
                                 selected
@@ -2684,12 +2830,19 @@ export function OwnerPanelPage() {
                             </span>
                           )}
                         </span>
-                        <span
-                          className={`text-xs sm:text-sm font-bold shrink-0 ${
-                            selected ? 'text-[#0B0B0D]' : 'text-[#9A9AA3]'
-                          }`}
-                        >
-                          ${p.priceMxn}
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {inCartQty > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#0B0B0D] text-[#FFFFFF] text-[10px] font-bold tabular-nums">
+                              ×{inCartQty}
+                            </span>
+                          )}
+                          <span
+                            className={`text-xs sm:text-sm font-bold tabular-nums ${
+                              selected ? 'text-[#0B0B0D]' : 'text-[#9A9AA3]'
+                            }`}
+                          >
+                            ${p.priceMxn}
+                          </span>
                         </span>
                       </button>
                     );
@@ -2708,22 +2861,25 @@ export function OwnerPanelPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
-                  { name: 'Cera / Pomada', price: 140 },
-                  { name: 'Aceite de Barba', price: 180 },
-                  { name: 'Shampoo / Minoxidil', price: 220 }
+                  { id: 'fallback-cera', name: 'Cera / Pomada', price: 140 },
+                  { id: 'fallback-aceite', name: 'Aceite de Barba', price: 180 },
+                  { id: 'fallback-shampoo', name: 'Shampoo / Minoxidil', price: 220 }
                 ].map((p) => {
-                  const selected = walkInConcept === p.name && Number(walkInAmount) === p.price;
+                  const inCartQty =
+                    cartItems.find((it) => it.type === 'product' && it.id === p.id)?.qty || 0;
+                  const selected = inCartQty > 0;
                   return (
                     <button
-                      key={p.name}
+                      key={p.id}
                       type="button"
-                      onClick={() => {
-                        setWalkInPromoId('');
-                        setWalkInProductId('');
-                        setWalkInQty(1);
-                        setWalkInConcept(p.name);
-                        setWalkInAmount(String(p.price));
-                      }}
+                      onClick={() =>
+                        addToCart({
+                          type: 'product',
+                          id: p.id,
+                          name: p.name,
+                          price: p.price
+                        })
+                      }
                       className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
                         selected
                           ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
@@ -2731,12 +2887,19 @@ export function OwnerPanelPage() {
                       }`}
                     >
                       <span className="text-xs sm:text-sm font-semibold truncate">{p.name}</span>
-                      <span
-                        className={`text-xs sm:text-sm font-bold shrink-0 ${
-                          selected ? 'text-[#0B0B0D]' : 'text-[#9A9AA3]'
-                        }`}
-                      >
-                        ${p.price}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {inCartQty > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#0B0B0D] text-[#FFFFFF] text-[10px] font-bold tabular-nums">
+                            ×{inCartQty}
+                          </span>
+                        )}
+                        <span
+                          className={`text-xs sm:text-sm font-bold tabular-nums ${
+                            selected ? 'text-[#0B0B0D]' : 'text-[#9A9AA3]'
+                          }`}
+                        >
+                          ${p.price}
+                        </span>
                       </span>
                     </button>
                   );
@@ -2744,95 +2907,152 @@ export function OwnerPanelPage() {
               </div>
             )}
 
-            {/* Concept, Amount, Optional Qty Stepper & Staff */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <input
-                type="text"
-                required
-                value={walkInConcept}
-                onChange={(e) => {
-                  setWalkInConcept(e.target.value);
-                  if (walkInProductId) setWalkInProductId('');
-                  if (walkInPromoId) setWalkInPromoId('');
-                }}
-                placeholder="Concepto de servicio, producto o promo"
-                className="sm:col-span-8 min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:border-white/[0.3] focus:outline-none"
-              />
-              <div className="sm:col-span-4 relative">
-                <span
-                  aria-hidden="true"
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-[#9A9AA3]"
-                >
-                  $
-                </span>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  value={walkInAmount}
-                  onChange={(e) => setWalkInAmount(e.target.value)}
-                  placeholder="Monto"
-                  aria-label="Monto a cobrar en pesos"
-                  className="w-full min-h-[48px] pl-7 pr-3.5 rounded-xl border border-white/[0.10] text-base font-bold bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:border-white/[0.3] focus:outline-none"
-                />
+            {/* Cumulative Cart Ticket Summary */}
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#FAFAFA] flex items-center gap-1.5">
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#9A9AA3]" />
+                  <span>
+                    Carrito ({cartItemsCount} {cartItemsCount === 1 ? 'ítem' : 'ítems'})
+                  </span>
+                </div>
+                {cartItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCartItems([])}
+                    className="text-[11px] font-semibold text-[#9A9AA3] hover:text-red-300 underline underline-offset-2 transition"
+                  >
+                    Vaciar
+                  </button>
+                )}
               </div>
 
-              {walkInProductId && (
-                <div className="sm:col-span-12 flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#0B0B0D] border border-white/[0.08]">
-                  <span className="text-xs font-semibold text-[#9A9AA3]">Cantidad</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label="Disminuir cantidad"
-                      onClick={() => {
-                        const q = Math.max(1, walkInQty - 1);
-                        setWalkInQty(q);
-                        const prod = activeProducts.find((p) => p.id === walkInProductId);
-                        if (prod) setWalkInAmount(String(Number((prod.priceMxn * q).toFixed(2))));
-                      }}
-                      className="min-w-[44px] min-h-[44px] rounded-xl border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-[#FAFAFA] font-bold inline-flex items-center justify-center transition"
+              {cartItems.length === 0 ? (
+                <p className="text-xs text-[#9A9AA3] py-1">
+                  Toca servicios, productos o promos para sumarlos al mismo cobro (cambiar de
+                  pestaña no borra el carrito).
+                </p>
+              ) : (
+                <div className="divide-y divide-white/[0.06]">
+                  {cartItems.map((it) => (
+                    <div
+                      key={`${it.type}-${it.id}`}
+                      className="py-2 flex items-center justify-between gap-2 text-xs"
                     >
-                      -
-                    </button>
-                    <span className="min-w-[28px] text-center text-sm font-bold text-[#FAFAFA]">
-                      {walkInQty}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Aumentar cantidad"
-                      onClick={() => {
-                        const q = Math.min(20, walkInQty + 1);
-                        setWalkInQty(q);
-                        const prod = activeProducts.find((p) => p.id === walkInProductId);
-                        if (prod) setWalkInAmount(String(Number((prod.priceMxn * q).toFixed(2))));
-                      }}
-                      className="min-w-[44px] min-h-[44px] rounded-xl border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-[#FAFAFA] font-bold inline-flex items-center justify-center transition"
-                    >
-                      +
-                    </button>
-                  </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#9A9AA3] text-[10px] font-semibold">
+                            {typeLabels[it.type]}
+                          </span>
+                          <span className="font-semibold text-[#FAFAFA] truncate">{it.name}</span>
+                        </div>
+                        <div className="text-[11px] text-[#9A9AA3] tabular-nums mt-0.5">
+                          ${it.price} c/u
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Quitar uno de ${it.name}`}
+                          onClick={() => updateCartQty(it.type, it.id, -1)}
+                          className="w-8 h-8 rounded-lg border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-[#FAFAFA] font-bold inline-flex items-center justify-center transition"
+                        >
+                          -
+                        </button>
+                        <span className="min-w-[20px] text-center font-bold text-[#FAFAFA] tabular-nums">
+                          {it.qty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Sumar uno de ${it.name}`}
+                          onClick={() => updateCartQty(it.type, it.id, 1)}
+                          className="w-8 h-8 rounded-lg border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-[#FAFAFA] font-bold inline-flex items-center justify-center transition"
+                        >
+                          +
+                        </button>
+                        <span className="min-w-[54px] text-right font-bold text-emerald-300 tabular-nums">
+                          ${Number((it.price * it.qty).toFixed(2))}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Eliminar ${it.name}`}
+                          onClick={() => removeCartItem(it.type, it.id)}
+                          className="w-8 h-8 rounded-lg text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40 inline-flex items-center justify-center transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
-              {staffList.filter((s) => s.isActive).length > 1 && (
-                <div className="sm:col-span-12 relative">
-                  <select
-                    value={walkInStaffId}
-                    onChange={(e) => setWalkInStaffId(e.target.value)}
-                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] focus:border-white/[0.3] focus:outline-none"
+              {/* Optional manual concept adder */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-white/[0.06]">
+                <input
+                  type="text"
+                  value={manualConcept}
+                  onChange={(e) => setManualConcept(e.target.value)}
+                  placeholder="Concepto libre (opcional)"
+                  className="sm:col-span-6 min-h-[42px] px-3 rounded-xl border border-white/[0.10] text-xs bg-[#141417] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:border-white/[0.3] focus:outline-none"
+                />
+                <div className="sm:col-span-3 relative">
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#9A9AA3]"
                   >
-                    {staffList
-                      .filter((s) => s.isActive)
-                      .map((st) => (
-                        <option key={st.id} value={st.id}>
-                          Atendió / Vendió: {st.displayName}
-                        </option>
-                      ))}
-                  </select>
-                  <ChevronDown aria-hidden="true" className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2" />
+                    $
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    step="0.01"
+                    value={manualAmount}
+                    onChange={(e) => setManualAmount(e.target.value)}
+                    placeholder="Monto"
+                    aria-label="Monto libre en pesos"
+                    className="w-full min-h-[42px] pl-6 pr-2.5 rounded-xl border border-white/[0.10] text-xs font-bold bg-[#141417] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:border-white/[0.3] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={addManualCartItem}
+                  className="sm:col-span-3 min-h-[42px] px-3 rounded-xl border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-xs font-semibold text-[#FAFAFA] transition"
+                >
+                  + Agregar
+                </button>
+              </div>
+
+              {cartItems.length > 0 && (
+                <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
+                  <span className="text-xs font-semibold text-[#9A9AA3]">Total a cobrar</span>
+                  <span className="text-lg font-extrabold text-[#FAFAFA] tabular-nums">
+                    ${cartTotal} MXN
+                  </span>
                 </div>
               )}
             </div>
+
+            {activeStaff.length > 1 && (
+              <div className="relative">
+                <select
+                  value={walkInStaffId}
+                  onChange={(e) => setWalkInStaffId(e.target.value)}
+                  className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] focus:border-white/[0.3] focus:outline-none"
+                >
+                  {activeStaff.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      Atendió / Vendió: {st.displayName}
+                      {st.canCollect && !st.isOwnerChair ? ' (Socio · cobro aparte)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2"
+                />
+              </div>
+            )}
 
             {/* Payment Method Selector — 3 Large Touch Buttons */}
             <div className="grid grid-cols-3 gap-2">
@@ -2862,23 +3082,13 @@ export function OwnerPanelPage() {
             </div>
 
             {/* Giant White Pill Submit CTA */}
-            {(() => {
-              const numericWalkInAmount = Number(walkInAmount);
-              const hasValidWalkInAmount =
-                walkInAmount.trim() !== '' &&
-                Number.isFinite(numericWalkInAmount) &&
-                numericWalkInAmount > 0;
-              const canChargeWalkIn = walkInConcept.trim().length > 0 && hasValidWalkInAmount;
-              return (
-                <button
-                  type="submit"
-                  disabled={!canChargeWalkIn}
-                  className="w-full min-h-[52px] px-6 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[#0B0B0D] text-base font-extrabold tracking-tight transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#FFFFFF]"
-                >
-                  Cobrar ${hasValidWalkInAmount ? numericWalkInAmount : 0}
-                </button>
-              );
-            })()}
+            <button
+              type="submit"
+              disabled={cartItems.length === 0 || cartTotal <= 0 || cashBusy}
+              className="w-full min-h-[52px] px-6 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[#0B0B0D] text-base font-extrabold tracking-tight transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#FFFFFF]"
+            >
+              {cashBusy ? 'Cobrando...' : `Cobrar $${cartTotal}`}
+            </button>
           </form>
 
           {/* BLOCK 2: Collapsible "Resumen y cierre" */}
@@ -2895,6 +3105,7 @@ export function OwnerPanelPage() {
                   Neto ${cashSummary.netCash} MXN · {cashSummary.clientsCount}{' '}
                   {cashSummary.clientsCount === 1 ? 'cliente' : 'clientes'} · Cajón $
                   {cashSummary.cashInDrawer}
+                  {partnerTotal > 0 ? ` · Socios aparte $${partnerTotal}` : ''}
                 </div>
               </div>
               <ChevronDown
@@ -2938,7 +3149,7 @@ export function OwnerPanelPage() {
                   })}
                 </div>
 
-                {/* 4 Live Summary Cards */}
+                {/* 4 Live Summary Cards (Owner's main drawer only) */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="bg-[#0B0B0D] border border-white/[0.08] rounded-2xl p-4">
                     <div className="text-xs text-[#9A9AA3]">
@@ -2981,6 +3192,36 @@ export function OwnerPanelPage() {
                     <div className="text-[11px] text-[#9A9AA3] mt-1">Citas + cortes sin cita</div>
                   </div>
                 </div>
+
+                {/* Separated card for Partner chairs (can_collect === 1) */}
+                {(hasPartnerChairs || partnerTotal > 0) && (
+                  <div className="bg-[#0B0B0D] border border-amber-500/25 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-[#FAFAFA]">
+                          Cobros aparte · Socios independientes
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-semibold">
+                          Socio · cobro aparte
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#9A9AA3] mt-1">
+                        Separado del cajón principal del dueño • Efec: $
+                        {cashSummary.partnerSummary?.byMethod.CASH ?? 0} • SPEI: $
+                        {cashSummary.partnerSummary?.byMethod.TRANSFER ?? 0} • Tarj: $
+                        {cashSummary.partnerSummary?.byMethod.CARD ?? 0}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-lg font-extrabold text-amber-300 tabular-nums">
+                        +${partnerTotal} MXN
+                      </div>
+                      <div className="text-[11px] text-[#9A9AA3]">
+                        {cashSummary.partnerSummary?.movementsCount ?? 0} cobros
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Daily Goal */}
                 {cashPeriod === 'today' &&
@@ -3096,12 +3337,15 @@ export function OwnerPanelPage() {
                   </div>
                 )}
 
-                {/* Staff Commissions & Top Products (no upsell badge since already enabled) */}
-                {caps.allowStaffCommissions && cashSummary.staffBreakdown.length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                {/* Staff Breakdown (shows partner chairs on BASIC+ and commissions on PRO) & Top Products */}
+                {(caps.allowStaffCommissions || hasPartnerChairs) &&
+                  cashSummary.staffBreakdown.length > 0 && (
+                  <div className={`grid grid-cols-1 ${caps.allowStaffCommissions ? 'md:grid-cols-2' : ''} gap-4 items-start`}>
                     <div className="bg-[#0B0B0D] border border-white/[0.08] rounded-2xl p-4 space-y-2.5">
                       <div className="text-sm font-bold text-[#FAFAFA]">
-                        Comisiones por Barbero / Silla
+                        {caps.allowStaffCommissions
+                          ? 'Comisiones por Barbero / Silla'
+                          : 'Desglose por Barbero / Silla'}
                       </div>
                       <div className="divide-y divide-white/[0.06] text-xs">
                         {cashSummary.staffBreakdown.map((st) => (
@@ -3109,66 +3353,121 @@ export function OwnerPanelPage() {
                             key={st.staffId}
                             className="py-2 flex items-center justify-between gap-2"
                           >
-                            <div>
-                              <div className="font-bold text-[#FAFAFA]">{st.displayName}</div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-[#FAFAFA]">{st.displayName}</span>
+                                {st.canCollect && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-semibold">
+                                    Socio · cobro aparte
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-[#9A9AA3]">
-                                {st.servicesCount === 1 ? '1 cobro' : `${st.servicesCount} cobros`} • Esquema {st.commissionPct}%
+                                {st.servicesCount === 1 ? '1 cobro' : `${st.servicesCount} cobros`} •{' '}
+                                {st.canCollect
+                                  ? 'Cobro independiente'
+                                  : `Esquema ${st.commissionPct}%`}
                               </div>
                             </div>
-                            <div className="text-right">
-                              <div className="font-bold text-[#FAFAFA]">
-                                ${st.grossInMxn} bruto
-                              </div>
-                              <div className="text-emerald-300 font-semibold">
-                                Barbero: ${st.commissionPayableMxn} • Local: ${st.shopRetainedMxn}
-                              </div>
+                            <div className="text-right shrink-0">
+                              {st.canCollect ? (
+                                <>
+                                  <div className="font-bold text-amber-300">
+                                    ${st.grossInMxn} aparte
+                                  </div>
+                                  <div className="text-[#9A9AA3]">
+                                    No suma a cajón principal
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="font-bold text-[#FAFAFA]">
+                                    ${st.grossInMxn} bruto
+                                  </div>
+                                  <div className="text-emerald-300 font-semibold">
+                                    Barbero: ${st.commissionPayableMxn} • Local: ${st.shopRetainedMxn}
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="bg-[#0B0B0D] border border-white/[0.08] rounded-2xl p-4 space-y-2.5">
-                      <div className="text-sm font-bold text-[#FAFAFA]">
-                        Productos más vendidos
+                    {caps.allowStaffCommissions && (
+                      <div className="bg-[#0B0B0D] border border-white/[0.08] rounded-2xl p-4 space-y-2.5">
+                        <div className="text-sm font-bold text-[#FAFAFA]">
+                          Productos más vendidos
+                        </div>
+                        {cashSummary.topProducts.length === 0 ? (
+                          <div className="text-xs text-[#9A9AA3] py-3">
+                            Aún no se registran ventas de productos en este periodo.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-white/[0.06] text-xs">
+                            {cashSummary.topProducts.map((tp) => (
+                              <div key={tp.name} className="py-2 flex justify-between gap-2">
+                                <span className="font-semibold text-[#FAFAFA]">
+                                  {tp.name} ({tp.qtySold} pzas)
+                                </span>
+                                <span className="font-bold text-emerald-300">
+                                  ${tp.revenueMxn} MXN
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      {cashSummary.topProducts.length === 0 ? (
-                        <div className="text-xs text-[#9A9AA3] py-3">
-                          Aún no se registran ventas de productos en este periodo.
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-white/[0.06] text-xs">
-                          {cashSummary.topProducts.map((tp) => (
-                            <div key={tp.name} className="py-2 flex justify-between gap-2">
-                              <span className="font-semibold text-[#FAFAFA]">
-                                {tp.name} ({tp.qtySold} pzas)
-                              </span>
-                              <span className="font-bold text-emerald-300">
-                                ${tp.revenueMxn} MXN
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    )}
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* BLOCK 3: Movements List */}
+          {/* BLOCK 3: Movements List (split when partner movements exist) */}
           <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-2.5">
-            <div className="text-sm font-bold text-[#FAFAFA]">
-              Movimientos ({cashSummary.movements.length})
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-bold text-[#FAFAFA]">
+                Movimientos ({displayedMovements.length})
+              </div>
+              {partnerMovements.length > 0 && (
+                <div className="inline-flex p-0.5 rounded-full bg-[#0B0B0D] border border-white/[0.08] text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setMovementsScope('MAIN')}
+                    className={`px-3 py-1 rounded-full transition ${
+                      movementsScope === 'MAIN'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold'
+                        : 'text-[#9A9AA3] hover:text-[#FAFAFA]'
+                    }`}
+                  >
+                    Cajón principal ({mainMovements.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMovementsScope('PARTNERS')}
+                    className={`px-3 py-1 rounded-full transition ${
+                      movementsScope === 'PARTNERS'
+                        ? 'bg-amber-500/20 text-amber-300 font-bold'
+                        : 'text-[#9A9AA3] hover:text-[#FAFAFA]'
+                    }`}
+                  >
+                    Socios aparte ({partnerMovements.length})
+                  </button>
+                </div>
+              )}
             </div>
-            {cashSummary.movements.length === 0 ? (
+            {displayedMovements.length === 0 ? (
               <div className="text-xs text-[#9A9AA3] py-4 text-center">
-                Aún no hay movimientos en este rango. Cobra una cita o usa Cobro Rápido arriba.
+                {movementsScope === 'PARTNERS' && partnerMovements.length > 0
+                  ? 'Sin movimientos de socios independientes en este rango.'
+                  : 'Aún no hay movimientos en este rango. Cobra una cita o usa Cobro Rápido arriba.'}
               </div>
             ) : (
               <div className="divide-y divide-white/[0.06]">
-                {cashSummary.movements.map((m) => (
+                {displayedMovements.map((m) => (
                   <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="space-y-0.5 min-w-0">
                       <div className="font-semibold text-[#FAFAFA] truncate">{m.concept}</div>
@@ -3180,6 +3479,11 @@ export function OwnerPanelPage() {
                         <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#D4D4D8] font-medium">
                           {CASH_CATEGORY_LABELS[m.category] || m.category}
                         </span>
+                        {m.staffCanCollect && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-semibold">
+                            Socio · cobro aparte
+                          </span>
+                        )}
                         {m.staffName && <span>• {m.staffName}</span>}
                         <span>• {PAYMENT_METHOD_LABELS[m.paymentMethod] || 'Efectivo'}</span>
                       </div>
@@ -3187,7 +3491,11 @@ export function OwnerPanelPage() {
                     <div className="flex items-center gap-2 shrink-0">
                       <span
                         className={`font-bold text-sm ${
-                          m.type === 'IN' ? 'text-emerald-300' : 'text-red-300'
+                          m.type === 'IN'
+                            ? m.staffCanCollect
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                            : 'text-red-300'
                         }`}
                       >
                         {m.type === 'IN' ? '+' : '-'}${m.amountMxn}
@@ -3227,7 +3535,8 @@ export function OwnerPanelPage() {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* ROUTE: /panel/tienda (Productos + Stock) */}
       {isStoreRoute && (
@@ -4019,6 +4328,15 @@ export function OwnerPanelPage() {
                   />
                 </div>
               </div>
+              <label className="flex items-center gap-2.5 min-h-[40px] text-xs text-[#D4D4D8] font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newStaffCanCollect}
+                  onChange={(e) => setNewStaffCanCollect(e.target.checked)}
+                  className="w-4 h-4 accent-[#FFFFFF] shrink-0"
+                />
+                <span>Socio independiente (puede cobrar en su /silla)</span>
+              </label>
               <button
                 type="submit"
                 className="w-full min-h-[48px] rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-bold transition"
@@ -4039,7 +4357,14 @@ export function OwnerPanelPage() {
                       className="p-3 rounded-xl bg-[#0B0B0D] border border-white/[0.08] flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0 space-y-1">
-                        <div className="font-bold text-[#FAFAFA]">{st.displayName}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-[#FAFAFA]">{st.displayName}</span>
+                          {st.canCollect && !st.isOwnerChair && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-semibold">
+                              Socio · cobro aparte
+                            </span>
+                          )}
+                        </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#9A9AA3]">
                           {st.isOwnerChair ? (
                             <span>Silla Titular</span>
@@ -4091,7 +4416,8 @@ export function OwnerPanelPage() {
                               isOwnerChair: st.isOwnerChair,
                               commissionInput: String(st.commissionPct ?? 0),
                               pinCode: st.pinCode || '',
-                              isActive: st.isActive
+                              isActive: st.isActive,
+                              canCollect: Boolean(st.canCollect) && !st.isOwnerChair
                             })
                           }
                           aria-label={`Editar ${st.displayName}`}
@@ -5443,15 +5769,28 @@ export function OwnerPanelPage() {
               )}
             </div>
             {!editingStaff.isOwnerChair && (
-              <label className="flex items-center gap-2.5 min-h-[40px] text-[#9A9AA3] font-medium cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={editingStaff.isActive}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, isActive: e.target.checked })}
-                  className="w-4 h-4 accent-[#FFFFFF]"
-                />
-                Silla activa en agenda
-              </label>
+              <div className="space-y-1 pt-1">
+                <label className="flex items-center gap-2.5 min-h-[40px] text-[#9A9AA3] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingStaff.isActive}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, isActive: e.target.checked })}
+                    className="w-4 h-4 accent-[#FFFFFF]"
+                  />
+                  Silla activa en agenda
+                </label>
+                <label className="flex items-center gap-2.5 min-h-[40px] text-[#D4D4D8] font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingStaff.canCollect}
+                    onChange={(e) =>
+                      setEditingStaff({ ...editingStaff, canCollect: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-[#FFFFFF]"
+                  />
+                  Socio independiente (puede cobrar en su /silla)
+                </label>
+              </div>
             )}
             <div className="flex gap-2 pt-1">
               <button
