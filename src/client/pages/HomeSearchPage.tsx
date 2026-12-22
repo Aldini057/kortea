@@ -6,7 +6,8 @@ import {
   Crosshair,
   SlidersHorizontal,
   X,
-  ArrowUpRight
+  ArrowUpRight,
+  ChevronDown
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { formatDistanceKm } from '../../shared/geo.js';
@@ -59,7 +60,7 @@ export function HomeSearchPage() {
   const [shops, setShops] = useState<ShopCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [heroSrc, setHeroSrc] = useState<string | null>('/demo/galeria-2.webp');
+  const [heroSrc, setHeroSrc] = useState<string | null>('/demo/hero-barber.webp');
 
   const availableNeighborhoods = municipality
     ? ZMG_ZONES.find((z) => z.municipality === municipality)?.neighborhoods || []
@@ -149,6 +150,7 @@ export function HomeSearchPage() {
 
   function handleHeroImageError() {
     setHeroSrc((prev) => {
+      if (prev === '/demo/hero-barber.webp') return '/demo/galeria-2.webp';
       if (prev === '/demo/galeria-2.webp') return '/demo/galeria-1.webp';
       return null;
     });
@@ -164,7 +166,7 @@ export function HomeSearchPage() {
               src={heroSrc}
               alt="Barbería editorial en Guadalajara"
               onError={handleHeroImageError}
-              className="absolute inset-0 w-full h-full object-cover object-center"
+              className="absolute inset-0 w-full h-full object-cover object-[50%_25%]"
             />
           )}
           <div
@@ -213,10 +215,12 @@ export function HomeSearchPage() {
                   type="button"
                   onClick={() => setFiltersOpen((v) => !v)}
                   aria-expanded={filtersOpen}
-                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium transition ${
-                    filtersOpen || activeFiltersCount > 0
-                      ? 'bg-white/20 text-white'
-                      : 'bg-white/10 text-white hover:bg-white/15'
+                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium border transition ${
+                    filtersOpen
+                      ? 'bg-white/20 text-white border-white/35 ring-1 ring-white/20'
+                      : activeFiltersCount > 0
+                        ? 'bg-white/15 text-white border-white/20 hover:bg-white/20'
+                        : 'bg-white/10 text-white border-transparent hover:bg-white/15'
                   }`}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
@@ -260,39 +264,51 @@ export function HomeSearchPage() {
                 <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2">
                   Municipio
                 </label>
-                <select
-                  value={municipality}
-                  onChange={(e) => {
-                    setMunicipality(e.target.value);
-                    setNeighborhood('');
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition"
-                >
-                  <option value="">Todo Guadalajara (ZMG)</option>
-                  {ZMG_ZONES.map((z) => (
-                    <option key={z.municipality} value={z.municipality}>
-                      {z.municipality}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={municipality}
+                    onChange={(e) => {
+                      setMunicipality(e.target.value);
+                      setNeighborhood('');
+                    }}
+                    className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition appearance-none cursor-pointer"
+                  >
+                    <option value="">Todo Guadalajara (ZMG)</option>
+                    {ZMG_ZONES.map((z) => (
+                      <option key={z.municipality} value={z.municipality}>
+                        {z.municipality}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9A9AA3]"
+                  />
+                </div>
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2">
                   Colonia
                 </label>
-                <select
-                  value={neighborhood}
-                  onChange={(e) => setNeighborhood(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition"
-                >
-                  <option value="">Todas las colonias</option>
-                  {availableNeighborhoods.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={neighborhood}
+                    onChange={(e) => setNeighborhood(e.target.value)}
+                    className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition appearance-none cursor-pointer"
+                  >
+                    <option value="">Todas las colonias</option>
+                    {availableNeighborhoods.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9A9AA3]"
+                  />
+                </div>
               </div>
             </div>
 
@@ -463,7 +479,13 @@ export function HomeSearchPage() {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div
+            className={
+              shops.length <= 2
+                ? 'grid grid-cols-1 md:grid-cols-2 gap-8'
+                : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8'
+            }
+          >
             {shops.map((shop) => {
               const coverUrl =
                 Array.isArray(shop.galleryUrls) && shop.galleryUrls.length > 0 && shop.galleryUrls[0]
@@ -528,7 +550,7 @@ export function HomeSearchPage() {
                   <div className="pt-3.5 space-y-1.5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug truncate group-hover:text-white transition">
+                        <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug line-clamp-2 group-hover:text-white transition">
                           {shop.name}
                         </h3>
                         <p className="text-sm text-[#9A9AA3] truncate">

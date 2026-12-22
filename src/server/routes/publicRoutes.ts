@@ -145,7 +145,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       SELECT
         s.id, s.slug, s.name, s.category, s.plan_tier, s.plan_expires_at, s.is_verified,
         s.municipality, s.neighborhood, s.address_line, s.latitude, s.longitude, s.slot_interval_min,
-        s.closed_today_override, s.logo_url, s.created_at,
+        s.closed_today_override, s.logo_url, s.gallery_urls, s.created_at,
         (SELECT MIN(price_mxn) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_price_mxn,
         (SELECT duration_min FROM services sv
          WHERE sv.shop_id = s.id AND sv.is_active = 1
@@ -177,6 +177,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       slot_interval_min: number;
       closed_today_override: string | null;
       logo_url: string | null;
+      gallery_urls: string | null;
       created_at: string;
       min_price_mxn: number | null;
       first_service_duration_min: number | null;
@@ -224,6 +225,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       .map((s) => {
         const planInfo = resolveEffectivePlan(s, nowGdl.date);
         const effectiveVerified = planInfo.isExpiredDowngrade ? false : Boolean(s.is_verified);
+        const galleryUrls =
+          planInfo.effectiveTier === 'FREE' ? [] : parseGalleryUrls(s.gallery_urls);
         const sched = schedulesByShop.get(s.id);
         const staffAppts = (apptsByShop.get(s.id) || []).filter(
           (a) => !s.first_staff_id || a.staff_id === s.first_staff_id
@@ -259,6 +262,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
           longitude: lng,
           distanceKm,
           logoUrl: sanitizeLogoUrl(s.logo_url),
+          galleryUrls,
           minPriceMxn:
             s.min_price_mxn !== null && s.min_price_mxn !== undefined ? Number(s.min_price_mxn) : 150,
           slotsToday: calc.slots.length,
