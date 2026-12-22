@@ -243,6 +243,16 @@ export function ShopProfilePage() {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [lightboxDragX, setLightboxDragX] = useState(0);
   const [lightboxDragging, setLightboxDragging] = useState(false);
+  const [detailProduct, setDetailProduct] = useState<ProductItem | null>(null);
+
+  useEffect(() => {
+    if (!detailProduct) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailProduct(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailProduct]);
 
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [closedReason, setClosedReason] = useState('NONE');
@@ -1072,41 +1082,55 @@ export function ShopProfilePage() {
                         : 'border-white/[0.08] hover:border-white/20'
                     }`}
                   >
-                    <div className="p-3 pb-0">
-                      <div className="aspect-square w-full rounded-xl overflow-hidden bg-[#0B0B0D] border border-white/[0.06] flex items-center justify-center">
-                        {prod.imageUrl ? (
-                          <img
-                            src={prod.imageUrl}
-                            alt={prod.name}
-                            loading="lazy"
-                            className="w-full h-full object-cover object-center"
-                          />
-                        ) : (
-                          <ShoppingBag className="w-7 h-7 text-neutral-600" />
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-1 text-[10px] text-neutral-500 uppercase tracking-wider">
-                          <span className="truncate">
-                            {PRODUCT_CAT_LABELS[prod.category] || prod.category}
-                          </span>
-                          {!prod.outOfStock && prod.trackInventory && prod.stockQty !== null && (
-                            <span className="shrink-0 tabular-nums">{prod.stockQty} disp.</span>
+                    <button
+                      type="button"
+                      onClick={() => setDetailProduct(prod)}
+                      aria-label={`Ver detalle de ${prod.name}`}
+                      className="text-left flex-1 flex flex-col group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-t-2xl"
+                    >
+                      <div className="p-3 pb-0 w-full">
+                        <div className="aspect-square w-full rounded-xl overflow-hidden bg-[#0B0B0D] border border-white/[0.06] flex items-center justify-center">
+                          {prod.imageUrl ? (
+                            <img
+                              src={prod.imageUrl}
+                              alt={prod.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
+                            />
+                          ) : (
+                            <ShoppingBag className="w-7 h-7 text-neutral-600" />
                           )}
                         </div>
-                        <div className="font-semibold text-xs sm:text-sm text-white line-clamp-2 leading-snug">
-                          {prod.name}
+                      </div>
+
+                      <div className="p-3.5 pb-2 flex-1 flex flex-col justify-between gap-2 w-full">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-neutral-500 uppercase tracking-wider">
+                            <span className="truncate">
+                              {PRODUCT_CAT_LABELS[prod.category] || prod.category}
+                            </span>
+                            {!prod.outOfStock && prod.trackInventory && prod.stockQty !== null && (
+                              <span className="shrink-0 tabular-nums">{prod.stockQty} disp.</span>
+                            )}
+                          </div>
+                          <div className="font-semibold text-xs sm:text-sm text-white line-clamp-2 leading-snug">
+                            {prod.name}
+                          </div>
+                          {prod.description && (
+                            <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
+                              {prod.description}
+                            </p>
+                          )}
                         </div>
                         <div className="text-sm font-bold text-white tabular-nums pt-0.5">
                           ${prod.priceMxn} <span className="text-[11px] font-medium text-neutral-400">MXN</span>
                         </div>
                       </div>
+                    </button>
 
+                    <div className="px-3.5 pb-3.5 pt-1">
                       {prod.outOfStock ? (
-                        <span className="w-full text-center py-2 px-3 rounded-full bg-white/[0.04] text-neutral-500 border border-white/[0.06] text-xs font-medium">
+                        <span className="block w-full text-center py-2 px-3 rounded-full bg-white/[0.04] text-neutral-500 border border-white/[0.06] text-xs font-medium">
                           Agotado
                         </span>
                       ) : qty === 0 ? (
@@ -1518,6 +1542,137 @@ export function ShopProfilePage() {
           ))}
         </div>
       </section>
+
+      {detailProduct && (() => {
+        const modalQty = productCart[detailProduct.id] || 0;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#0B0B0D]/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+            onClick={() => setDetailProduct(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="product-detail-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#141417] border border-white/[0.10] rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl max-h-[90vh] flex flex-col"
+            >
+              <div className="relative aspect-square sm:aspect-[4/3] w-full bg-[#0B0B0D] flex items-center justify-center overflow-hidden shrink-0">
+                {detailProduct.imageUrl ? (
+                  <img
+                    src={detailProduct.imageUrl}
+                    alt={detailProduct.name}
+                    className="w-full h-full object-cover object-center"
+                  />
+                ) : (
+                  <ShoppingBag className="w-12 h-12 text-neutral-600" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailProduct(null)}
+                  aria-label="Cerrar detalle de producto"
+                  className="absolute top-3 right-3 w-10 h-10 rounded-full bg-[#0B0B0D]/75 border border-white/15 text-white hover:bg-[#0B0B0D] flex items-center justify-center transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+                <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider">
+                  <span className="text-neutral-400 font-semibold">
+                    {PRODUCT_CAT_LABELS[detailProduct.category] || detailProduct.category}
+                  </span>
+                  <span
+                    className={
+                      detailProduct.outOfStock
+                        ? 'px-2.5 py-0.5 rounded-full bg-red-950/60 border border-red-700/50 text-red-300 font-semibold'
+                        : 'px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-neutral-300 font-semibold tabular-nums'
+                    }
+                  >
+                    {detailProduct.outOfStock
+                      ? 'Agotado'
+                      : detailProduct.trackInventory && detailProduct.stockQty !== null
+                        ? `${detailProduct.stockQty} disponibles`
+                        : 'Disponible en local'}
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <h3
+                    id="product-detail-title"
+                    className="text-lg sm:text-xl font-bold text-white leading-snug"
+                  >
+                    {detailProduct.name}
+                  </h3>
+                  <div className="text-base font-extrabold text-white tabular-nums">
+                    ${detailProduct.priceMxn}{' '}
+                    <span className="text-xs font-medium text-neutral-400">
+                      MXN · Pagas en el local
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-sm text-neutral-300 leading-relaxed whitespace-pre-line">
+                  {detailProduct.description?.trim() ||
+                    `Disponible para apartar y recoger en ${shop.name} el día de tu cita.`}
+                </p>
+
+                <div className="pt-1">
+                  {detailProduct.outOfStock ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full min-h-[48px] rounded-full bg-white/[0.06] text-neutral-500 border border-white/[0.08] px-5 py-3 text-sm font-semibold cursor-not-allowed"
+                    >
+                      Agotado por el momento
+                    </button>
+                  ) : modalQty === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateProductQty(detailProduct, 1);
+                        setDetailProduct(null);
+                      }}
+                      className="w-full min-h-[48px] rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-5 py-3 text-sm font-bold transition"
+                    >
+                      + Apartar para mi cita
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2.5">
+                      <div className="rounded-full bg-[#0B0B0D] border border-white/25 px-1.5 py-1 flex items-center gap-2 text-sm font-bold text-white shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateProductQty(detailProduct, -1)}
+                          aria-label={`Quitar ${detailProduct.name}`}
+                          className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
+                        >
+                          -
+                        </button>
+                        <span className="min-w-[20px] text-center tabular-nums">{modalQty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateProductQty(detailProduct, 1)}
+                          aria-label={`Agregar ${detailProduct.name}`}
+                          className="w-9 h-9 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] flex items-center justify-center transition"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDetailProduct(null)}
+                        className="flex-1 min-h-[48px] rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-5 py-3 text-sm font-bold transition"
+                      >
+                        Listo ({modalQty} en tu cita)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {activeLightboxIdx !== null && (
         <div

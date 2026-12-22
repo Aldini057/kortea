@@ -167,6 +167,7 @@ interface OverviewData {
   };
   pendingAppointments: ApptRow[];
   dayAppointments: ApptRow[];
+  products?: ProductRow[];
 }
 
 interface ServiceRow {
@@ -383,10 +384,11 @@ export function OwnerPanelPage() {
   >([]);
 
   // Cash register quick forms (including registered product selection)
-  const [walkInCategory, setWalkInCategory] = useState<'WALK_IN_SERVICE' | 'PRODUCT_SALE'>(
+  const [walkInCategory, setWalkInCategory] = useState<'WALK_IN_SERVICE' | 'PRODUCT_SALE' | 'PROMO'>(
     'WALK_IN_SERVICE'
   );
   const [walkInProductId, setWalkInProductId] = useState<string>('');
+  const [walkInPromoId, setWalkInPromoId] = useState<string>('');
   const [walkInQty, setWalkInQty] = useState<number>(1);
   const [walkInStaffId, setWalkInStaffId] = useState<string>('');
   const [walkInConcept, setWalkInConcept] = useState('Corte sin cita');
@@ -445,6 +447,20 @@ export function OwnerPanelPage() {
     pinCode: string;
     isActive: boolean;
   } | null>(null);
+  const [editingProduct, setEditingProduct] = useState<{
+    id: string;
+    name: string;
+    category: string;
+    description: string;
+    imageUrl: string;
+    priceMxn: number;
+    costMxn: string;
+    trackInventory: boolean;
+    stockQty: number;
+    lowStockAlert: number;
+    isActive: boolean;
+  } | null>(null);
+  const [uploadingEditProdImg, setUploadingEditProdImg] = useState(false);
   const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({});
   const [copiedPinId, setCopiedPinId] = useState<string | null>(null);
 
@@ -734,7 +750,7 @@ export function OwnerPanelPage() {
             concept: walkInConcept,
             amountMxn: Number(walkInAmount),
             paymentMethod: walkInMethod,
-            category: walkInCategory,
+            category: walkInCategory === 'PRODUCT_SALE' ? 'PRODUCT_SALE' : 'WALK_IN_SERVICE',
             productId: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInProductId : undefined,
             qty: walkInCategory === 'PRODUCT_SALE' && walkInProductId ? walkInQty : 1,
             staffId: walkInStaffId || undefined
@@ -750,6 +766,7 @@ export function OwnerPanelPage() {
         }`
       );
       setWalkInProductId('');
+      setWalkInPromoId('');
       setWalkInQty(1);
       await loadAll();
     } catch (err) {
@@ -878,6 +895,55 @@ export function OwnerPanelPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo reactivar.');
+    }
+  }
+
+  async function handleEditProductPhoto(file: File) {
+    setUploadingEditProdImg(true);
+    setError('');
+    try {
+      const up = await uploadCompressedImage(file, 'owner', {
+        maxWidth: 640,
+        maxHeight: 640,
+        squareCrop: true
+      });
+      setEditingProduct((prev) => (prev ? { ...prev, imageUrl: up.url } : prev));
+      setMsg(`Foto optimizada a ${(up.sizeBytes / 1024).toFixed(1)} KB (.webp).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al comprimir/subir foto.');
+    } finally {
+      setUploadingEditProdImg(false);
+    }
+  }
+
+  async function saveEditedProduct(e: FormEvent) {
+    e.preventDefault();
+    if (!editingProduct) return;
+    try {
+      await apiRequest(
+        `/api/panel/products/${editingProduct.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: editingProduct.name.trim(),
+            category: editingProduct.category,
+            description: editingProduct.description.trim() || null,
+            imageUrl: editingProduct.imageUrl.trim() || null,
+            priceMxn: Number(editingProduct.priceMxn),
+            costMxn: editingProduct.costMxn.trim() ? Number(editingProduct.costMxn) : null,
+            trackInventory: editingProduct.trackInventory,
+            stockQty: Number(editingProduct.stockQty),
+            lowStockAlert: Number(editingProduct.lowStockAlert),
+            isActive: editingProduct.isActive
+          })
+        },
+        true
+      );
+      setEditingProduct(null);
+      setMsg('Producto actualizado.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar el producto.');
     }
   }
 
@@ -1543,6 +1609,9 @@ export function OwnerPanelPage() {
 
   const caps = overview.shop.capabilities;
   const activeProducts = products.filter((p) => p.isActive);
+  const activePromotions = promotions.filter(
+    (pr) => pr.isActive && (!pr.validUntil || pr.validUntil >= overview.todayGdl)
+  );
   const neighborhoods =
     ZMG_ZONES.find((z) => z.municipality === profMunicipality)?.neighborhoods || [];
 
@@ -2364,20 +2433,28 @@ export function OwnerPanelPage() {
               </button>
             </div>
 
-            {/* Mode Switch: Servicios | Productos */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#0B0B0D] border border-white/[0.08]">
+            {/* Mode Switch: Servicios | Productos | Promos */}
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[#0B0B0D] border border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => {
+                  const prevMode = walkInCategory;
                   setWalkInCategory('WALK_IN_SERVICE');
                   const hadProduct = Boolean(walkInProductId);
+                  const hadPromo = Boolean(walkInPromoId) || prevMode === 'PROMO';
                   setWalkInProductId('');
+                  setWalkInPromoId('');
                   setWalkInQty(1);
-                  if (walkInConcept === '' || walkInConcept === 'Venta de producto' || hadProduct) {
+                  if (
+                    walkInConcept === '' ||
+                    walkInConcept === 'Venta de producto' ||
+                    hadProduct ||
+                    hadPromo
+                  ) {
                     setWalkInConcept('Corte sin cita');
                   }
                 }}
-                className={`min-h-[46px] rounded-full text-sm font-semibold transition ${
+                className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'WALK_IN_SERVICE'
                     ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
                     : 'text-[#9A9AA3] hover:text-[#FAFAFA]'
@@ -2388,22 +2465,61 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => {
+                  const prevMode = walkInCategory;
                   setWalkInCategory('PRODUCT_SALE');
+                  setWalkInPromoId('');
                   if (
+                    walkInConcept === '' ||
                     walkInConcept.includes('(Sin cita)') ||
                     walkInConcept.includes('Sin cita') ||
-                    walkInConcept === 'Corte sin cita'
+                    walkInConcept === 'Corte sin cita' ||
+                    prevMode === 'PROMO'
                   ) {
                     setWalkInConcept('Venta de producto');
                   }
                 }}
-                className={`min-h-[46px] rounded-full text-sm font-semibold transition ${
+                className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
                   walkInCategory === 'PRODUCT_SALE'
                     ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
                     : 'text-[#9A9AA3] hover:text-[#FAFAFA]'
                 }`}
               >
                 Productos
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const prevMode = walkInCategory;
+                  setWalkInCategory('PROMO');
+                  const hadProduct = Boolean(walkInProductId);
+                  setWalkInProductId('');
+                  setWalkInQty(1);
+                  const comingFromOther =
+                    prevMode !== 'PROMO' ||
+                    walkInConcept === '' ||
+                    walkInConcept === 'Venta de producto' ||
+                    walkInConcept === 'Corte sin cita' ||
+                    walkInConcept.includes('(Sin cita)') ||
+                    hadProduct;
+                  if (comingFromOther) {
+                    const first = activePromotions[0];
+                    if (first) {
+                      setWalkInPromoId(first.id);
+                      setWalkInConcept(first.title);
+                      setWalkInAmount(first.promoPriceMxn);
+                    } else {
+                      setWalkInPromoId('');
+                      setWalkInConcept('');
+                    }
+                  }
+                }}
+                className={`min-h-[46px] rounded-full text-xs sm:text-sm font-semibold transition ${
+                  walkInCategory === 'PROMO'
+                    ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
+                    : 'text-[#9A9AA3] hover:text-[#FAFAFA]'
+                }`}
+              >
+                Promos
               </button>
             </div>
 
@@ -2421,6 +2537,7 @@ export function OwnerPanelPage() {
                         type="button"
                         onClick={() => {
                           setWalkInProductId('');
+                          setWalkInPromoId('');
                           setWalkInQty(1);
                           setWalkInConcept(`${s.name} (Sin cita)`);
                           setWalkInAmount(s.priceMxn);
@@ -2443,6 +2560,96 @@ export function OwnerPanelPage() {
                     );
                   })}
               </div>
+            ) : walkInCategory === 'PROMO' ? (
+              activePromotions.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activePromotions.map((pr) => {
+                      const selected =
+                        walkInPromoId === pr.id ||
+                        (walkInConcept === pr.title && walkInAmount === pr.promoPriceMxn);
+                      return (
+                        <button
+                          key={pr.id}
+                          type="button"
+                          onClick={() => {
+                            setWalkInProductId('');
+                            setWalkInQty(1);
+                            setWalkInPromoId(pr.id);
+                            setWalkInConcept(pr.title);
+                            setWalkInAmount(pr.promoPriceMxn);
+                          }}
+                          className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
+                            selected
+                              ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                              : 'bg-[#0B0B0D] text-[#FAFAFA] border-white/[0.10] hover:border-white/[0.25]'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-xs sm:text-sm font-semibold truncate">
+                              {pr.title}
+                            </span>
+                            <span
+                              className={`block text-[10px] font-medium truncate ${
+                                selected ? 'text-[#0B0B0D]/70' : 'text-[#9A9AA3]'
+                              }`}
+                            >
+                              {pr.serviceName}
+                              {pr.includedProductName ? ` + ${pr.includedProductName}` : ''}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-right">
+                            {pr.regularPriceMxn > pr.promoPriceMxn && (
+                              <span
+                                className={`block text-[10px] line-through tabular-nums ${
+                                  selected ? 'text-[#0B0B0D]/55' : 'text-[#9A9AA3]/70'
+                                }`}
+                              >
+                                ${pr.regularPriceMxn}
+                              </span>
+                            )}
+                            <span
+                              className={`block text-xs sm:text-sm font-bold tabular-nums ${
+                                selected ? 'text-[#0B0B0D]' : 'text-[#FAFAFA]'
+                              }`}
+                            >
+                              ${pr.promoPriceMxn}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setTab('STORE')}
+                      className="min-h-[36px] text-xs font-medium text-[#9A9AA3] hover:text-[#FFFFFF] underline underline-offset-4 transition"
+                    >
+                      + Administrar en Tienda
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-center space-y-2">
+                  <p className="text-xs text-[#9A9AA3]">
+                    No tienes promociones o combos activos.
+                  </p>
+                  {caps.allowPromotions ? (
+                    <button
+                      type="button"
+                      onClick={() => setTab('STORE')}
+                      className="min-h-[40px] px-4 rounded-full border border-white/[0.12] bg-[#141417] hover:border-white/[0.25] text-xs font-semibold text-[#FAFAFA] transition"
+                    >
+                      Crear combo en Tienda
+                    </button>
+                  ) : (
+                    <p className="text-[11px] text-[#9A9AA3]/80">
+                      Disponible en Plan Pro ($150/mes).
+                    </p>
+                  )}
+                </div>
+              )
             ) : activeProducts.length > 0 ? (
               <div className="space-y-2">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2455,6 +2662,7 @@ export function OwnerPanelPage() {
                         type="button"
                         disabled={out}
                         onClick={() => {
+                          setWalkInPromoId('');
                           setWalkInProductId(p.id);
                           setWalkInQty(1);
                           setWalkInConcept(p.name);
@@ -2520,6 +2728,7 @@ export function OwnerPanelPage() {
                       key={p.name}
                       type="button"
                       onClick={() => {
+                        setWalkInPromoId('');
                         setWalkInProductId('');
                         setWalkInQty(1);
                         setWalkInConcept(p.name);
@@ -2554,8 +2763,9 @@ export function OwnerPanelPage() {
                 onChange={(e) => {
                   setWalkInConcept(e.target.value);
                   if (walkInProductId) setWalkInProductId('');
+                  if (walkInPromoId) setWalkInPromoId('');
                 }}
-                placeholder="Concepto de servicio o producto"
+                placeholder="Concepto de servicio, producto o promo"
                 className="sm:col-span-8 min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:border-white/[0.3] focus:outline-none"
               />
               <div className="sm:col-span-4 relative">
@@ -3131,13 +3341,19 @@ export function OwnerPanelPage() {
                     </div>
                   </div>
 
-                  <input
-                    type="text"
-                    value={prodDesc}
-                    onChange={(e) => setProdDesc(e.target.value)}
-                    placeholder="Descripción breve (opcional)"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
-                  />
+                  <div>
+                    <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                      Descripción corta (visible al cliente)
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={280}
+                      value={prodDesc}
+                      onChange={(e) => setProdDesc(e.target.value)}
+                      placeholder="Ej. Acabado mate sin brillo, fijación todo el día para fade o crop. (Opcional)"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 resize-none"
+                    />
+                  </div>
 
                   {caps.allowInventory && (
                     <div className="p-3 rounded-xl bg-[#0B0B0D] border border-white/[0.08] space-y-2.5 text-xs">
@@ -3243,6 +3459,11 @@ export function OwnerPanelPage() {
                                 ${p.priceMxn} MXN • {PRODUCT_CAT_LABELS[p.category] || p.category}
                                 {p.costMxn !== null && ` • Ganancia: $${p.priceMxn - p.costMxn}`}
                               </div>
+                              {p.description && (
+                                <div className="text-[11px] text-[#9A9AA3] line-clamp-1 mt-0.5">
+                                  {p.description}
+                                </div>
+                              )}
                               {caps.allowInventory && p.trackInventory && (
                                 <div
                                   className={`text-[11px] font-bold mt-0.5 ${
@@ -3287,6 +3508,29 @@ export function OwnerPanelPage() {
                                 </button>
                               </div>
                             )}
+                            <button
+                              type="button"
+                              aria-label={`Editar ${p.name}`}
+                              title="Editar producto"
+                              onClick={() =>
+                                setEditingProduct({
+                                  id: p.id,
+                                  name: p.name,
+                                  category: p.category,
+                                  description: p.description || '',
+                                  imageUrl: p.imageUrl || '',
+                                  priceMxn: p.priceMxn,
+                                  costMxn: p.costMxn !== null ? String(p.costMxn) : '',
+                                  trackInventory: p.trackInventory,
+                                  stockQty: p.stockQty,
+                                  lowStockAlert: p.lowStockAlert,
+                                  isActive: p.isActive
+                                })
+                              }
+                              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06]"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
                             <button
                               type="button"
                               aria-label={`Eliminar ${p.name}`}
@@ -4837,6 +5081,204 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => setEditingSvc(null)}
+                className="min-h-[48px] px-4 rounded-full border border-white/[0.12] text-[#9A9AA3] text-sm font-semibold"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal / Mobile Bottom Sheet: Editar Producto */}
+      {editingProduct && (
+        <div
+          onClick={() => setEditingProduct(null)}
+          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-[1px] flex items-end md:items-center justify-center md:p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={saveEditedProduct}
+            className="w-full md:max-w-md max-h-[90vh] overflow-y-auto bg-[#141417] border border-white/[0.12] rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
+          >
+            <div className="md:hidden w-10 h-1 bg-white/[0.15] rounded-full mx-auto mb-1" />
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#FAFAFA]">Editar producto</h3>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                aria-label="Cerrar"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:bg-white/[0.06]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {editingProduct.imageUrl ? (
+                <img
+                  src={editingProduct.imageUrl}
+                  alt={editingProduct.name}
+                  className="w-14 h-14 rounded-xl object-cover border border-white/[0.12] bg-[#0B0B0D] shrink-0"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl bg-[#0B0B0D] border border-white/[0.12] text-[#9A9AA3] flex items-center justify-center shrink-0">
+                  <ShoppingBag className="w-5 h-5" />
+                </div>
+              )}
+              <label className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-xs font-semibold text-[#FAFAFA] cursor-pointer hover:border-white/[0.25] transition">
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingEditProdImg ? 'Subiendo...' : 'Cambiar foto'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleEditProductPhoto(f);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#9A9AA3] mb-1">Nombre del producto</label>
+              <input
+                type="text"
+                required
+                value={editingProduct.name}
+                onChange={(e) =>
+                  setEditingProduct({ ...editingProduct, name: e.target.value })
+                }
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block font-medium text-[#9A9AA3] mb-1">Categoría</label>
+                <select
+                  value={editingProduct.category}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, category: e.target.value })
+                  }
+                  className="w-full min-h-[48px] px-3 rounded-xl border border-white/[0.10] text-xs sm:text-sm bg-[#0B0B0D] text-[#FAFAFA]"
+                >
+                  {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-[#9A9AA3] mb-1">Precio Venta (MXN)</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  step="any"
+                  value={editingProduct.priceMxn}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, priceMxn: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm font-bold bg-[#0B0B0D] text-[#FAFAFA]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#9A9AA3] mb-1">
+                Descripción corta (visible al cliente)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={280}
+                value={editingProduct.description}
+                onChange={(e) =>
+                  setEditingProduct({ ...editingProduct, description: e.target.value })
+                }
+                placeholder="Ej. Acabado mate sin brillo, fijación todo el día para fade o crop. (Opcional)"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 resize-none"
+              />
+            </div>
+
+            {caps.allowInventory && (
+              <div className="p-3 rounded-xl bg-[#0B0B0D] border border-white/[0.08] space-y-2.5 text-xs">
+                <label className="flex items-center justify-between gap-2 min-h-[36px] font-semibold text-[#FAFAFA] cursor-pointer">
+                  <span>Controlar inventario automático</span>
+                  <input
+                    type="checkbox"
+                    checked={editingProduct.trackInventory}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        trackInventory: e.target.checked
+                      })
+                    }
+                    className="w-4 h-4 accent-[#FFFFFF]"
+                  />
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-[#9A9AA3] mb-1">Piezas hoy</label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!editingProduct.trackInventory}
+                      value={editingProduct.stockQty}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          stockQty: Number(e.target.value)
+                        })
+                      }
+                      className="w-full min-h-[44px] px-2.5 rounded-xl border border-white/[0.10] bg-[#141417] font-bold text-[#FAFAFA]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#9A9AA3] mb-1">Alerta en</label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!editingProduct.trackInventory}
+                      value={editingProduct.lowStockAlert}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          lowStockAlert: Number(e.target.value)
+                        })
+                      }
+                      className="w-full min-h-[44px] px-2.5 rounded-xl border border-white/[0.10] bg-[#141417] text-[#FAFAFA]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#9A9AA3] mb-1">Costo ($)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingProduct.costMxn}
+                      onChange={(e) =>
+                        setEditingProduct({ ...editingProduct, costMxn: e.target.value })
+                      }
+                      placeholder="Opcional"
+                      className="w-full min-h-[44px] px-2.5 rounded-xl border border-white/[0.10] bg-[#141417] text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                className="flex-1 min-h-[48px] rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-bold transition"
+              >
+                Guardar cambios
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
                 className="min-h-[48px] px-4 rounded-full border border-white/[0.12] text-[#9A9AA3] text-sm font-semibold"
               >
                 Cancelar

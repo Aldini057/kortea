@@ -105,7 +105,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const planInfo = resolveEffectivePlan(shop, nowGdl.date);
 
-    const [qrRes, pendingRes, dayRes, blockedRes] = await Promise.all([
+    const [qrRes, pendingRes, dayRes, blockedRes, prodRes] = await Promise.all([
       query<{ code: string; scans_count: number }>(
         c.env.DB,
         `SELECT code, scans_count FROM qr_codes WHERE shop_id = ? LIMIT 1`,
@@ -195,6 +195,27 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       query<{ phone: string }>(
         c.env.DB,
         `SELECT phone FROM blocked_phones WHERE shop_id = ?`,
+        [shop.id]
+      ),
+      query<{
+        id: string;
+        name: string;
+        category: string;
+        description: string | null;
+        image_url: string | null;
+        price_mxn: number;
+        cost_mxn: number | null;
+        track_inventory: number;
+        stock_qty: number;
+        low_stock_alert: number;
+        is_active: number;
+      }>(
+        c.env.DB,
+        `SELECT id, name, category, description, image_url, price_mxn, cost_mxn,
+                track_inventory, stock_qty, low_stock_alert, is_active
+         FROM products
+         WHERE shop_id = ?
+         ORDER BY is_active DESC, created_at DESC`,
         [shop.id]
       )
     ]);
@@ -424,6 +445,23 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         isRegisteredClient: Boolean(r.is_registered_client),
         completedVisitsCount: Number(r.completed_visits_count) || 0,
         ...mapApptExtras(r.client_phone)
+      })),
+      products: prodRes.rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        description: p.description,
+        imageUrl: p.image_url,
+        priceMxn: Number(p.price_mxn),
+        costMxn: p.cost_mxn !== null && p.cost_mxn !== undefined ? Number(p.cost_mxn) : null,
+        trackInventory: Boolean(p.track_inventory),
+        stockQty: Number(p.stock_qty || 0),
+        lowStockAlert: Number(p.low_stock_alert ?? 2),
+        isActive: Boolean(p.is_active),
+        lowStock:
+          planInfo.capabilities.allowInventory &&
+          Boolean(p.track_inventory) &&
+          Number(p.stock_qty || 0) <= Number(p.low_stock_alert ?? 2)
       }))
     });
   });
@@ -1318,6 +1356,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         : null;
 
     const id = crypto.randomUUID();
+    const description = body.description?.trim().slice(0, 280) || null;
     await query(
       c.env.DB,
       `INSERT INTO products (
@@ -1329,7 +1368,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         auth.shopId,
         name.slice(0, 120),
         category,
-        body.description?.trim().slice(0, 280) || null,
+        description,
         body.imageUrl?.trim() || null,
         Number(priceMxn.toFixed(2)),
         costMxn,
@@ -1338,7 +1377,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         lowStockAlert
       ]
     );
-    return c.json({ id }, 201);
+    return c.json({ id, description }, 201);
   });
 
   app.put('/api/panel/products/:id', async (c) => {
@@ -1406,6 +1445,11 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         ? planInfo.capabilities.allowInventory && Boolean(body.trackInventory)
         : Boolean(existing.track_inventory);
 
+    const nextDescription =
+      body.description !== undefined
+        ? body.description?.trim().slice(0, 280) || null
+        : existing.description;
+
     await query(
       c.env.DB,
       `UPDATE products
@@ -1423,7 +1467,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       [
         body.name?.trim().slice(0, 120) || null,
         allowedCats.includes(body.category || '') ? body.category! : null,
-        body.description !== undefined ? body.description?.trim() || null : existing.description,
+        nextDescription,
         body.imageUrl !== undefined ? body.imageUrl?.trim() || null : existing.image_url,
         body.priceMxn !== undefined ? Math.max(0, Number(body.priceMxn)) : null,
         body.costMxn !== undefined
@@ -1441,7 +1485,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         auth.shopId
       ]
     );
-    return c.json({ ok: true });
+    return c.json({ ok: true, description: nextDescription });
   });
 
   app.patch('/api/panel/products/:id/stock', async (c) => {

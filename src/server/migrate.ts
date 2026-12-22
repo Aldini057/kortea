@@ -321,6 +321,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     "gallery_urls TEXT NOT NULL DEFAULT '[]'"
   );
   await ensureColumn('shops', 'logo_url', 'logo_url TEXT');
+  await ensureColumn('products', 'description', 'description TEXT');
 
   // Pre-seed QR codes 001..020
   const qrStatements: Array<{ sql: string; params: unknown[] }> = [];
@@ -422,6 +423,22 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     },
     {
       sql: `UPDATE products SET image_url = '/demo/polvo-texturizador.webp' WHERE id = '66666666-6666-4666-8666-666666666604' AND (image_url IS NULL OR image_url = '')`
+    }
+  ]);
+
+  // Ensure demo products have attractive short descriptions if empty
+  await batch(db, [
+    {
+      sql: `UPDATE products SET description = 'Fijación firme con acabado 100% mate sin sensación grasosa. Ideal para fade, crop y estilos con textura que duran todo el día.' WHERE id = '66666666-6666-4666-8666-666666666601' AND (description IS NULL OR description = '')`
+    },
+    {
+      sql: `UPDATE products SET description = 'Control extremo sin alcohol ni residuos blancos. Fórmula ligera de aroma cítrico fresco que se retira fácil con agua.' WHERE id = '66666666-6666-4666-8666-666666666602' AND (description IS NULL OR description = '')`
+    },
+    {
+      sql: `UPDATE products SET description = 'Elixir con argán y jojoba orgánica que suaviza el vello, hidrata la piel y elimina la picazón con notas amaderadas.' WHERE id = '66666666-6666-4666-8666-666666666603' AND (description IS NULL OR description = '')`
+    },
+    {
+      sql: `UPDATE products SET description = 'Volumen instantáneo y acabado seco en segundos sin apelmazar. Perfecto para dar cuerpo y movimiento natural al peinado.' WHERE id = '66666666-6666-4666-8666-666666666604' AND (description IS NULL OR description = '')`
     }
   ]);
 
@@ -530,10 +547,10 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     },
     {
       sql: `INSERT OR IGNORE INTO products (id, shop_id, name, category, description, image_url, price_mxn, cost_mxn, track_inventory, stock_qty, low_stock_alert, is_active) VALUES
-            (?, ?, 'Cera Mate Fijación Fuerte 120g', 'STYLING', 'Acabado natural sin brillo y fijación todo el día para fade o crop.', '/demo/cera-mate.webp', 140, 65, 1, 8, 2, 1),
-            ('66666666-6666-4666-8666-666666666602', ?, 'Gel Ultra Hold Barber 250ml', 'STYLING', 'Sin residuos blancos ni alcohol, aroma fresco cítrico.', '/demo/gel-ultra-hold.webp', 110, 45, 1, 10, 3, 1),
-            ('66666666-6666-4666-8666-666666666603', ?, 'Aceite Hidratante de Barba 30ml', 'BEARD', 'Argán y jojoba orgánica para suavizar la barba y evitar picazón.', '/demo/aceite-barba.webp', 180, 80, 1, 5, 2, 1),
-            ('66666666-6666-4666-8666-666666666604', ?, 'Polvo Texturizador Volumen', 'HAIR', 'Volumen inmediato y textura seca en 3 segundos.', '/demo/polvo-texturizador.webp', 190, 85, 1, 2, 2, 1)`,
+            (?, ?, 'Cera Mate Fijación Fuerte 120g', 'STYLING', 'Fijación firme con acabado 100% mate sin sensación grasosa. Ideal para fade, crop y estilos con textura que duran todo el día.', '/demo/cera-mate.webp', 140, 65, 1, 8, 2, 1),
+            ('66666666-6666-4666-8666-666666666602', ?, 'Gel Ultra Hold Barber 250ml', 'STYLING', 'Control extremo sin alcohol ni residuos blancos. Fórmula ligera de aroma cítrico fresco que se retira fácil con agua.', '/demo/gel-ultra-hold.webp', 110, 45, 1, 10, 3, 1),
+            ('66666666-6666-4666-8666-666666666603', ?, 'Aceite Hidratante de Barba 30ml', 'BEARD', 'Elixir con argán y jojoba orgánica que suaviza el vello, hidrata la piel y elimina la picazón con notas amaderadas.', '/demo/aceite-barba.webp', 180, 80, 1, 5, 2, 1),
+            ('66666666-6666-4666-8666-666666666604', ?, 'Polvo Texturizador Volumen', 'HAIR', 'Volumen instantáneo y acabado seco en segundos sin apelmazar. Perfecto para dar cuerpo y movimiento natural al peinado.', '/demo/polvo-texturizador.webp', 190, 85, 1, 2, 2, 1)`,
       params: [prod1Id, shop1Id, shop1Id, shop1Id, shop1Id]
     },
     {
