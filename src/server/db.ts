@@ -4,6 +4,7 @@ export interface Env {
   MEDIA_BUCKET?: R2Bucket;
   MEDIA_KV?: KVNamespace;
   JWT_SECRET?: string;
+  ADMIN_PASSWORD?: string;
   TZ?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;

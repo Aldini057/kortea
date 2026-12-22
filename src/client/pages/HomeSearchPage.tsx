@@ -8,7 +8,8 @@ import {
   X,
   ArrowUpRight,
   ChevronDown,
-  Loader2
+  Loader2,
+  Scissors
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { formatDistanceKm } from '../../shared/geo.js';
@@ -297,7 +298,7 @@ export function HomeSearchPage() {
   const [shops, setShops] = useState<ShopCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [heroSrc, setHeroSrc] = useState<string | null>('/demo/hero-barber.webp');
+  const [heroSrc, setHeroSrc] = useState<string | null>('/images/hero-barber.webp');
 
   const availableNeighborhoods = municipality
     ? ZMG_ZONES.find((z) => z.municipality === municipality)?.neighborhoods || []
@@ -399,11 +400,7 @@ export function HomeSearchPage() {
   }
 
   function handleHeroImageError() {
-    setHeroSrc((prev) => {
-      if (prev === '/demo/hero-barber.webp') return '/demo/galeria-2.webp';
-      if (prev === '/demo/galeria-2.webp') return '/demo/galeria-1.webp';
-      return null;
-    });
+    setHeroSrc(null);
   }
 
   return (
@@ -673,113 +670,146 @@ export function HomeSearchPage() {
 
       {/* Editorial Catalog Grid */}
       <section className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h2
-              aria-live="polite"
-              className="font-display text-lg font-bold tracking-tight text-[#FAFAFA] inline-flex items-center gap-2"
-            >
-              {loading && (
-                <Loader2
-                  aria-hidden="true"
-                  className="w-4 h-4 text-[#9A9AA3] animate-spin motion-reduce:animate-none shrink-0"
-                />
-              )}
-              {loading
-                ? shops.length > 0
-                  ? 'Actualizando resultados...'
-                  : 'Buscando locales...'
-                : `${shops.length} negocio${shops.length === 1 ? '' : 's'} disponible${shops.length === 1 ? '' : 's'}`}
-            </h2>
-            {userCoords && (
-              <button
-                type="button"
-                onClick={() => setUserCoords(null)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium bg-white/10 text-[#FAFAFA] px-3 py-1 rounded-full hover:bg-white/15 transition"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
-                Ordenado por cercanía <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-          <Link
-            to="/registro"
-            className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition"
-          >
-            ¿Tienes barbería o estética? Regístrala →
-          </Link>
-        </div>
-
-        {!loading && error && shops.length > 0 && (
-          <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm text-[#FAFAFA]">
-              No pudimos cargar la información en este momento
-            </span>
-            <button
-              type="button"
-              onClick={retryLoadShops}
-              className="inline-flex items-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
-            >
-              Reintentar
-            </button>
-          </div>
-        )}
-
-        {!loading && error && shops.length === 0 && (
-          <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-4">
-            <div className="font-display text-base font-bold text-[#FAFAFA]">
-              No pudimos cargar la información en este momento
-            </div>
-            <p className="text-sm text-[#9A9AA3]">
-              Hubo un problema temporal al conectar con el servidor. Intenta nuevamente.
-            </p>
-            <button
-              type="button"
-              onClick={retryLoadShops}
-              className="inline-flex items-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
-            >
-              Reintentar
-            </button>
-          </div>
-        )}
-
-        {!loading && !error && shops.length === 0 && (() => {
+        {(() => {
           const trimmedQuery = q.trim();
-          const isTextOnlySearch = Boolean(trimmedQuery) && activeFiltersCount === 0;
-          const isCombinedSearch = Boolean(trimmedQuery) && activeFiltersCount > 0;
-          const emptyTitle = isTextOnlySearch
-            ? `No encontramos negocios para '${trimmedQuery}' — intenta con otro nombre o colonia`
-            : isCombinedSearch
-              ? `No encontramos negocios para '${trimmedQuery}' con esos filtros`
-              : 'No encontramos locales con esos filtros';
-          const emptySubtitle = isTextOnlySearch
-            ? 'Revisa la ortografía o explora todos los locales disponibles en la ZMG.'
-            : isCombinedSearch
-              ? 'Prueba quitando algunos filtros o buscando otro nombre o colonia.'
-              : 'Prueba cambiando la colonia o quitando el filtro de lugares hoy.';
-          const emptyActionLabel = isTextOnlySearch
-            ? 'Limpiar búsqueda'
-            : isCombinedSearch
-              ? 'Limpiar búsqueda y filtros'
-              : 'Limpiar filtros';
+          const hasActiveSearchOrFilters = activeFiltersCount > 0 || Boolean(trimmedQuery);
+          const isDirectoryEmpty = !loading && !error && shops.length === 0 && !hasActiveSearchOrFilters;
 
           return (
-            <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-3">
-              <div className="font-display text-base font-bold text-[#FAFAFA]">{emptyTitle}</div>
-              <p className="text-sm text-[#9A9AA3]">{emptySubtitle}</p>
-              {(activeFiltersCount > 0 || trimmedQuery) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQ('');
-                    clearFilters();
-                  }}
-                  className="inline-flex items-center px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition"
-                >
-                  {emptyActionLabel}
-                </button>
+            <>
+              {!isDirectoryEmpty && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <h2
+                      aria-live="polite"
+                      className="font-display text-lg font-bold tracking-tight text-[#FAFAFA] inline-flex items-center gap-2"
+                    >
+                      {loading && (
+                        <Loader2
+                          aria-hidden="true"
+                          className="w-4 h-4 text-[#9A9AA3] animate-spin motion-reduce:animate-none shrink-0"
+                        />
+                      )}
+                      {loading
+                        ? shops.length > 0
+                          ? 'Actualizando resultados...'
+                          : 'Buscando locales...'
+                        : `${shops.length} negocio${shops.length === 1 ? '' : 's'} disponible${shops.length === 1 ? '' : 's'}`}
+                    </h2>
+                    {userCoords && (
+                      <button
+                        type="button"
+                        onClick={() => setUserCoords(null)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium bg-white/10 text-[#FAFAFA] px-3 py-1 rounded-full hover:bg-white/15 transition"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                        Ordenado por cercanía <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <Link
+                    to="/registro"
+                    className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition"
+                  >
+                    ¿Tienes barbería o estética? Regístrala →
+                  </Link>
+                </div>
               )}
-            </div>
+
+              {!loading && error && shops.length > 0 && (
+                <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-sm text-[#FAFAFA]">
+                    No pudimos cargar la información en este momento
+                  </span>
+                  <button
+                    type="button"
+                    onClick={retryLoadShops}
+                    className="inline-flex items-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              )}
+
+              {!loading && error && shops.length === 0 && (
+                <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-4">
+                  <div className="font-display text-base font-bold text-[#FAFAFA]">
+                    No pudimos cargar la información en este momento
+                  </div>
+                  <p className="text-sm text-[#9A9AA3]">
+                    Hubo un problema temporal al conectar con el servidor. Intenta nuevamente.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryLoadShops}
+                    className="inline-flex items-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              )}
+
+              {isDirectoryEmpty && (
+                <div className="p-10 sm:p-12 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-4">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-[#1C1C21] border border-white/[0.08] flex items-center justify-center">
+                    <Scissors className="w-5 h-5 text-[#FAFAFA]" />
+                  </div>
+                  <div className="space-y-2 max-w-md mx-auto">
+                    <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#FAFAFA]">
+                      Estamos sumando las primeras barberías y estéticas de Guadalajara
+                    </h2>
+                    <p className="text-sm text-[#9A9AA3]">
+                      ¿Tienes una barbería o estética en la ZMG? Crea tu perfil gratis y empieza a recibir citas hoy.
+                    </p>
+                  </div>
+                  <div className="pt-1">
+                    <Link
+                      to="/registro"
+                      className="inline-flex items-center justify-center px-6 py-3 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition"
+                    >
+                      Registrar mi negocio
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {!loading && !error && shops.length === 0 && hasActiveSearchOrFilters && (() => {
+                const isTextOnlySearch = Boolean(trimmedQuery) && activeFiltersCount === 0;
+                const isCombinedSearch = Boolean(trimmedQuery) && activeFiltersCount > 0;
+                const emptyTitle = isTextOnlySearch
+                  ? `No encontramos negocios para '${trimmedQuery}' — intenta con otro nombre o colonia`
+                  : isCombinedSearch
+                    ? `No encontramos negocios para '${trimmedQuery}' con esos filtros`
+                    : 'No encontramos locales con esos filtros';
+                const emptySubtitle = isTextOnlySearch
+                  ? 'Revisa la ortografía o explora todos los locales disponibles en la ZMG.'
+                  : isCombinedSearch
+                    ? 'Prueba quitando algunos filtros o buscando otro nombre o colonia.'
+                    : 'Prueba cambiando la colonia o quitando el filtro de lugares hoy.';
+                const emptyActionLabel = isTextOnlySearch
+                  ? 'Limpiar búsqueda'
+                  : isCombinedSearch
+                    ? 'Limpiar búsqueda y filtros'
+                    : 'Limpiar filtros';
+
+                return (
+                  <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-3">
+                    <div className="font-display text-base font-bold text-[#FAFAFA]">{emptyTitle}</div>
+                    <p className="text-sm text-[#9A9AA3]">{emptySubtitle}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQ('');
+                        clearFilters();
+                      }}
+                      className="inline-flex items-center px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition"
+                    >
+                      {emptyActionLabel}
+                    </button>
+                  </div>
+                );
+              })()}
+            </>
           );
         })()}
 

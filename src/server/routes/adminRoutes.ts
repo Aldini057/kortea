@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import { batch, nowIso, query, type Env } from '../db.js';
-import { getJwtSecret, requireAdminAuth, signToken, verifyPassword } from '../auth.js';
+import { getJwtSecret, requireAdminAuth, signToken, timingSafeEqualStrings } from '../auth.js';
 import { GRACE_DAYS, normalizePlanTier, resolveEffectivePlan } from '../plans.js';
 import { addDaysToDateStr, getGdlNow } from '../slots.js';
 
@@ -16,15 +16,22 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'Ingresa tu correo y contraseña de Super Admin.' }, 400);
     }
 
+    const configuredAdminPassword = c.env.ADMIN_PASSWORD;
+    if (!configuredAdminPassword) {
+      return c.json(
+        { error: 'Acceso de Super Admin no configurado en el servidor.' },
+        503
+      );
+    }
+
     const res = await query<{
       id: string;
       role: string;
       full_name: string;
       email: string | null;
-      password_hash: string;
     }>(
       c.env.DB,
-      `SELECT id, role, full_name, email, password_hash
+      `SELECT id, role, full_name, email
        FROM users
        WHERE role = 'SUPER_ADMIN' AND (LOWER(email) = ? OR phone = ?)
        LIMIT 1`,
@@ -32,7 +39,8 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     );
 
     const admin = res.rows[0];
-    if (!admin || !(await verifyPassword(password, admin.password_hash))) {
+    const passwordMatches = await timingSafeEqualStrings(password, configuredAdminPassword);
+    if (!admin || !passwordMatches) {
       return c.json({ error: 'Credenciales de Super Admin inválidas.' }, 401);
     }
 

@@ -110,7 +110,7 @@ export function registerClientRoutes(app: Hono<{ Bindings: Env }>): void {
        WHERE LOWER(email) = ? OR phone = ?
        ORDER BY CASE WHEN role = 'CLIENT' THEN 0 ELSE 1 END ASC
        LIMIT 1`,
-      [identifier, phoneCandidate]
+      [identifier, phoneCandidate.length === 10 ? phoneCandidate : '__no_phone_match__']
     );
 
     const user = userRes.rows[0];

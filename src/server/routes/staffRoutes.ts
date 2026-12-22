@@ -45,7 +45,7 @@ export function registerStaffRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/api/staff/shop-chairs', async (c) => {
     const slug = c.req.query('slug')?.trim();
     if (!slug) {
-      return c.json({ error: 'Indica el slug del negocio (ej. barberia-imperial).' }, 400);
+      return c.json({ error: 'Indica el slug del negocio (ej. mi-barberia).' }, 400);
     }
 
     const shopRes = await query<{

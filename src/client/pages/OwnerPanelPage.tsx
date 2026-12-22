@@ -408,9 +408,6 @@ export function OwnerPanelPage() {
   const [cashPeriod, setCashPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
-  const isDemoShop =
-    overview?.shop.slug === 'barberia-imperial' ||
-    overview?.shop.slug === 'studio-providencia';
   const [cashSummary, setCashSummary] = useState<CashSummary | null>(null);
   const [services, setServices] = useState<ServiceRow[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -2022,7 +2019,6 @@ export function OwnerPanelPage() {
   }
 
   async function disconnectTelegram() {
-    if (isDemoShop) return;
     setTgBusy(true);
     setError('');
     try {
@@ -5384,17 +5380,13 @@ export function OwnerPanelPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={tgBusy || isDemoShop}
-                      title={isDemoShop ? 'Deshabilitado en cuenta demo' : undefined}
+                      disabled={tgBusy}
                       onClick={disconnectTelegram}
                       className="min-h-[44px] px-4 rounded-full border border-red-700/60 bg-[#0B0B0D] text-xs font-semibold text-red-300 hover:bg-red-950/40 transition disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#0B0B0D]"
                     >
                       Desconectar
                     </button>
                   </div>
-                  {isDemoShop && (
-                    <p className="text-[11px] text-[#9A9AA3]">Deshabilitado en cuenta demo</p>
-                  )}
                 </div>
               ) : (
                 <button

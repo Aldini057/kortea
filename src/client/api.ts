@@ -25,7 +25,11 @@ export function emitAppointmentChange(): void {
   window.dispatchEvent(new Event('kortea-appointment-change'));
 }
 
-function setExclusiveRoleToken(targetKey: string, token: string | null): void {
+function setExclusiveRoleToken(
+  targetKey: string,
+  token: string | null,
+  initialShop?: OwnerShopSummary | null
+): void {
   if (targetKey !== TOKEN_KEY || !token || localStorage.getItem(TOKEN_KEY) !== token) {
     localStorage.removeItem(OWNER_SHOP_KEY);
   }
@@ -33,6 +37,13 @@ function setExclusiveRoleToken(targetKey: string, token: string | null): void {
     for (const key of ALL_ROLE_TOKEN_KEYS) {
       if (key === targetKey) localStorage.setItem(key, token);
       else localStorage.removeItem(key);
+    }
+    if (targetKey === TOKEN_KEY && initialShop) {
+      try {
+        localStorage.setItem(OWNER_SHOP_KEY, JSON.stringify(initialShop));
+      } catch {
+        // ignore storage errors
+      }
     }
   } else {
     localStorage.removeItem(targetKey);
@@ -86,8 +97,8 @@ export function saveOwnerShop(shop: OwnerShopSummary | null): void {
   }
 }
 
-export function setAuthToken(token: string | null): void {
-  setExclusiveRoleToken(TOKEN_KEY, token);
+export function setAuthToken(token: string | null, initialShop?: OwnerShopSummary | null): void {
+  setExclusiveRoleToken(TOKEN_KEY, token, initialShop);
 }
 
 export function getClientToken(): string | null {

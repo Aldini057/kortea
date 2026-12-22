@@ -5,7 +5,6 @@ import {
   Clock,
   LogOut,
   Scissors,
-  Sparkles,
   Trash2,
   UserCheck,
   Wallet,
@@ -198,7 +197,7 @@ function formatChairStatus(status: string): { label: string; className: string }
 
 export function StaffChairPage() {
   const [searchParams] = useSearchParams();
-  const [slug, setSlug] = useState(() => searchParams.get('shop') || 'barberia-imperial');
+  const [slug, setSlug] = useState(() => searchParams.get('shop') || '');
   const [chairs, setChairs] = useState<ChairOption[]>([]);
   const [shopNameHint, setShopNameHint] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState('');
@@ -314,7 +313,7 @@ export function StaffChairPage() {
   useEffect(() => {
     if (tokenReady) {
       void loadOverview();
-    } else {
+    } else if (slug.trim()) {
       void lookupChairs(slug);
     }
   }, [tokenReady]);
@@ -336,23 +335,6 @@ export function StaffChairPage() {
       setTokenReady(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'PIN incorrecto.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loginDemoChair() {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await apiRequest<{ token: string }>('/api/staff/login', {
-        method: 'POST',
-        body: JSON.stringify({ slug: 'barberia-imperial', pin: '1234' })
-      });
-      setStaffToken(res.token);
-      setTokenReady(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo entrar a la silla demo.');
     } finally {
       setLoading(false);
     }
@@ -544,28 +526,7 @@ export function StaffChairPage() {
 
   if (!tokenReady || !overview) {
     return (
-      <div className="max-w-md mx-auto space-y-4">
-        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#FAFAFA]">
-            <Sparkles className="w-4 h-4 text-[#FAFAFA]" /> Vista de Barbero / Silla Secundaria
-          </div>
-          <p className="text-xs text-[#9A9AA3]">
-            Prueba en 1 clic la silla de <strong className="text-[#FAFAFA]">Miguel (Silla 2)</strong> en Barbería Imperial (PIN{' '}
-            <code className="px-1.5 py-0.5 rounded bg-[#1C1C21] text-[#FAFAFA] border border-white/[0.08]">
-              1234
-            </code>
-            ).
-          </p>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loginDemoChair()}
-            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
-          >
-            Entrar a Silla Demo (Miguel • PIN 1234)
-          </button>
-        </div>
-
+      <div className="max-w-md mx-auto">
         <form
           onSubmit={handleLogin}
           className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 space-y-4"
@@ -585,8 +546,8 @@ export function StaffChairPage() {
                 required
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                placeholder="barberia-imperial"
-                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+                placeholder="ej. mi-barberia"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:outline-none focus:border-white/25"
               />
               <button
                 type="button"

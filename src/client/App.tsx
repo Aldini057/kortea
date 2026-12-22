@@ -14,6 +14,7 @@ import { LegalPage } from './pages/LegalPage.js';
 import { registerKorteaServiceWorker } from './pwa.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { CloseTodayModal, type CloseTodaySummary } from '../components/CloseTodayModal.js';
+import { NotFoundPage } from '../components/NotFoundPage.js';
 import {
   apiRequest,
   clearAllSessions,
@@ -915,6 +916,7 @@ function AppShell() {
           <Route path="/terminos" element={<LegalPage type="terms" />} />
           <Route path="/privacidad" element={<LegalPage type="privacy" />} />
           <Route path="/:slug" element={<ShopProfilePage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
 

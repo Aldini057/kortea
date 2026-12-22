@@ -1,0 +1,6 @@
+# Secretos locales para desarrollo (copia a .dev.vars sin subir a Git)
+ADMIN_PASSWORD=
+JWT_SECRET=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+VAPID_PRIVATE_KEY=

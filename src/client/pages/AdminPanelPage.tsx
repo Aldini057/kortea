@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   BarChart3,
   CheckCircle2,
+  Eye,
+  EyeOff,
   LogOut,
   Megaphone,
   ShieldCheck,
-  Sparkles,
   Store,
   Trash2,
   Upload
@@ -95,6 +96,7 @@ interface AdminOverview {
 export function AdminPanelPage() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [tokenReady, setTokenReady] = useState(() => Boolean(getAdminToken()));
   const [tab, setTab] = useState<'SHOPS' | 'BANNERS' | 'LOGS'>('SHOPS');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -171,23 +173,6 @@ export function AdminPanelPage() {
       setTokenReady(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Credenciales incorrectas.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loginDemoAdmin() {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await apiRequest<{ token: string }>('/api/admin/login', {
-        method: 'POST',
-        body: JSON.stringify({ identifier: 'admin@kortea.mx', password: 'kortea123' })
-      });
-      setAdminToken(res.token);
-      setTokenReady(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo entrar.');
     } finally {
       setLoading(false);
     }
@@ -319,35 +304,16 @@ export function AdminPanelPage() {
 
   if (!tokenReady || !overview) {
     return (
-      <div className="max-w-md mx-auto space-y-4">
-        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#FAFAFA]">
-            <Sparkles className="w-4 h-4 text-[#FAFAFA]" /> Panel Fundador / Super Admin Kortea
-          </div>
-          <p className="text-xs text-[#9A9AA3]">
-            Entra en 1 clic con la cuenta Super Admin demo (
-            <code className="px-1.5 py-0.5 rounded bg-[#1C1C21] text-[#FAFAFA] border border-white/[0.08]">
-              admin@kortea.mx
-            </code>
-            ).
-          </p>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loginDemoAdmin()}
-            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
-          >
-            Entrar como Super Admin Demo
-          </button>
-        </div>
-
+      <div className="max-w-md mx-auto">
         <form
           onSubmit={handleLogin}
-          className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 space-y-4"
+          className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 sm:p-7 space-y-4"
         >
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-[#FAFAFA]" />
-            <h1 className="font-display text-lg font-bold text-[#FAFAFA]">Super Admin Kortea</h1>
+            <h1 className="font-display text-lg font-bold tracking-tight text-[#FAFAFA]">
+              Super Admin Kortea
+            </h1>
           </div>
           <div>
             <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Correo Admin</label>
@@ -356,26 +322,41 @@ export function AdminPanelPage() {
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="admin@kortea.mx"
-              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+              placeholder="correo@ejemplo.com"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:outline-none focus:border-white/25 transition"
             />
           </div>
           <div>
             <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Contraseña</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
-              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••"
+                className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:outline-none focus:border-white/25 transition"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                aria-pressed={showPassword}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
-          {error && <div className="text-xs text-red-400 font-medium">{error}</div>}
+          {error && (
+            <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-200 font-medium">
+              {error}
+            </div>
+          )}
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold transition"
+            className="w-full py-3 px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
           >
             {loading ? 'Entrando...' : 'Entrar a Super Admin'}
           </button>

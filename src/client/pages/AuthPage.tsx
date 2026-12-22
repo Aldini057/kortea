@@ -1,11 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Eye, EyeOff, Scissors, Sparkles } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Scissors } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../api.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 
 interface AuthResponse {
   token: string;
+  shop?: {
+    id: string;
+    slug: string;
+    name: string;
+    planTier?: string;
+  };
 }
 
 const INPUT_CLASS =
@@ -33,7 +39,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [qrCode, setQrCode] = useState(qrFromUrl);
 
   const [showPassword, setShowPassword] = useState(false);
-  const [demosOpen, setDemosOpen] = useState(false);
   const [acceptedLegal, setAcceptedLegal] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -56,27 +61,21 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         method: 'POST',
         body: JSON.stringify({ identifier, password })
       });
-      setAuthToken(res.token);
+      setAuthToken(
+        res.token,
+        res.shop
+          ? {
+              id: res.shop.id,
+              slug: res.shop.slug,
+              name: res.shop.name,
+              isClosedRestOfToday: false,
+              logoUrl: null
+            }
+          : undefined
+      );
       navigate('/panel');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No pudimos iniciar sesión.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loginDemoAccount(emailIdentifier: string) {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await apiRequest<AuthResponse>('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ identifier: emailIdentifier, password: 'kortea123' })
-      });
-      setAuthToken(res.token);
-      navigate('/panel');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al entrar al demo.');
+      setError(err instanceof Error ? err.message : 'Correo/celular o contraseña incorrectos.');
     } finally {
       setLoading(false);
     }
@@ -110,7 +109,18 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           qrCode
         })
       });
-      setAuthToken(res.token);
+      setAuthToken(
+        res.token,
+        res.shop
+          ? {
+              id: res.shop.id,
+              slug: res.shop.slug,
+              name: res.shop.name,
+              isClosedRestOfToday: false,
+              logoUrl: null
+            }
+          : undefined
+      );
       navigate('/panel');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al registrar tu negocio.');
@@ -215,50 +225,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             </div>
           </div>
         </form>
-
-        <div className="bg-[#141417]/70 border border-white/[0.08] rounded-2xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setDemosOpen((prev) => !prev)}
-            aria-expanded={demosOpen}
-            className="w-full px-5 py-3.5 flex items-center justify-between gap-2 text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Sparkles className="w-3.5 h-3.5" />
-              ¿Quieres probar antes? Ver demos
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className={`w-4 h-4 transition-transform duration-200 ${demosOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
-
-          {demosOpen && (
-            <div className="px-5 pb-5 pt-1 space-y-3 border-t border-white/[0.08]">
-              <p className="text-xs text-[#9A9AA3]">
-                Prueba al instante el <strong className="text-[#FAFAFA]">Plan Pro ($150/mes)</strong> con Mi Tienda, productos en Caja y Sillas, o el <strong className="text-[#FAFAFA]">Plan Gratis ($0)</strong> con banner discreto.
-              </p>
-              <div className="grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => void loginDemoAccount('demo@kortea.mx')}
-                  className="w-full py-2.5 px-4 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
-                >
-                  Barbería Imperial (Demo Plan Pro — Tienda + Caja)
-                </button>
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => void loginDemoAccount('estetica@kortea.mx')}
-                  className="w-full py-2.5 px-4 rounded-full bg-[#0B0B0D] hover:bg-white/[0.06] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
-                >
-                  Estética Providencia (Demo Plan Gratis $0 — Banner)
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
       </div>
     );
   }

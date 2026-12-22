@@ -31,6 +31,7 @@ import {
 } from '../api.js';
 import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
+import { NotFoundPage } from '../../components/NotFoundPage.js';
 
 interface ShopDetail {
   id: string;
@@ -910,20 +911,6 @@ export function ShopProfilePage() {
     });
   }
 
-  async function loginDemoClientInline() {
-    setError('');
-    try {
-      const res = await apiRequest<{ token: string; client: ClientMe }>('/api/client/login', {
-        method: 'POST',
-        body: JSON.stringify({ identifier: 'cliente@kortea.mx', password: 'kortea123' })
-      });
-      setClientToken(res.token);
-      setClientMe(res.client);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo entrar al cliente demo.');
-    }
-  }
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
@@ -1001,21 +988,10 @@ export function ShopProfilePage() {
   if (!shop) {
     if (loadErrorType === 'not_found') {
       return (
-        <div
-          className="max-w-md mx-auto mt-8 bg-[#141417] border border-white/[0.08] rounded-2xl p-8 text-center space-y-4 antialiased"
-          style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
-        >
-          <div className="font-bold text-lg tracking-tight text-white">Negocio no encontrado</div>
-          <p className="text-sm text-neutral-400">
-            {error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}
-          </p>
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] text-sm font-semibold transition"
-          >
-            Ir al buscador
-          </Link>
-        </div>
+        <NotFoundPage
+          title="Página no encontrada"
+          description="El enlace que abriste no existe o el negocio ya no está disponible en Kortea."
+        />
       );
     }
 
@@ -1799,14 +1775,6 @@ export function ShopProfilePage() {
                     Ya tengo cuenta
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={loginDemoClientInline}
-                  className="text-xs font-medium text-neutral-300 hover:text-white underline underline-offset-2 transition"
-                >
-                  Usar Cliente Demo (Diego) en 1 clic
-                </button>
               </div>
 
               {authTab === 'register' ? (
@@ -1875,7 +1843,7 @@ export function ShopProfilePage() {
                       required
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="3318429910 o cliente@kortea.mx"
+                      placeholder="tu@correo.com o 33 1234 5678"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>

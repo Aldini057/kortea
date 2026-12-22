@@ -207,7 +207,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
        FROM users
        WHERE LOWER(email) = ? OR phone = ?
        LIMIT 1`,
-      [identifier, phoneCandidate]
+      [identifier, phoneCandidate.length === 10 ? phoneCandidate : '__no_phone_match__']
     );
 
     const user = userRes.rows[0];
