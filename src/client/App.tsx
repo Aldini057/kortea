@@ -145,19 +145,20 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <div className="min-h-screen flex flex-col bg-[#121310] text-[#F5F2ED]">
+      <div className="min-h-screen flex flex-col bg-[#0A0A0C] text-[#FFFFFF]">
         {/* Header */}
-        <header className="sticky top-0 z-20 bg-[#1B1916]/95 backdrop-blur border-b border-[#504d46]">
+        <header className="sticky top-0 z-20 bg-[#141418]/95 backdrop-blur border-b border-[#2C2C35]">
+          <div className="h-[3px] w-full bg-gradient-to-r from-[#DC2626] via-[#FFFFFF] to-[#2563EB]" />
           <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
             <Link
               to="/"
-              className="flex items-center gap-2 font-display font-extrabold text-[#F5F2ED] tracking-tight shrink-0"
+              className="flex items-center gap-2 font-display font-extrabold text-[#FFFFFF] tracking-tight shrink-0"
             >
-              <span className="w-7 h-7 rounded-lg bg-[#484036] text-[#c3baad] border border-[#504d46] flex items-center justify-center shadow-sm">
-                <Scissors className="w-4 h-4" />
+              <span className="w-7 h-7 rounded-lg bg-[#1E1E24] text-[#FFFFFF] border border-[#2C2C35] flex items-center justify-center shadow-sm">
+                <Scissors className="w-4 h-4 text-[#DC2626]" />
               </span>
               <span>KORTEA</span>
-              <span className="text-[10px] font-bold bg-[#484036] text-[#c3baad] px-1.5 py-0.5 rounded">
+              <span className="text-[10px] font-bold bg-[#2563EB]/20 text-blue-300 border border-[#2563EB]/40 px-1.5 py-0.5 rounded">
                 ZMG
               </span>
             </Link>
@@ -167,7 +168,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => void triggerInstall()}
-                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#484036] hover:bg-[#694a37] text-[#F5F2ED] text-xs font-semibold transition"
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#1E1E24] hover:bg-[#DC2626] text-[#FFFFFF] border border-[#2C2C35] text-xs font-semibold transition"
                 >
                   <Download className="w-3.5 h-3.5" /> Instalar App
                 </button>
@@ -175,23 +176,23 @@ export function App() {
 
               <Link
                 to="/"
-                className="hidden sm:inline-block px-3 py-1.5 rounded-lg text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED] hover:bg-[#484036]/50 transition"
+                className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#2563EB] text-[#FFFFFF] text-xs font-semibold transition"
               >
                 Buscar
               </Link>
 
               <Link
                 to={clientLoggedIn ? '/mis-citas' : '/cliente'}
-                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[#F5F2ED] text-xs font-semibold transition"
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[#FFFFFF] text-xs font-semibold transition"
               >
                 {clientLoggedIn ? (
-                  <Bell className="w-3.5 h-3.5 text-[#c3baad]" />
+                  <Bell className="w-3.5 h-3.5 text-[#A1A1AA]" />
                 ) : (
-                  <User className="w-3.5 h-3.5 text-[#c3baad]" />
+                  <User className="w-3.5 h-3.5 text-[#A1A1AA]" />
                 )}
                 <span>{clientLoggedIn ? 'Mis Citas' : 'Soy Cliente'}</span>
                 {alerts.length > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-[#F5F2ED] text-[10px] font-bold">
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-[#FFFFFF] text-[10px] font-bold">
                     {alerts.length}
                   </span>
                 )}
@@ -199,9 +200,9 @@ export function App() {
 
               <Link
                 to={ownerLoggedIn ? '/panel' : '/acceso'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-semibold transition"
               >
-                <UserCheck className="w-3.5 h-3.5 text-[#F5F2ED]" />
+                <UserCheck className="w-3.5 h-3.5 text-[#FFFFFF]" />
                 <span>{ownerLoggedIn ? 'Mi Panel' : 'Soy Barbería'}</span>
               </Link>
             </nav>
@@ -245,7 +246,7 @@ export function App() {
               <div className="flex items-center gap-2">
                 <Link
                   to="/mis-citas"
-                  className="px-2.5 py-1 rounded-lg bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] font-semibold transition"
+                  className="px-2.5 py-1 rounded-lg bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] font-semibold transition"
                 >
                   Ver en Mis Citas
                 </Link>
@@ -281,20 +282,20 @@ export function App() {
           </Routes>
         </main>
 
-        <footer className="border-t border-[#504d46] bg-[#1B1916] py-5 px-4 text-center text-xs text-[#c3baad]">
+        <footer className="border-t border-[#2C2C35] bg-[#141418] py-5 px-4 text-center text-xs text-[#A1A1AA]">
           <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <span>Kortea ZMG • Agenda, QR y Caja para Barberías y Estéticas</span>
-            <Link to="/terminos" className="font-medium text-[#F5F2ED] hover:text-[#c3baad] hover:underline">
+            <Link to="/terminos" className="font-medium text-[#FFFFFF] hover:text-[#A1A1AA] hover:underline">
               Términos y Condiciones
             </Link>
-            <Link to="/privacidad" className="font-medium text-[#F5F2ED] hover:text-[#c3baad] hover:underline">
+            <Link to="/privacidad" className="font-medium text-[#FFFFFF] hover:text-[#A1A1AA] hover:underline">
               Aviso de Privacidad
             </Link>
             {installPrompt && (
               <button
                 type="button"
                 onClick={() => void triggerInstall()}
-                className="font-semibold text-[#c3baad] hover:text-[#F5F2ED] hover:underline"
+                className="font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] hover:underline"
               >
                 Instalar App
               </button>

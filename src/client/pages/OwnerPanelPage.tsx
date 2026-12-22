@@ -1521,7 +1521,7 @@ export function OwnerPanelPage() {
 
   if (loading || !overview) {
     return (
-      <div className="py-12 text-center text-sm text-[#c3baad]">
+      <div className="py-12 text-center text-sm text-[#A1A1AA]">
         Cargando panel de tu negocio...
       </div>
     );
@@ -1535,19 +1535,19 @@ export function OwnerPanelPage() {
   return (
     <div className="space-y-5">
       {/* Owner Top Summary + Emergency Close Today */}
-      <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-[#F5F2ED]">{overview.shop.name}</h1>
+            <h1 className="text-xl font-bold text-[#FFFFFF]">{overview.shop.name}</h1>
             <button
               type="button"
               onClick={() => setTab('TEAM')}
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
                 overview.shop.planTier === 'PRO'
-                  ? 'bg-[#484036] text-[#F5F2ED] border-[#c3baad]/60'
+                  ? 'bg-[#1E1E24] text-[#FFFFFF] border-[#A1A1AA]/60'
                   : overview.shop.planTier === 'BASIC'
                     ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
-                    : 'bg-[#121310] text-[#c3baad] border-[#504d46]'
+                    : 'bg-[#0A0A0C] text-[#A1A1AA] border-[#2C2C35]'
               }`}
             >
               Plan{' '}
@@ -1568,7 +1568,7 @@ export function OwnerPanelPage() {
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-[#c3baad]">
+          <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-[#A1A1AA]">
             <Link
               to={`/${overview.shop.slug}`}
               className="inline-flex items-center gap-1 font-semibold text-amber-300 hover:underline"
@@ -1594,7 +1594,7 @@ export function OwnerPanelPage() {
               type="button"
               disabled={tgBusy}
               onClick={connectTelegram}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-sky-600 bg-sky-700 text-[#F5F2ED] hover:bg-sky-600 disabled:opacity-60 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-sky-600 bg-sky-700 text-[#FFFFFF] hover:bg-sky-600 disabled:opacity-60 transition"
             >
               <Send className="w-3.5 h-3.5" /> {tgBusy ? 'Conectando...' : 'Conectar Telegram'}
             </button>
@@ -1605,8 +1605,8 @@ export function OwnerPanelPage() {
             onClick={toggleCloseToday}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
               overview.shop.isClosedRestOfToday
-                ? 'bg-red-700 text-[#F5F2ED] border-red-700'
-                : 'bg-[#1B1916] text-[#F5F2ED] border-[#504d46] hover:border-[#c3baad]'
+                ? 'bg-red-700 text-[#FFFFFF] border-red-700'
+                : 'bg-[#141418] text-[#FFFFFF] border-[#2C2C35] hover:border-[#A1A1AA]'
             }`}
           >
             <Power className="w-3.5 h-3.5" />
@@ -1618,7 +1618,7 @@ export function OwnerPanelPage() {
           <button
             type="button"
             onClick={logout}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#504d46] text-xs font-medium text-[#c3baad] hover:text-[#F5F2ED]"
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs font-medium text-[#A1A1AA] hover:text-[#FFFFFF]"
           >
             <LogOut className="w-3.5 h-3.5" /> Salir
           </button>
@@ -1642,12 +1642,12 @@ export function OwnerPanelPage() {
                 <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
                   Patrocinado GDL ({overview.adBanner.sponsorName}) • Se quita en Básico/Pro
                 </div>
-                <div className="text-xs font-bold text-[#F5F2ED] truncate">
+                <div className="text-xs font-bold text-[#FFFFFF] truncate">
                   {overview.adBanner.headline}
                 </div>
               </div>
             </div>
-            <span className="px-3 py-1.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-semibold shrink-0">
+            <span className="px-3 py-1.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-semibold shrink-0">
               {overview.adBanner.ctaLabel} →
             </span>
           </div>
@@ -1665,14 +1665,14 @@ export function OwnerPanelPage() {
               href={tgPendingLink}
               target="_blank"
               rel="noreferrer"
-              className="px-3 py-1.5 rounded-lg bg-sky-700 text-[#F5F2ED] font-semibold"
+              className="px-3 py-1.5 rounded-lg bg-sky-700 text-[#FFFFFF] font-semibold"
             >
               Abrir bot en Telegram
             </a>
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="px-3 py-1.5 rounded-lg border border-sky-700/60 bg-[#1B1916] font-semibold text-sky-300"
+              className="px-3 py-1.5 rounded-lg border border-sky-700/60 bg-[#141418] font-semibold text-sky-300"
             >
               Ya presioné Iniciar
             </button>
@@ -1718,8 +1718,8 @@ export function OwnerPanelPage() {
               onClick={() => setTab(t.id as typeof tab)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
                 active
-                  ? 'bg-[#694a37] text-[#F5F2ED] border-[#694a37]'
-                  : 'bg-[#1B1916] text-[#c3baad] border-[#504d46] hover:border-[#c3baad]'
+                  ? 'bg-[#DC2626] text-[#FFFFFF] border-[#DC2626]'
+                  : 'bg-[#141418] text-[#A1A1AA] border-[#2C2C35] hover:border-[#A1A1AA]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -1733,13 +1733,13 @@ export function OwnerPanelPage() {
       {tab === 'AGENDA' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Pending Queue */}
-          <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 sm:p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[#F5F2ED]">
+          <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 sm:p-5 space-y-3">
+            <h2 className="text-sm font-bold text-[#FFFFFF]">
               Solicitudes por responder ({overview.pendingAppointments.length})
             </h2>
 
             {overview.pendingAppointments.length === 0 ? (
-              <div className="p-6 rounded-xl bg-[#121310] border border-[#504d46] text-xs text-[#c3baad] text-center">
+              <div className="p-6 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-xs text-[#A1A1AA] text-center">
                 No tienes solicitudes pendientes. Comparte tu link o QR para recibir citas aquí.
               </div>
             ) : (
@@ -1756,11 +1756,11 @@ export function OwnerPanelPage() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="font-bold text-sm text-[#F5F2ED]">
+                          <div className="font-bold text-sm text-[#FFFFFF]">
                             {a.clientName} • {formatDateFriendly(a.date, overview.todayGdl)}{' '}
                             {formatTime12(a.startTime)}
                           </div>
-                          <div className="text-xs text-[#c3baad]">
+                          <div className="text-xs text-[#A1A1AA]">
                             {a.serviceName} ({a.serviceDuration} min) • {a.staffName} • Tel:{' '}
                             {a.clientPhone}
                           </div>
@@ -1795,18 +1795,18 @@ export function OwnerPanelPage() {
                             </div>
                           )}
                           {!caps.allowNoShowDetector && a.noShowHint && (
-                            <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-[#484036]/50 text-[#c3baad] text-[10px] font-semibold">
+                            <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-[#1E1E24]/50 text-[#A1A1AA] text-[10px] font-semibold">
                               <Lock className="w-3 h-3" /> Historial No-Show (Pro)
                             </div>
                           )}
                           {a.clientNotes && (
-                            <div className="text-xs text-[#c3baad] mt-1 italic">
+                            <div className="text-xs text-[#A1A1AA] mt-1 italic">
                               "{a.clientNotes}"
                             </div>
                           )}
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="font-bold text-sm text-[#F5F2ED] block">
+                          <span className="font-bold text-sm text-[#FFFFFF] block">
                             ${a.quotedTotalMxn}
                           </span>
                           {caps.allowNoShowDetector && !a.isPhoneBlocked && (
@@ -1833,7 +1833,7 @@ export function OwnerPanelPage() {
                             onClick={() =>
                               decide(a.id, { action: 'ACCEPT' }, `Cita de ${a.clientName} confirmada.`)
                             }
-                            className="py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-[#F5F2ED] text-xs font-bold inline-flex items-center justify-center gap-1"
+                            className="py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-[#FFFFFF] text-xs font-bold inline-flex items-center justify-center gap-1"
                           >
                             <Check className="w-3.5 h-3.5" /> Aceptar
                           </button>
@@ -1843,7 +1843,7 @@ export function OwnerPanelPage() {
                               setCounterId(counterId === a.id ? null : a.id);
                               setRejectId(null);
                             }}
-                            className="py-2 rounded-xl bg-[#1B1916] border border-[#504d46] text-[#F5F2ED] text-xs font-semibold"
+                            className="py-2 rounded-xl bg-[#141418] border border-[#2C2C35] text-[#FFFFFF] text-xs font-semibold"
                           >
                             Otra hora
                           </button>
@@ -1853,7 +1853,7 @@ export function OwnerPanelPage() {
                               setRejectId(rejectId === a.id ? null : a.id);
                               setCounterId(null);
                             }}
-                            className="py-2 rounded-xl bg-[#1B1916] border border-red-700/60 text-red-300 text-xs font-semibold inline-flex items-center justify-center gap-1"
+                            className="py-2 rounded-xl bg-[#141418] border border-red-700/60 text-red-300 text-xs font-semibold inline-flex items-center justify-center gap-1"
                           >
                             <X className="w-3.5 h-3.5" /> Rechazar
                           </button>
@@ -1867,17 +1867,17 @@ export function OwnerPanelPage() {
                         >
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-[#1B1916] border border-[#504d46] max-md:shadow-2xl space-y-2.5 text-xs kortea-mobile-sheet"
+                            className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-[#141418] border border-[#2C2C35] max-md:shadow-2xl space-y-2.5 text-xs kortea-mobile-sheet"
                           >
-                            <div className="md:hidden w-10 h-1 bg-[#504d46] rounded-full mx-auto mb-1" />
+                            <div className="md:hidden w-10 h-1 bg-[#2C2C35] rounded-full mx-auto mb-1" />
                             <div className="flex items-center justify-between gap-2">
-                              <div className="font-semibold text-[#F5F2ED] max-md:text-sm">
+                              <div className="font-semibold text-[#FFFFFF] max-md:text-sm">
                                 Sugerir nueva hora para {formatDateFriendly(a.date, overview.todayGdl)}:
                               </div>
                               <button
                                 type="button"
                                 onClick={() => setCounterId(null)}
-                                className="md:hidden p-1 rounded-lg text-[#c3baad] hover:bg-[#484036]/60"
+                                className="md:hidden p-1 rounded-lg text-[#A1A1AA] hover:bg-[#1E1E24]/60"
                                 aria-label="Cerrar"
                               >
                                 <X className="w-4 h-4" />
@@ -1888,7 +1888,7 @@ export function OwnerPanelPage() {
                                 type="time"
                                 value={counterTime}
                                 onChange={(e) => setCounterTime(e.target.value)}
-                                className="px-3 py-2 md:py-1.5 rounded-lg border border-[#504d46] text-xs font-semibold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                                className="px-3 py-2 md:py-1.5 rounded-lg border border-[#2C2C35] text-xs font-semibold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                               />
                               <button
                                 type="button"
@@ -1903,7 +1903,7 @@ export function OwnerPanelPage() {
                                     `Se sugirió ${formatTime12(counterTime)} a ${a.clientName}.`
                                   )
                                 }
-                                className="flex-1 md:flex-none px-4 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-[#694a37] text-[#F5F2ED] font-semibold"
+                                className="flex-1 md:flex-none px-4 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-[#DC2626] text-[#FFFFFF] font-semibold"
                               >
                                 Enviar propuesta
                               </button>
@@ -1919,17 +1919,17 @@ export function OwnerPanelPage() {
                         >
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-[#1B1916] border border-red-700/60 max-md:shadow-2xl space-y-2.5 text-xs kortea-mobile-sheet"
+                            className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-[#141418] border border-red-700/60 max-md:shadow-2xl space-y-2.5 text-xs kortea-mobile-sheet"
                           >
-                            <div className="md:hidden w-10 h-1 bg-[#504d46] rounded-full mx-auto mb-1" />
+                            <div className="md:hidden w-10 h-1 bg-[#2C2C35] rounded-full mx-auto mb-1" />
                             <div className="flex items-center justify-between gap-2">
-                              <div className="font-semibold text-[#F5F2ED] max-md:text-sm">
+                              <div className="font-semibold text-[#FFFFFF] max-md:text-sm">
                                 Motivo rápido:
                               </div>
                               <button
                                 type="button"
                                 onClick={() => setRejectId(null)}
-                                className="md:hidden p-1 rounded-lg text-[#c3baad] hover:bg-[#484036]/60"
+                                className="md:hidden p-1 rounded-lg text-[#A1A1AA] hover:bg-[#1E1E24]/60"
                                 aria-label="Cerrar"
                               >
                                 <X className="w-4 h-4" />
@@ -1938,7 +1938,7 @@ export function OwnerPanelPage() {
                             <select
                               value={rejectReason}
                               onChange={(e) => setRejectReason(e.target.value)}
-                              className="w-full px-2.5 py-2 md:py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                              className="w-full px-2.5 py-2 md:py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                             >
                               <option value="Hoy cerramos temprano">Hoy cerramos temprano</option>
                               <option value="Horario ocupado de último minuto">
@@ -1948,7 +1948,7 @@ export function OwnerPanelPage() {
                                 Imprevisto personal, intenta mañana
                               </option>
                             </select>
-                            <label className="flex items-center gap-2 text-[#c3baad]">
+                            <label className="flex items-center gap-2 text-[#A1A1AA]">
                               <input
                                 type="checkbox"
                                 checked={rejectCloseToday}
@@ -1969,7 +1969,7 @@ export function OwnerPanelPage() {
                                   'Solicitud rechazada.'
                                 )
                               }
-                              className="w-full py-2.5 md:py-2 rounded-xl md:rounded-lg bg-red-700 hover:bg-red-600 text-[#F5F2ED] font-semibold"
+                              className="w-full py-2.5 md:py-2 rounded-xl md:rounded-lg bg-red-700 hover:bg-red-600 text-[#FFFFFF] font-semibold"
                             >
                               Confirmar rechazo
                             </button>
@@ -1984,10 +1984,10 @@ export function OwnerPanelPage() {
           </div>
 
           {/* Day Agenda */}
-          <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#F5F2ED]">Agenda del día</h2>
-              <div className="relative inline-flex items-center rounded-lg border border-[#504d46] bg-[#1B1916] hover:border-[#c3baad] focus-within:ring-2 focus-within:ring-amber-500 focus-within:border-amber-500 transition">
+              <h2 className="text-sm font-bold text-[#FFFFFF]">Agenda del día</h2>
+              <div className="relative inline-flex items-center rounded-lg border border-[#2C2C35] bg-[#141418] hover:border-[#A1A1AA] focus-within:ring-2 focus-within:ring-amber-500 focus-within:border-amber-500 transition">
                 <button
                   type="button"
                   tabIndex={-1}
@@ -2001,9 +2001,9 @@ export function OwnerPanelPage() {
                       el.focus();
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#F5F2ED] pointer-events-none select-none"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#FFFFFF] pointer-events-none select-none"
                 >
-                  <Calendar className="w-3.5 h-3.5 text-[#c3baad] shrink-0" />
+                  <Calendar className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
                   <span>{formatAgendaDateMx(selectedDate || overview.todayGdl)}</span>
                 </button>
                 <input
@@ -2023,13 +2023,13 @@ export function OwnerPanelPage() {
                     setSelectedDate(e.target.value);
                     void loadAll(e.target.value);
                   }}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
             </div>
 
             {overview.dayAppointments.length === 0 ? (
-              <div className="p-6 rounded-xl bg-[#121310] border border-[#504d46] text-xs text-[#c3baad] text-center">
+              <div className="p-6 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-xs text-[#A1A1AA] text-center">
                 No hay citas registradas para{' '}
                 {formatDateFriendly(selectedDate || overview.todayGdl, overview.todayGdl)}.
               </div>
@@ -2043,14 +2043,14 @@ export function OwnerPanelPage() {
                   return (
                     <div
                       key={a.id}
-                      className="p-3.5 rounded-xl border border-[#504d46] space-y-2 text-xs"
+                      className="p-3.5 rounded-xl border border-[#2C2C35] space-y-2 text-xs"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <div className="font-bold text-sm text-[#F5F2ED]">
+                          <div className="font-bold text-sm text-[#FFFFFF]">
                             {formatTime12(a.startTime)} — {a.clientName}
                           </div>
-                          <div className="text-[#c3baad]">
+                          <div className="text-[#A1A1AA]">
                             {a.serviceName} • {a.staffName} • ${a.quotedTotalMxn} • Tel:{' '}
                             {a.clientPhone}
                           </div>
@@ -2062,7 +2062,7 @@ export function OwnerPanelPage() {
                                 .join(', ')}
                             </div>
                           )}
-                          <div className="text-[11px] font-medium text-[#c3baad] mt-0.5">
+                          <div className="text-[11px] font-medium text-[#A1A1AA] mt-0.5">
                             {overview.shop.loyaltyEnabled
                               ? `${visits} / ${target} cortes (${overview.shop.loyaltyRewardText})`
                               : `Historial: Cliente ha venido ${visits} ${visits === 1 ? 'vez' : 'veces'}`}
@@ -2080,10 +2080,10 @@ export function OwnerPanelPage() {
                               : a.status === 'PENDING'
                                 ? 'bg-amber-950/50 text-amber-300'
                                 : a.status === 'COMPLETED'
-                                  ? 'bg-[#694a37] text-amber-300'
+                                  ? 'bg-[#DC2626] text-amber-300'
                                   : a.status === 'COUNTER_PROPOSED'
                                     ? 'bg-sky-950/60 text-sky-300'
-                                    : 'bg-[#484036]/50 text-[#c3baad]'
+                                    : 'bg-[#1E1E24]/50 text-[#A1A1AA]'
                           }`}
                         >
                           {a.status === 'CONFIRMED'
@@ -2103,7 +2103,7 @@ export function OwnerPanelPage() {
                       </div>
 
                       {a.status === 'CONFIRMED' && (
-                        <div className="space-y-2 pt-1 border-t border-[#504d46]/50">
+                        <div className="space-y-2 pt-1 border-t border-[#2C2C35]/50">
                           {chargeId === a.id ? (
                             <div
                               onClick={() => {
@@ -2115,11 +2115,11 @@ export function OwnerPanelPage() {
                             >
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-[#121310] max-md:bg-[#1B1916] border border-[#504d46] max-md:shadow-2xl space-y-2.5 kortea-mobile-sheet"
+                                className="w-full p-3 max-md:p-5 max-md:pb-7 rounded-xl max-md:rounded-b-none max-md:rounded-t-3xl bg-[#0A0A0C] max-md:bg-[#141418] border border-[#2C2C35] max-md:shadow-2xl space-y-2.5 kortea-mobile-sheet"
                               >
-                                <div className="md:hidden w-10 h-1 bg-[#504d46] rounded-full mx-auto mb-1" />
+                                <div className="md:hidden w-10 h-1 bg-[#2C2C35] rounded-full mx-auto mb-1" />
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className="font-semibold text-[#F5F2ED] max-md:text-sm">
+                                  <div className="font-semibold text-[#FFFFFF] max-md:text-sm">
                                     Confirmar cobro a la Caja de Hoy:
                                   </div>
                                   <button
@@ -2129,7 +2129,7 @@ export function OwnerPanelPage() {
                                       setChargeExtra('');
                                       setChargeExtraProducts([]);
                                     }}
-                                    className="md:hidden p-1 rounded-lg text-[#c3baad] hover:bg-[#484036]/60"
+                                    className="md:hidden p-1 rounded-lg text-[#A1A1AA] hover:bg-[#1E1E24]/60"
                                     aria-label="Cerrar"
                                   >
                                     <X className="w-4 h-4" />
@@ -2139,7 +2139,7 @@ export function OwnerPanelPage() {
                                 {/* Quick Upsell Registered Products at Checkout */}
                                 {activeProducts.length > 0 && (
                                   <div className="space-y-1">
-                                    <div className="text-[11px] font-bold text-[#c3baad]">
+                                    <div className="text-[11px] font-bold text-[#A1A1AA]">
                                       + Sumar producto de Mi Tienda en silla:
                                     </div>
                                     <div className="flex flex-wrap gap-1.5">
@@ -2152,7 +2152,7 @@ export function OwnerPanelPage() {
                                             type="button"
                                             disabled={out}
                                             onClick={() => addExtraProductToCharge(p)}
-                                            className="px-2 py-1 rounded-lg border border-[#504d46] bg-[#1B1916] hover:border-[#c3baad] disabled:opacity-40 text-[11px] font-semibold"
+                                            className="px-2 py-1 rounded-lg border border-[#2C2C35] bg-[#141418] hover:border-[#A1A1AA] disabled:opacity-40 text-[11px] font-semibold"
                                           >
                                             + {p.name} (${p.priceMxn})
                                           </button>
@@ -2189,7 +2189,7 @@ export function OwnerPanelPage() {
                                     min={1}
                                     value={chargeAmount}
                                     onChange={(e) => setChargeAmount(Number(e.target.value))}
-                                    className="w-24 px-2.5 py-2 md:py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-xs font-bold text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                                    className="w-24 px-2.5 py-2 md:py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-xs font-bold text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                                   />
                                   <select
                                     value={chargeMethod}
@@ -2198,7 +2198,7 @@ export function OwnerPanelPage() {
                                         e.target.value as 'CASH' | 'TRANSFER' | 'CARD'
                                       )
                                     }
-                                    className="px-2.5 py-2 md:py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-xs text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                                    className="px-2.5 py-2 md:py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-xs text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                                   >
                                     <option value="CASH">Efectivo</option>
                                     <option value="TRANSFER">Transferencia SPEI</option>
@@ -2209,14 +2209,14 @@ export function OwnerPanelPage() {
                                     value={chargeExtra}
                                     onChange={(e) => setChargeExtra(e.target.value)}
                                     placeholder="Nota extra (ej. ceja)"
-                                    className="flex-1 min-w-[120px] px-2.5 py-2 md:py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-xs text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                                    className="flex-1 min-w-[120px] px-2.5 py-2 md:py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-xs text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                                   />
                                 </div>
                                 <div className="flex flex-wrap gap-2 items-center pt-1">
                                   <button
                                     type="button"
                                     onClick={() => void completeCharge(a.id)}
-                                    className="flex-1 md:flex-none px-4 py-2.5 md:py-1.5 rounded-xl md:rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[#F5F2ED] font-semibold"
+                                    className="flex-1 md:flex-none px-4 py-2.5 md:py-1.5 rounded-xl md:rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[#FFFFFF] font-semibold"
                                   >
                                     Confirmar ${chargeAmount}
                                   </button>
@@ -2227,7 +2227,7 @@ export function OwnerPanelPage() {
                                       setChargeExtra('');
                                       setChargeExtraProducts([]);
                                     }}
-                                    className="px-3 py-2 md:py-1.5 text-[#c3baad] underline"
+                                    className="px-3 py-2 md:py-1.5 text-[#A1A1AA] underline"
                                   >
                                     Cancelar
                                   </button>
@@ -2245,7 +2245,7 @@ export function OwnerPanelPage() {
                                   setChargeExtra('');
                                   setChargeExtraProducts([]);
                                 }}
-                                className="px-3 py-1.5 rounded-lg bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] font-semibold"
+                                className="px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] font-semibold"
                               >
                                 ✓ Cobrar y completar (${a.quotedTotalMxn})
                               </button>
@@ -2258,7 +2258,7 @@ export function OwnerPanelPage() {
                                     `${a.clientName} marcado como No Asistió.`
                                   )
                                 }
-                                className="px-3 py-1.5 rounded-lg border border-[#504d46] text-[#c3baad] hover:text-red-300 font-medium"
+                                className="px-3 py-1.5 rounded-lg border border-[#2C2C35] text-[#A1A1AA] hover:text-red-300 font-medium"
                               >
                                 No asistió
                               </button>
@@ -2298,9 +2298,9 @@ export function OwnerPanelPage() {
                     onClick={() => void changeCashPeriod(p.id)}
                     className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl font-bold border transition ${
                       active
-                        ? 'bg-[#694a37] text-amber-400 border-[#694a37]'
+                        ? 'bg-[#DC2626] text-amber-400 border-[#DC2626]'
                         : allowed
-                          ? 'bg-[#1B1916] text-[#F5F2ED] border-amber-700/60 hover:border-[#c3baad]'
+                          ? 'bg-[#141418] text-[#FFFFFF] border-amber-700/60 hover:border-[#A1A1AA]'
                           : 'bg-amber-950/50 text-amber-300/80 border-amber-700/60'
                     }`}
                   >
@@ -2315,7 +2315,7 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={openWhatsAppClose}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-[#F5F2ED] font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-[#FFFFFF] font-bold"
               >
                 <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
               </button>
@@ -2323,14 +2323,14 @@ export function OwnerPanelPage() {
                 type="button"
                 disabled={pdfBusy}
                 onClick={() => void downloadDailyPdf()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] disabled:bg-[#484036]/60 text-[#F5F2ED] font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] disabled:bg-[#1E1E24]/60 text-[#FFFFFF] font-bold"
               >
                 <FileText className="w-3.5 h-3.5" /> {pdfBusy ? 'PDF...' : 'PDF'}
               </button>
               <button
                 type="button"
                 onClick={printDailyPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1B1916] border border-amber-700/60 text-[#F5F2ED] font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141418] border border-amber-700/60 text-[#FFFFFF] font-semibold"
               >
                 <Printer className="w-3.5 h-3.5" /> Imprimir
               </button>
@@ -2338,7 +2338,7 @@ export function OwnerPanelPage() {
                 <button
                   type="button"
                   onClick={() => void downloadCashCsv()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] font-bold"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] font-bold"
                 >
                   <Download className="w-3.5 h-3.5" /> CSV Excel
                 </button>
@@ -2348,43 +2348,43 @@ export function OwnerPanelPage() {
 
           {/* 4 Live Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4">
-              <div className="text-xs text-[#c3baad]">
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4">
+              <div className="text-xs text-[#A1A1AA]">
                 Entradas ({cashPeriod === 'today' ? 'Hoy' : `${cashSummary.startDate} →`})
               </div>
               <div className="text-xl font-extrabold text-emerald-300 mt-1">
                 +${cashSummary.totalIn}
               </div>
-              <div className="text-[11px] text-[#c3baad] mt-1">
+              <div className="text-[11px] text-[#A1A1AA] mt-1">
                 Efec: ${cashSummary.byMethod.CASH} • SPEI: ${cashSummary.byMethod.TRANSFER} • Tarj:
                 ${cashSummary.byMethod.CARD}
               </div>
             </div>
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4">
-              <div className="text-xs text-[#c3baad]">Salidas / Gastos</div>
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4">
+              <div className="text-xs text-[#A1A1AA]">Salidas / Gastos</div>
               <div className="text-xl font-extrabold text-red-300 mt-1">
                 -${cashSummary.totalOut}
               </div>
-              <div className="text-[11px] text-[#c3baad] mt-1">
+              <div className="text-[11px] text-[#A1A1AA] mt-1">
                 Efec: ${cashSummary.outByMethod?.CASH ?? cashSummary.totalOut} • Otros: $
                 {(cashSummary.outByMethod?.TRANSFER ?? 0) + (cashSummary.outByMethod?.CARD ?? 0)}
               </div>
             </div>
-            <div className="bg-[#484036] border border-[#504d46] text-[#F5F2ED] rounded-2xl p-4">
-              <div className="text-xs text-[#c3baad]">Dinero Libre</div>
+            <div className="bg-[#1E1E24] border border-[#2C2C35] text-[#FFFFFF] rounded-2xl p-4">
+              <div className="text-xs text-[#A1A1AA]">Dinero Libre</div>
               <div className="text-xl font-extrabold text-amber-300 mt-1">
                 ${cashSummary.netCash} MXN
               </div>
-              <div className="text-[11px] text-[#c3baad] mt-1">
+              <div className="text-[11px] text-[#A1A1AA] mt-1">
                 Efectivo en cajón: ${cashSummary.cashInDrawer} • {formatCashDateMx(cashSummary.date)}
               </div>
             </div>
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4">
-              <div className="text-xs text-[#c3baad]">Clientes Atendidos</div>
-              <div className="text-xl font-extrabold text-[#F5F2ED] mt-1">
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4">
+              <div className="text-xs text-[#A1A1AA]">Clientes Atendidos</div>
+              <div className="text-xl font-extrabold text-[#FFFFFF] mt-1">
                 {cashSummary.clientsCount}
               </div>
-              <div className="text-[11px] text-[#c3baad] mt-1">Citas + cortes sin cita</div>
+              <div className="text-[11px] text-[#A1A1AA] mt-1">Citas + cortes sin cita</div>
             </div>
           </div>
 
@@ -2395,9 +2395,9 @@ export function OwnerPanelPage() {
               const pct = Math.min(100, Math.round((current / goal) * 100));
               const reached = current >= goal;
               return (
-                <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-2.5 shadow-sm">
+                <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-2.5 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 font-bold text-[#F5F2ED]">
+                    <div className="flex items-center gap-2 font-bold text-[#FFFFFF]">
                       <Sparkles
                         className={`w-4 h-4 ${reached ? 'text-emerald-300' : 'text-amber-300'}`}
                       />
@@ -2418,13 +2418,13 @@ export function OwnerPanelPage() {
                       <button
                         type="button"
                         onClick={() => setTab('QR')}
-                        className="text-[11px] font-semibold text-[#c3baad] hover:text-[#F5F2ED] underline"
+                        className="text-[11px] font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] underline"
                       >
                         Ajustar meta
                       </button>
                     </div>
                   </div>
-                  <div className="relative h-3 w-full rounded-full bg-[#484036]/50 overflow-hidden border border-[#504d46]/70">
+                  <div className="relative h-3 w-full rounded-full bg-[#1E1E24]/50 overflow-hidden border border-[#2C2C35]/70">
                     <div
                       className={`h-full rounded-full transition-all duration-700 ease-out relative overflow-hidden ${
                         reached
@@ -2446,11 +2446,11 @@ export function OwnerPanelPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <form
               onSubmit={addWalkIn}
-              className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-3"
+              className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-3"
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-sm font-bold text-[#F5F2ED]">+ Venta Rápida en Caja</div>
-                <div className="inline-flex rounded-lg bg-[#484036]/50 p-0.5 text-[11px] font-semibold">
+                <div className="text-sm font-bold text-[#FFFFFF]">+ Venta Rápida en Caja</div>
+                <div className="inline-flex rounded-lg bg-[#1E1E24]/50 p-0.5 text-[11px] font-semibold">
                   <button
                     type="button"
                     onClick={() => {
@@ -2462,8 +2462,8 @@ export function OwnerPanelPage() {
                     }}
                     className={`px-2.5 py-1 rounded-md transition ${
                       walkInCategory === 'WALK_IN_SERVICE'
-                        ? 'bg-[#1B1916] text-[#F5F2ED] shadow-sm'
-                        : 'text-[#c3baad]'
+                        ? 'bg-[#141418] text-[#FFFFFF] shadow-sm'
+                        : 'text-[#A1A1AA]'
                     }`}
                   >
                     Servicio sin cita
@@ -2478,8 +2478,8 @@ export function OwnerPanelPage() {
                     }}
                     className={`px-2.5 py-1 rounded-md transition ${
                       walkInCategory === 'PRODUCT_SALE'
-                        ? 'bg-[#1B1916] text-[#F5F2ED] shadow-sm'
-                        : 'text-[#c3baad]'
+                        ? 'bg-[#141418] text-[#FFFFFF] shadow-sm'
+                        : 'text-[#A1A1AA]'
                     }`}
                   >
                     Venta de producto
@@ -2521,10 +2521,10 @@ export function OwnerPanelPage() {
                           }}
                           className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
                             selected
-                              ? 'bg-[#694a37] text-amber-400 border-[#694a37]'
+                              ? 'bg-[#DC2626] text-amber-400 border-[#DC2626]'
                               : out
-                                ? 'bg-[#484036]/50 text-[#c3baad]/70 border-[#504d46]'
-                                : 'bg-[#1B1916] text-[#F5F2ED] border-amber-700/60 hover:border-[#c3baad]'
+                                ? 'bg-[#1E1E24]/50 text-[#A1A1AA]/70 border-[#2C2C35]'
+                                : 'bg-[#141418] text-[#FFFFFF] border-amber-700/60 hover:border-[#A1A1AA]'
                           }`}
                         >
                           {p.name} (${p.priceMxn})
@@ -2553,7 +2553,7 @@ export function OwnerPanelPage() {
                           setWalkInConcept(`${s.name} (Sin cita)`);
                           setWalkInAmount(s.priceMxn);
                         }}
-                        className="px-2.5 py-1 rounded-lg border border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[11px] font-semibold"
+                        className="px-2.5 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[11px] font-semibold"
                       >
                         {s.name} (${s.priceMxn})
                       </button>
@@ -2574,7 +2574,7 @@ export function OwnerPanelPage() {
                           setWalkInConcept(p.name);
                           setWalkInAmount(p.price);
                         }}
-                        className="px-2.5 py-1 rounded-lg border border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[11px] font-semibold"
+                        className="px-2.5 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[11px] font-semibold"
                       >
                         {p.name} (${p.price})
                       </button>
@@ -2593,7 +2593,7 @@ export function OwnerPanelPage() {
                     if (walkInProductId) setWalkInProductId('');
                   }}
                   placeholder="Concepto de servicio o producto"
-                  className="sm:col-span-9 px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="sm:col-span-9 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
                 {walkInProductId ? (
                   <input
@@ -2608,10 +2608,10 @@ export function OwnerPanelPage() {
                       if (prod) setWalkInAmount(Number((prod.priceMxn * q).toFixed(2)));
                     }}
                     title="Cantidad"
-                    className="sm:col-span-3 px-2.5 py-2 rounded-xl border border-[#504d46] text-xs font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                    className="sm:col-span-3 px-2.5 py-2 rounded-xl border border-[#2C2C35] text-xs font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                   />
                 ) : (
-                  <div className="sm:col-span-3 text-[11px] text-[#c3baad]/70 flex items-center justify-center">
+                  <div className="sm:col-span-3 text-[11px] text-[#A1A1AA]/70 flex items-center justify-center">
                     1 pza/serv
                   </div>
                 )}
@@ -2620,7 +2620,7 @@ export function OwnerPanelPage() {
                   <select
                     value={walkInStaffId}
                     onChange={(e) => setWalkInStaffId(e.target.value)}
-                    className="sm:col-span-12 px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                    className="sm:col-span-12 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                   >
                     {staffList
                       .filter((s) => s.isActive)
@@ -2639,12 +2639,12 @@ export function OwnerPanelPage() {
                   value={walkInAmount}
                   onChange={(e) => setWalkInAmount(Number(e.target.value))}
                   placeholder="Monto"
-                  className="sm:col-span-4 px-3 py-2 rounded-xl border border-[#504d46] text-xs font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="sm:col-span-4 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
                 <select
                   value={walkInMethod}
                   onChange={(e) => setWalkInMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')}
-                  className="sm:col-span-4 px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="sm:col-span-4 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   <option value="CASH">Efectivo</option>
                   <option value="TRANSFER">SPEI</option>
@@ -2652,7 +2652,7 @@ export function OwnerPanelPage() {
                 </select>
                 <button
                   type="submit"
-                  className="sm:col-span-4 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-[#F5F2ED] text-xs font-bold"
+                  className="sm:col-span-4 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-[#FFFFFF] text-xs font-bold"
                 >
                   + Registrar
                 </button>
@@ -2661,9 +2661,9 @@ export function OwnerPanelPage() {
 
             <form
               onSubmit={addExpense}
-              className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-3"
+              className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-3"
             >
-              <div className="text-sm font-bold text-[#F5F2ED]">- Registrar Gasto / Salida</div>
+              <div className="text-sm font-bold text-[#FFFFFF]">- Registrar Gasto / Salida</div>
               <div className="flex flex-wrap gap-1.5">
                 {[
                   { label: 'Navajas / papel cuello', cat: 'SUPPLIES' as const },
@@ -2677,7 +2677,7 @@ export function OwnerPanelPage() {
                       setExpConcept(chip.label);
                       setExpCategory(chip.cat);
                     }}
-                    className="px-2.5 py-1 rounded-lg border border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[11px] font-semibold"
+                    className="px-2.5 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[11px] font-semibold"
                   >
                     {chip.label}
                   </button>
@@ -2687,7 +2687,7 @@ export function OwnerPanelPage() {
                 <select
                   value={expCategory}
                   onChange={(e) => setExpCategory(e.target.value as typeof expCategory)}
-                  className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   <option value="SUPPLIES">Insumos (navajas, alcohol, papel)</option>
                   <option value="RENT_UTILITIES">Renta / Luz / Agua</option>
@@ -2697,7 +2697,7 @@ export function OwnerPanelPage() {
                 <select
                   value={expMethod}
                   onChange={(e) => setExpMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')}
-                  className="px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   <option value="CASH">Efectivo</option>
                   <option value="TRANSFER">SPEI</option>
@@ -2711,7 +2711,7 @@ export function OwnerPanelPage() {
                   value={expConcept}
                   onChange={(e) => setExpConcept(e.target.value)}
                   placeholder="Ej. Caja de navajas y garrafón"
-                  className="sm:col-span-6 px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="sm:col-span-6 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
                 <input
                   type="number"
@@ -2720,11 +2720,11 @@ export function OwnerPanelPage() {
                   value={expAmount || ''}
                   onChange={(e) => setExpAmount(Number(e.target.value))}
                   placeholder="Monto ($)"
-                  className="sm:col-span-3 px-3 py-2 rounded-xl border border-[#504d46] text-xs font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="sm:col-span-3 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
                 <button
                   type="submit"
-                  className="sm:col-span-3 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-[#F5F2ED] text-xs font-bold"
+                  className="sm:col-span-3 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-[#FFFFFF] text-xs font-bold"
                 >
                   - Descontar
                 </button>
@@ -2734,15 +2734,15 @@ export function OwnerPanelPage() {
 
           {/* Weekly/Monthly Daily Series + PRO Commissions Breakdown */}
           {cashPeriod !== 'today' && cashSummary.dailySeries.length > 0 && (
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-2.5">
-              <div className="text-sm font-bold text-[#F5F2ED]">Desglose por día del periodo</div>
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-2.5">
+              <div className="text-sm font-bold text-[#FFFFFF]">Desglose por día del periodo</div>
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 text-xs">
                 {cashSummary.dailySeries.slice(-14).map((d) => (
-                  <div key={d.date} className="p-2.5 rounded-xl bg-[#121310] border border-[#504d46]">
-                    <div className="font-bold text-[#F5F2ED]">{d.date.slice(5)}</div>
+                  <div key={d.date} className="p-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35]">
+                    <div className="font-bold text-[#FFFFFF]">{d.date.slice(5)}</div>
                     <div className="text-emerald-300 font-semibold">+${d.totalIn}</div>
                     {d.totalOut > 0 && <div className="text-red-300">-${d.totalOut}</div>}
-                    <div className="font-extrabold text-[#F5F2ED] border-t border-[#504d46] mt-1 pt-1">
+                    <div className="font-extrabold text-[#FFFFFF] border-t border-[#2C2C35] mt-1 pt-1">
                       ${d.netCash}
                     </div>
                   </div>
@@ -2753,21 +2753,21 @@ export function OwnerPanelPage() {
 
           {caps.allowStaffCommissions && cashSummary.staffBreakdown.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-              <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-2.5">
-                <div className="text-sm font-bold text-[#F5F2ED]">
+              <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-2.5">
+                <div className="text-sm font-bold text-[#FFFFFF]">
                   Comisiones por Barbero / Silla (PRO)
                 </div>
-                <div className="divide-y divide-[#504d46]/50 text-xs">
+                <div className="divide-y divide-[#2C2C35]/50 text-xs">
                   {cashSummary.staffBreakdown.map((st) => (
                     <div key={st.staffId} className="py-2 flex items-center justify-between gap-2">
                       <div>
-                        <div className="font-bold text-[#F5F2ED]">{st.displayName}</div>
-                        <div className="text-[#c3baad]">
+                        <div className="font-bold text-[#FFFFFF]">{st.displayName}</div>
+                        <div className="text-[#A1A1AA]">
                           {st.servicesCount} cobros • Esquema {st.commissionPct}%
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-bold text-[#F5F2ED]">${st.grossInMxn} bruto</div>
+                        <div className="font-bold text-[#FFFFFF]">${st.grossInMxn} bruto</div>
                         <div className="text-emerald-300 font-semibold">
                           Barbero: ${st.commissionPayableMxn} • Local: ${st.shopRetainedMxn}
                         </div>
@@ -2777,19 +2777,19 @@ export function OwnerPanelPage() {
                 </div>
               </div>
 
-              <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-2.5">
-                <div className="text-sm font-bold text-[#F5F2ED]">
+              <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-2.5">
+                <div className="text-sm font-bold text-[#FFFFFF]">
                   Productos más vendidos (PRO)
                 </div>
                 {cashSummary.topProducts.length === 0 ? (
-                  <div className="text-xs text-[#c3baad] py-3">
+                  <div className="text-xs text-[#A1A1AA] py-3">
                     Aún no se registran ventas de productos en este periodo.
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#504d46]/50 text-xs">
+                  <div className="divide-y divide-[#2C2C35]/50 text-xs">
                     {cashSummary.topProducts.map((tp) => (
                       <div key={tp.name} className="py-2 flex justify-between gap-2">
-                        <span className="font-semibold text-[#F5F2ED]">
+                        <span className="font-semibold text-[#FFFFFF]">
                           {tp.name} ({tp.qtySold} pzas)
                         </span>
                         <span className="font-bold text-emerald-300">${tp.revenueMxn} MXN</span>
@@ -2802,24 +2802,24 @@ export function OwnerPanelPage() {
           )}
 
           {/* Movements List */}
-          <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-2.5">
-            <div className="text-sm font-bold text-[#F5F2ED]">
+          <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-2.5">
+            <div className="text-sm font-bold text-[#FFFFFF]">
               Movimientos ({cashSummary.movements.length})
             </div>
             {cashSummary.movements.length === 0 ? (
-              <div className="text-xs text-[#c3baad] py-4 text-center">
+              <div className="text-xs text-[#A1A1AA] py-4 text-center">
                 Aún no hay movimientos en este rango. Cobra una cita o usa "+ Venta Rápida".
               </div>
             ) : (
-              <div className="divide-y divide-[#504d46]/50">
+              <div className="divide-y divide-[#2C2C35]/50">
                 {cashSummary.movements.map((m) => (
                   <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="space-y-0.5 min-w-0">
-                      <div className="font-semibold text-[#F5F2ED] truncate">{m.concept}</div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#c3baad]">
+                      <div className="font-semibold text-[#FFFFFF] truncate">{m.concept}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#A1A1AA]">
                         <span>{m.localDate}</span>
                         {m.occurredTimeGdl && <span>{formatTime12(m.occurredTimeGdl)}</span>}
-                        <span className="px-1.5 py-0.5 rounded bg-[#484036]/50 text-[#c3baad] font-medium">
+                        <span className="px-1.5 py-0.5 rounded bg-[#1E1E24]/50 text-[#A1A1AA] font-medium">
                           {CASH_CATEGORY_LABELS[m.category] || m.category}
                         </span>
                         {m.staffName && <span>• {m.staffName}</span>}
@@ -2838,7 +2838,7 @@ export function OwnerPanelPage() {
                         <button
                           type="button"
                           onClick={() => void deleteCashMovement(m.id)}
-                          className="p-1.5 text-[#c3baad]/70 hover:text-red-300"
+                          className="p-1.5 text-[#A1A1AA]/70 hover:text-red-300"
                           title="Borrar movimiento de hoy"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2852,7 +2852,7 @@ export function OwnerPanelPage() {
           </div>
 
           {overview.shop.planTier === 'FREE' && (
-            <div className="p-4 rounded-2xl bg-[#484036]/50 border border-[#504d46] text-xs text-[#c3baad] flex flex-wrap items-center justify-between gap-2">
+            <div className="p-4 rounded-2xl bg-[#1E1E24]/50 border border-[#2C2C35] text-xs text-[#A1A1AA] flex flex-wrap items-center justify-between gap-2">
               <span>
                 Esta semana llevas <strong>{cashSummary.weekMovementsCount}</strong> movimiento
                 {cashSummary.weekMovementsCount === 1 ? '' : 's'}. Desbloquea resumen de 7 días y Mi
@@ -2861,7 +2861,7 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => setTab('TEAM')}
-                className="px-3 py-1.5 rounded-xl bg-[#694a37] text-[#F5F2ED] font-bold"
+                className="px-3 py-1.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] font-bold"
               >
                 Ver planes
               </button>
@@ -2874,12 +2874,12 @@ export function OwnerPanelPage() {
       {tab === 'STORE' && (
         <div className="space-y-5">
           {caps.maxProducts <= 0 ? (
-            <div className="bg-[#1B1916] border border-amber-700/60 rounded-2xl p-6 text-center space-y-3">
+            <div className="bg-[#141418] border border-amber-700/60 rounded-2xl p-6 text-center space-y-3">
               <ShoppingBag className="w-8 h-8 text-amber-300 mx-auto" />
-              <h2 className="text-base font-bold text-[#F5F2ED]">
+              <h2 className="text-base font-bold text-[#FFFFFF]">
                 Vitrina de Productos y Ventas en Caja ("Mi Tienda")
               </h2>
-              <p className="text-xs text-[#c3baad] max-w-lg mx-auto">
+              <p className="text-xs text-[#A1A1AA] max-w-lg mx-auto">
                 Sube tus ceras, geles, pomadas y aceites para que tus clientes los aparten al agendar
                 cita y aparezcan en 1 clic en tu Caja del Día. Disponible desde{' '}
                 <strong>Plan Básico ($50/mes • hasta 5 productos)</strong> y{' '}
@@ -2888,7 +2888,7 @@ export function OwnerPanelPage() {
               <button
                 type="button"
                 onClick={() => setTab('TEAM')}
-                className="px-4 py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-bold"
+                className="px-4 py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-bold"
               >
                 Ver cómo subir a Plan Básico o Pro
               </button>
@@ -2898,24 +2898,24 @@ export function OwnerPanelPage() {
               <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
                 <form
                   onSubmit={addProduct}
-                  className="md:col-span-5 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3 h-fit"
+                  className="md:col-span-5 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3 h-fit"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
                       <Plus className="w-4 h-4" /> Nuevo producto en tienda
                     </h2>
-                    <span className="text-[11px] font-semibold text-[#c3baad]">
+                    <span className="text-[11px] font-semibold text-[#A1A1AA]">
                       {activeProducts.length} /{' '}
                       {caps.maxProducts >= 900 ? '∞' : caps.maxProducts}
                     </span>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                       Foto cuadrada (comprimida auto a .webp &lt;80 KB)
                     </label>
                     <div className="flex items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#504d46] text-xs font-semibold cursor-pointer hover:bg-[#484036]/40">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2C2C35] text-xs font-semibold cursor-pointer hover:bg-[#1E1E24]/40">
                         <Upload className="w-3.5 h-3.5" />
                         {uploadingProdImg ? 'Subiendo...' : 'Subir foto'}
                         <input
@@ -2932,14 +2932,14 @@ export function OwnerPanelPage() {
                         <img
                           src={prodImageUrl}
                           alt="Vista previa"
-                          className="w-10 h-10 rounded-lg object-cover border border-[#504d46]"
+                          className="w-10 h-10 rounded-lg object-cover border border-[#2C2C35]"
                         />
                       )}
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                       Nombre del producto
                     </label>
                     <input
@@ -2948,19 +2948,19 @@ export function OwnerPanelPage() {
                       value={prodName}
                       onChange={(e) => setProdName(e.target.value)}
                       placeholder="Ej. Cera Mate Fijación Fuerte"
-                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                      <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                         Categoría
                       </label>
                       <select
                         value={prodCategory}
                         onChange={(e) => setProdCategory(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                        className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                       >
                         {Object.entries(PRODUCT_CAT_LABELS).map(([k, v]) => (
                           <option key={k} value={k}>
@@ -2970,7 +2970,7 @@ export function OwnerPanelPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                      <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                         Precio Venta (MXN)
                       </label>
                       <input
@@ -2979,7 +2979,7 @@ export function OwnerPanelPage() {
                         min={0}
                         value={prodPrice}
                         onChange={(e) => setProdPrice(Number(e.target.value))}
-                        className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                        className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                       />
                     </div>
                   </div>
@@ -2989,52 +2989,52 @@ export function OwnerPanelPage() {
                     value={prodDesc}
                     onChange={(e) => setProdDesc(e.target.value)}
                     placeholder="Descripción breve (opcional)"
-                    className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                    className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                   />
 
                   {caps.allowInventory && (
-                    <div className="p-3 rounded-xl bg-[#121310] border border-[#504d46] space-y-2 text-xs">
-                      <label className="flex items-center justify-between gap-2 font-semibold text-[#F5F2ED]">
+                    <div className="p-3 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] space-y-2 text-xs">
+                      <label className="flex items-center justify-between gap-2 font-semibold text-[#FFFFFF]">
                         <span>Controlar inventario automático (PRO)</span>
                         <input
                           type="checkbox"
                           checked={prodTrackInv}
                           onChange={(e) => setProdTrackInv(e.target.checked)}
-                          className="w-4 h-4 accent-[#694a37]"
+                          className="w-4 h-4 accent-[#DC2626]"
                         />
                       </label>
                       <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[11px] text-[#c3baad]">Piezas hoy</label>
+                          <label className="block text-[11px] text-[#A1A1AA]">Piezas hoy</label>
                           <input
                             type="number"
                             min={0}
                             disabled={!prodTrackInv}
                             value={prodStockQty}
                             onChange={(e) => setProdStockQty(Number(e.target.value))}
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#504d46] bg-[#121310] font-bold text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                            className="w-full px-2 py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] font-bold text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#c3baad]">Alerta en</label>
+                          <label className="block text-[11px] text-[#A1A1AA]">Alerta en</label>
                           <input
                             type="number"
                             min={0}
                             disabled={!prodTrackInv}
                             value={prodLowAlert}
                             onChange={(e) => setProdLowAlert(Number(e.target.value))}
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                            className="w-full px-2 py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#c3baad]">Costo ($)</label>
+                          <label className="block text-[11px] text-[#A1A1AA]">Costo ($)</label>
                           <input
                             type="number"
                             min={0}
                             value={prodCost}
                             onChange={(e) => setProdCost(e.target.value)}
                             placeholder="Opcional"
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                            className="w-full px-2 py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                           />
                         </div>
                       </div>
@@ -3043,16 +3043,16 @@ export function OwnerPanelPage() {
 
                   <button
                     type="submit"
-                    className="w-full py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-bold"
+                    className="w-full py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-bold"
                   >
                     Guardar producto
                   </button>
                 </form>
 
                 {/* Active & Archived Products List */}
-                <div className="md:col-span-7 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3">
+                <div className="md:col-span-7 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-[#F5F2ED]">
+                    <h2 className="text-sm font-bold text-[#FFFFFF]">
                       Productos en mostrador ({activeProducts.length})
                     </h2>
                     <button
@@ -3065,7 +3065,7 @@ export function OwnerPanelPage() {
                   </div>
 
                   {activeProducts.length === 0 ? (
-                    <div className="p-5 rounded-xl bg-[#121310] border border-[#504d46] text-xs text-[#c3baad] text-center">
+                    <div className="p-5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-xs text-[#A1A1AA] text-center">
                       Aún no agregas productos. Registra ceras, geles o aceites para venderlos en 1
                       clic desde Caja.
                     </div>
@@ -3074,25 +3074,25 @@ export function OwnerPanelPage() {
                       {activeProducts.map((p) => (
                         <div
                           key={p.id}
-                          className="p-3 rounded-xl border border-[#504d46] flex flex-wrap items-center justify-between gap-3 text-xs"
+                          className="p-3 rounded-xl border border-[#2C2C35] flex flex-wrap items-center justify-between gap-3 text-xs"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             {p.imageUrl ? (
                               <img
                                 src={p.imageUrl}
                                 alt={p.name}
-                                className="w-12 h-12 rounded-lg object-cover border border-[#504d46] shrink-0"
+                                className="w-12 h-12 rounded-lg object-cover border border-[#2C2C35] bg-[#1E1E24] shrink-0 block"
                               />
                             ) : (
-                              <div className="w-12 h-12 rounded-lg bg-[#484036]/50 text-[#c3baad] flex items-center justify-center shrink-0">
+                              <div className="w-12 h-12 rounded-lg bg-[#1E1E24] border border-[#2C2C35] text-[#A1A1AA] flex items-center justify-center shrink-0">
                                 <ShoppingBag className="w-4 h-4" />
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="font-bold text-sm text-[#F5F2ED] truncate">
+                              <div className="font-bold text-sm text-[#FFFFFF] truncate">
                                 {p.name}
                               </div>
-                              <div className="text-[#c3baad]">
+                              <div className="text-[#A1A1AA]">
                                 ${p.priceMxn} MXN • {PRODUCT_CAT_LABELS[p.category] || p.category}
                                 {p.costMxn !== null && ` • Ganancia: $${p.priceMxn - p.costMxn}`}
                               </div>
@@ -3118,11 +3118,11 @@ export function OwnerPanelPage() {
 
                           <div className="flex items-center gap-2 shrink-0">
                             {caps.allowInventory && p.trackInventory && (
-                              <div className="inline-flex items-center gap-1 border border-[#504d46] rounded-lg p-0.5">
+                              <div className="inline-flex items-center gap-1 border border-[#2C2C35] rounded-lg p-0.5">
                                 <button
                                   type="button"
                                   onClick={() => void adjustProductStock(p.id, -1)}
-                                  className="w-6 h-6 rounded bg-[#484036]/50 hover:bg-[#484036] font-bold"
+                                  className="w-6 h-6 rounded bg-[#1E1E24]/50 hover:bg-[#1E1E24] font-bold"
                                 >
                                   -
                                 </button>
@@ -3130,7 +3130,7 @@ export function OwnerPanelPage() {
                                 <button
                                   type="button"
                                   onClick={() => void adjustProductStock(p.id, 1)}
-                                  className="w-6 h-6 rounded bg-[#694a37] text-[#F5F2ED] font-bold"
+                                  className="w-6 h-6 rounded bg-[#DC2626] text-[#FFFFFF] font-bold"
                                 >
                                   +
                                 </button>
@@ -3139,7 +3139,7 @@ export function OwnerPanelPage() {
                             <button
                               type="button"
                               onClick={() => void deleteProduct(p.id)}
-                              className="p-2 text-[#c3baad]/70 hover:text-red-300"
+                              className="p-2 text-[#A1A1AA]/70 hover:text-red-300"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -3150,8 +3150,8 @@ export function OwnerPanelPage() {
                   )}
 
                   {products.some((p) => !p.isActive) && (
-                    <div className="pt-3 border-t border-[#504d46]/50 space-y-2">
-                      <div className="text-[11px] font-bold text-[#c3baad] uppercase">
+                    <div className="pt-3 border-t border-[#2C2C35]/50 space-y-2">
+                      <div className="text-[11px] font-bold text-[#A1A1AA] uppercase">
                         Productos pausados
                       </div>
                       {products
@@ -3159,15 +3159,15 @@ export function OwnerPanelPage() {
                         .map((p) => (
                           <div
                             key={p.id}
-                            className="p-2.5 rounded-xl bg-[#121310] border border-[#504d46] flex justify-between items-center text-xs"
+                            className="p-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] flex justify-between items-center text-xs"
                           >
-                            <span className="font-semibold text-[#c3baad]">
+                            <span className="font-semibold text-[#A1A1AA]">
                               {p.name} (${p.priceMxn})
                             </span>
                             <button
                               type="button"
                               onClick={() => void reactivateProduct(p.id)}
-                              className="px-2.5 py-1 rounded-lg bg-[#1B1916] border border-[#504d46] font-semibold"
+                              className="px-2.5 py-1 rounded-lg bg-[#141418] border border-[#2C2C35] font-semibold"
                             >
                               Reactivar
                             </button>
@@ -3179,9 +3179,9 @@ export function OwnerPanelPage() {
               </div>
 
               {/* Combos / Promociones (Exclusive PRO) */}
-              <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-4">
+              <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+                  <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-amber-300" /> Promociones y Combos (Plan Pro)
                   </h2>
                   {!caps.allowPromotions && (
@@ -3200,12 +3200,12 @@ export function OwnerPanelPage() {
                         value={promoTitle}
                         onChange={(e) => setPromoTitle(e.target.value)}
                         placeholder="Ej. Combo Corte + Barba + Cera"
-                        className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                        className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                       />
                       <select
                         value={promoServiceId}
                         onChange={(e) => setPromoServiceId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                        className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                       >
                         {services
                           .filter((s) => s.isActive)
@@ -3218,7 +3218,7 @@ export function OwnerPanelPage() {
                       <select
                         value={promoProductId}
                         onChange={(e) => setPromoProductId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                        className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                       >
                         <option value="">Sin producto incluido (solo descuento servicio)</option>
                         {activeProducts.map((p) => (
@@ -3235,18 +3235,18 @@ export function OwnerPanelPage() {
                           value={promoPrice}
                           onChange={(e) => setPromoPrice(Number(e.target.value))}
                           placeholder="Precio Promo MXN"
-                          className="px-3 py-2 rounded-xl border border-[#504d46] font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                          className="px-3 py-2 rounded-xl border border-[#2C2C35] font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                         />
                         <input
                           type="date"
                           value={promoUntil}
                           onChange={(e) => setPromoUntil(e.target.value)}
-                          className="px-3 py-2 rounded-xl border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                          className="px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                         />
                       </div>
                       <button
                         type="submit"
-                        className="w-full py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] font-bold"
+                        className="w-full py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] font-bold"
                       >
                         Crear combo promocional
                       </button>
@@ -3254,7 +3254,7 @@ export function OwnerPanelPage() {
 
                     <div className="lg:col-span-7 space-y-2 text-xs">
                       {promotions.length === 0 ? (
-                        <div className="p-4 rounded-xl bg-[#121310] border border-[#504d46] text-[#c3baad]">
+                        <div className="p-4 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-[#A1A1AA]">
                           Aún no creas combos. Combina un servicio + cera o gel a precio especial.
                         </div>
                       ) : (
@@ -3264,8 +3264,8 @@ export function OwnerPanelPage() {
                             className="p-3 rounded-xl border border-amber-700/60 bg-amber-950/40 flex justify-between items-center gap-3"
                           >
                             <div>
-                              <div className="font-bold text-[#F5F2ED]">{pr.title}</div>
-                              <div className="text-[#c3baad]">
+                              <div className="font-bold text-[#FFFFFF]">{pr.title}</div>
+                              <div className="text-[#A1A1AA]">
                                 {pr.serviceName}
                                 {pr.includedProductName ? ` + ${pr.includedProductName}` : ''} •{' '}
                                 <span className="line-through">${pr.regularPriceMxn}</span>{' '}
@@ -3275,7 +3275,7 @@ export function OwnerPanelPage() {
                             <button
                               type="button"
                               onClick={() => void deletePromotion(pr.id)}
-                              className="p-1.5 text-[#c3baad]/70 hover:text-red-300"
+                              className="p-1.5 text-[#A1A1AA]/70 hover:text-red-300"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -3296,13 +3296,13 @@ export function OwnerPanelPage() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
           <form
             onSubmit={addService}
-            className="md:col-span-5 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3 h-fit"
+            className="md:col-span-5 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3 h-fit"
           >
-            <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+            <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Agregar servicio nuevo
             </h2>
             <div>
-              <label className="block text-xs font-medium text-[#c3baad] mb-1">
+              <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                 Nombre del servicio
               </label>
               <input
@@ -3311,18 +3311,18 @@ export function OwnerPanelPage() {
                 value={newSvcName}
                 onChange={(e) => setNewSvcName(e.target.value)}
                 placeholder="Ej. Fade + Ceja con navaja"
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                   Duración (min)
                 </label>
                 <select
                   value={newSvcDuration}
                   onChange={(e) => setNewSvcDuration(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   <option value={15}>15 min</option>
                   <option value={30}>30 min</option>
@@ -3332,7 +3332,7 @@ export function OwnerPanelPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                   Precio (MXN)
                 </label>
                 <input
@@ -3341,23 +3341,23 @@ export function OwnerPanelPage() {
                   min={0}
                   value={newSvcPrice}
                   onChange={(e) => setNewSvcPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-semibold"
+              className="w-full py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-semibold"
             >
               Guardar servicio
             </button>
           </form>
 
-          <div className="md:col-span-7 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-4">
+          <div className="md:col-span-7 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-4">
             <div className="space-y-2.5">
-              <h2 className="text-sm font-bold text-[#F5F2ED]">Catálogo actual</h2>
+              <h2 className="text-sm font-bold text-[#FFFFFF]">Catálogo actual</h2>
               {services.filter((s) => s.isActive).length === 0 ? (
-                <div className="p-4 rounded-xl bg-[#121310] border border-[#504d46] text-xs text-[#c3baad]">
+                <div className="p-4 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-xs text-[#A1A1AA]">
                   No tienes servicios activos visibles al público. Agrega uno nuevo o reactiva alguno
                   abajo.
                 </div>
@@ -3367,14 +3367,14 @@ export function OwnerPanelPage() {
                   .map((s) => (
                     <div
                       key={s.id}
-                      className="p-3 rounded-xl border border-[#504d46] flex items-center justify-between gap-2 text-xs"
+                      className="p-3 rounded-xl border border-[#2C2C35] flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-bold text-sm text-[#F5F2ED]">{s.name}</div>
+                        <div className="font-bold text-sm text-[#FFFFFF]">{s.name}</div>
                         {s.description && (
-                          <div className="text-[#c3baad] text-[11px] truncate">{s.description}</div>
+                          <div className="text-[#A1A1AA] text-[11px] truncate">{s.description}</div>
                         )}
-                        <div className="text-[#c3baad]">
+                        <div className="text-[#A1A1AA]">
                           {s.durationMin} min • ${s.priceMxn} MXN
                         </div>
                       </div>
@@ -3393,7 +3393,7 @@ export function OwnerPanelPage() {
                           }
                           aria-label={`Editar ${s.name}`}
                           title="Editar servicio"
-                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#c3baad] hover:text-[#F5F2ED] hover:bg-[#484036]/60"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#1E1E24]/60"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -3402,7 +3402,7 @@ export function OwnerPanelPage() {
                           onClick={() => void deleteService(s.id)}
                           aria-label={`Eliminar ${s.name}`}
                           title="Eliminar servicio"
-                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#c3baad]/70 hover:text-red-300 hover:bg-red-950"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#A1A1AA]/70 hover:text-red-300 hover:bg-red-950"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -3413,8 +3413,8 @@ export function OwnerPanelPage() {
             </div>
 
             {services.some((s) => !s.isActive) && (
-              <div className="pt-3 border-t border-[#504d46]/50 space-y-2.5">
-                <h3 className="text-xs font-bold text-[#c3baad] uppercase tracking-wide">
+              <div className="pt-3 border-t border-[#2C2C35]/50 space-y-2.5">
+                <h3 className="text-xs font-bold text-[#A1A1AA] uppercase tracking-wide">
                   Servicios pausados / archivados
                 </h3>
                 {services
@@ -3422,11 +3422,11 @@ export function OwnerPanelPage() {
                   .map((s) => (
                     <div
                       key={s.id}
-                      className="p-3 rounded-xl border border-[#504d46] bg-[#121310] flex items-center justify-between gap-2 text-xs"
+                      className="p-3 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="opacity-75 min-w-0">
-                        <div className="font-bold text-sm text-[#F5F2ED]">{s.name}</div>
-                        <div className="text-[#c3baad]">
+                        <div className="font-bold text-sm text-[#FFFFFF]">{s.name}</div>
+                        <div className="text-[#A1A1AA]">
                           {s.durationMin} min • ${s.priceMxn} MXN
                         </div>
                       </div>
@@ -3444,14 +3444,14 @@ export function OwnerPanelPage() {
                             })
                           }
                           aria-label={`Editar ${s.name}`}
-                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#c3baad] hover:text-[#F5F2ED] hover:bg-[#1B1916]"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#141418]"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => void reactivateService(s.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1B1916] border border-[#504d46] hover:border-[#c3baad] text-[#F5F2ED] font-semibold"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#141418] border border-[#2C2C35] hover:border-[#A1A1AA] text-[#FFFFFF] font-semibold"
                         >
                           <RotateCcw className="w-3.5 h-3.5" /> Reactivar
                         </button>
@@ -3471,18 +3471,18 @@ export function OwnerPanelPage() {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
             <form
               onSubmit={addStaffMember}
-              className="md:col-span-5 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3 h-fit"
+              className="md:col-span-5 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3 h-fit"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+                <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
                   <Users className="w-4 h-4" /> Barberos / Sillas
                 </h2>
-                <span className="text-[11px] font-semibold text-[#c3baad]">
+                <span className="text-[11px] font-semibold text-[#A1A1AA]">
                   {staffList.filter((s) => s.isActive).length} /{' '}
                   {caps.maxStaff >= 900 ? '∞' : caps.maxStaff}
                 </span>
               </div>
-              <p className="text-xs text-[#c3baad]">
+              <p className="text-xs text-[#A1A1AA]">
                 Cada silla secundaria puede iniciar sesión por PIN en{' '}
                 <Link
                   to={`/silla?shop=${overview.shop.slug}`}
@@ -3499,11 +3499,11 @@ export function OwnerPanelPage() {
                 value={newStaffName}
                 onChange={(e) => setNewStaffName(e.target.value)}
                 placeholder="Ej. Miguel (Silla 2)"
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] text-[#c3baad] mb-1">
+                  <label className="block text-[11px] text-[#A1A1AA] mb-1">
                     PIN acceso /silla (4-6 díg.)
                   </label>
                   <input
@@ -3511,31 +3511,31 @@ export function OwnerPanelPage() {
                     value={newStaffPin}
                     onChange={(e) => setNewStaffPin(e.target.value)}
                     placeholder="1234"
-                    className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-xs bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                    className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-xs bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#c3baad] mb-1">Comisión (%)</label>
+                  <label className="block text-[11px] text-[#A1A1AA] mb-1">Comisión (%)</label>
                   <input
                     type="number"
                     min={0}
                     max={100}
                     value={newStaffComm}
                     onChange={(e) => setNewStaffComm(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-xs font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                    className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-xs font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                   />
                 </div>
               </div>
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-bold"
+                className="w-full py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-bold"
               >
                 + Agregar silla / barbero
               </button>
             </form>
 
-            <div className="md:col-span-7 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#F5F2ED]">Equipo configurado</h2>
+            <div className="md:col-span-7 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3">
+              <h2 className="text-sm font-bold text-[#FFFFFF]">Equipo configurado</h2>
               <div className="space-y-2 text-xs">
                 {staffList.map((st) => {
                   const isRevealed = Boolean(revealedPins[st.id]);
@@ -3543,11 +3543,11 @@ export function OwnerPanelPage() {
                   return (
                     <div
                       key={st.id}
-                      className="p-3 rounded-xl border border-[#504d46] flex items-center justify-between gap-2"
+                      className="p-3 rounded-xl border border-[#2C2C35] flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0 space-y-1">
-                        <div className="font-bold text-[#F5F2ED]">{st.displayName}</div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#c3baad]">
+                        <div className="font-bold text-[#FFFFFF]">{st.displayName}</div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#A1A1AA]">
                           {st.isOwnerChair ? (
                             <span>Silla Titular</span>
                           ) : (
@@ -3562,7 +3562,7 @@ export function OwnerPanelPage() {
                                     onClick={() => toggleRevealPin(st.id)}
                                     aria-label={isRevealed ? 'Ocultar PIN' : 'Mostrar PIN'}
                                     title={isRevealed ? 'Ocultar PIN' : 'Mostrar PIN'}
-                                    className="p-1 rounded-md text-[#c3baad] hover:text-[#F5F2ED] hover:bg-[#484036]/60"
+                                    className="p-1 rounded-md text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#1E1E24]/60"
                                   >
                                     {isRevealed ? (
                                       <EyeOff className="w-3.5 h-3.5" />
@@ -3575,7 +3575,7 @@ export function OwnerPanelPage() {
                                     onClick={() => copyStaffPin(st.id, st.pinCode)}
                                     aria-label="Copiar PIN"
                                     title="Copiar PIN"
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-[#c3baad] hover:text-[#F5F2ED] hover:bg-[#484036]/60"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#1E1E24]/60"
                                   >
                                     <Copy className="w-3 h-3" />
                                     {copiedPinId === st.id ? 'Copiado' : 'Copiar'}
@@ -3603,7 +3603,7 @@ export function OwnerPanelPage() {
                           }
                           aria-label={`Editar ${st.displayName}`}
                           title="Editar silla"
-                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#c3baad] hover:text-[#F5F2ED] hover:bg-[#484036]/60"
+                          className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#1E1E24]/60"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -3613,7 +3613,7 @@ export function OwnerPanelPage() {
                             onClick={() => void deleteStaffMember(st.id)}
                             aria-label={`Eliminar ${st.displayName}`}
                             title="Pausar/eliminar silla"
-                            className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#c3baad]/70 hover:text-red-300 hover:bg-red-950"
+                            className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#A1A1AA]/70 hover:text-red-300 hover:bg-red-950"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -3625,8 +3625,8 @@ export function OwnerPanelPage() {
               </div>
 
               {blockedPhones.length > 0 && (
-                <div className="pt-3 border-t border-[#504d46]/50 space-y-2 text-xs">
-                  <div className="font-bold text-[#c3baad]">Teléfonos bloqueados anti-spam</div>
+                <div className="pt-3 border-t border-[#2C2C35]/50 space-y-2 text-xs">
+                  <div className="font-bold text-[#A1A1AA]">Teléfonos bloqueados anti-spam</div>
                   {blockedPhones.map((bp) => (
                     <div
                       key={bp.phone}
@@ -3648,13 +3648,13 @@ export function OwnerPanelPage() {
           </div>
 
           {/* 3-Tier Plan Comparison */}
-          <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-4">
+          <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+              <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
                 <Crown className="w-4 h-4 text-amber-300" /> Planes Kortea GDL ($0 / $50 / $150 MXN)
               </h2>
               {overview.shop.planExpiresAt && (
-                <span className="text-xs text-[#c3baad]">
+                <span className="text-xs text-[#A1A1AA]">
                   Vigencia actual hasta: <strong>{overview.shop.planExpiresAt}</strong>
                 </span>
               )}
@@ -3711,15 +3711,15 @@ export function OwnerPanelPage() {
                     key={card.tier}
                     className={`p-4 rounded-2xl border space-y-3 flex flex-col justify-between ${
                       isCurrent
-                        ? 'border-[#c3baad] bg-[#484036] text-[#F5F2ED]'
-                        : 'border-[#504d46] bg-[#121310] text-[#F5F2ED]'
+                        ? 'border-[#A1A1AA] bg-[#1E1E24] text-[#FFFFFF]'
+                        : 'border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF]'
                     }`}
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm">{card.title}</span>
                         {isCurrent && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#694a37] text-[#F5F2ED] text-[10px] font-bold shrink-0">
+                          <span className="px-2 py-0.5 rounded-full bg-[#DC2626] text-[#FFFFFF] text-[10px] font-bold shrink-0">
                             Tu plan actual
                           </span>
                         )}
@@ -3735,12 +3735,12 @@ export function OwnerPanelPage() {
                     </div>
 
                     {isCurrent && (
-                      <div className="text-center py-2 px-3 rounded-xl bg-[#121310]/60 text-[#c3baad] font-bold">
+                      <div className="text-center py-2 px-3 rounded-xl bg-[#0A0A0C]/60 text-[#A1A1AA] font-bold">
                         ✓ Tu plan actual
                       </div>
                     )}
                     {isIncluded && (
-                      <div className="text-center py-2 px-3 rounded-xl bg-[#484036]/60 text-[#c3baad] font-semibold">
+                      <div className="text-center py-2 px-3 rounded-xl bg-[#1E1E24]/60 text-[#A1A1AA] font-semibold">
                         {overview.shop.planTier === 'PRO'
                           ? 'Incluido en tu Plan Pro'
                           : 'Incluido en tu Plan Básico'}
@@ -3751,7 +3751,7 @@ export function OwnerPanelPage() {
                         href={`https://wa.me/5213314001122?text=${encodeURIComponent(card.speiText)}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="block text-center py-2 px-3 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] font-bold"
+                        className="block text-center py-2 px-3 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] font-bold"
                       >
                         Activar por transferencia SPEI →
                       </a>
@@ -3766,13 +3766,13 @@ export function OwnerPanelPage() {
 
       {/* TAB 6: SCHEDULES */}
       {tab === 'SCHEDULES' && (
-        <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-4">
+        <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="text-sm font-bold text-[#F5F2ED]">Horarios habituales de la semana</h2>
+            <h2 className="text-sm font-bold text-[#FFFFFF]">Horarios habituales de la semana</h2>
             <button
               type="button"
               onClick={saveSchedules}
-              className="px-4 py-2 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-semibold"
             >
               Guardar cambios
             </button>
@@ -3783,7 +3783,7 @@ export function OwnerPanelPage() {
               return (
                 <div
                   key={sc.day_of_week}
-                  className="p-3 rounded-xl border border-[#504d46] space-y-2.5 text-xs"
+                  className="p-3 rounded-xl border border-[#2C2C35] space-y-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-[140px]">
@@ -3795,18 +3795,18 @@ export function OwnerPanelPage() {
                           next[idx] = { ...sc, is_closed: !e.target.checked };
                           setSchedules(next);
                         }}
-                        className="w-4 h-4 accent-[#694a37]"
+                        className="w-4 h-4 accent-[#DC2626]"
                       />
-                      <span className="font-bold text-[#F5F2ED]">
+                      <span className="font-bold text-[#FFFFFF]">
                         {DAY_NAMES_ES[sc.day_of_week]}
                       </span>
                     </div>
 
                     {sc.is_closed ? (
-                      <span className="text-[#c3baad]/70 font-medium">Cerrado este día</span>
+                      <span className="text-[#A1A1AA]/70 font-medium">Cerrado este día</span>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="text-[#c3baad]">Abre:</label>
+                        <label className="text-[#A1A1AA]">Abre:</label>
                         <input
                           type="time"
                           value={sc.open_time}
@@ -3815,9 +3815,9 @@ export function OwnerPanelPage() {
                             next[idx] = { ...sc, open_time: e.target.value };
                             setSchedules(next);
                           }}
-                          className="px-2 py-1 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                          className="px-2 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                         />
-                        <label className="text-[#c3baad]">Cierra:</label>
+                        <label className="text-[#A1A1AA]">Cierra:</label>
                         <input
                           type="time"
                           value={sc.close_time}
@@ -3826,15 +3826,15 @@ export function OwnerPanelPage() {
                             next[idx] = { ...sc, close_time: e.target.value };
                             setSchedules(next);
                           }}
-                          className="px-2 py-1 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                          className="px-2 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                         />
                       </div>
                     )}
                   </div>
 
                   {!sc.is_closed && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#504d46]/50">
-                      <label className="inline-flex items-center gap-2 text-[#c3baad] font-medium cursor-pointer">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2C2C35]/50">
+                      <label className="inline-flex items-center gap-2 text-[#A1A1AA] font-medium cursor-pointer">
                         <input
                           type="checkbox"
                           checked={hasBreak}
@@ -3847,14 +3847,14 @@ export function OwnerPanelPage() {
                             };
                             setSchedules(next);
                           }}
-                          className="w-4 h-4 accent-[#694a37]"
+                          className="w-4 h-4 accent-[#DC2626]"
                         />
                         Hora de comida / descanso
                       </label>
 
                       {hasBreak && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="text-[#c3baad]">Comida:</label>
+                          <label className="text-[#A1A1AA]">Comida:</label>
                           <input
                             type="time"
                             value={sc.break_start || '14:00'}
@@ -3863,9 +3863,9 @@ export function OwnerPanelPage() {
                               next[idx] = { ...sc, break_start: e.target.value };
                               setSchedules(next);
                             }}
-                            className="px-2 py-1 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                            className="px-2 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                           />
-                          <span className="text-[#c3baad]/70">a</span>
+                          <span className="text-[#A1A1AA]/70">a</span>
                           <input
                             type="time"
                             value={sc.break_end || '15:00'}
@@ -3874,7 +3874,7 @@ export function OwnerPanelPage() {
                               next[idx] = { ...sc, break_end: e.target.value };
                               setSchedules(next);
                             }}
-                            className="px-2 py-1 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                            className="px-2 py-1 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                           />
                         </div>
                       )}
@@ -3891,49 +3891,49 @@ export function OwnerPanelPage() {
       {tab === 'QR' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
           <div className="md:col-span-5 space-y-5">
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-4 text-center">
-              <h2 className="text-sm font-bold text-[#F5F2ED]">Tu Código QR para el Espejo</h2>
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-4 text-center">
+              <h2 className="text-sm font-bold text-[#FFFFFF]">Tu Código QR para el Espejo</h2>
               <img
                 src={pngQrDataUrl || overview.qr.qrDataUrl}
                 alt="Código QR Kortea"
-                className="w-48 h-48 mx-auto rounded-xl border border-[#504d46] p-2 bg-white"
+                className="w-48 h-48 mx-auto rounded-xl border border-[#2C2C35] p-2 bg-white"
               />
-              <div className="text-xs space-y-1 text-[#c3baad]">
+              <div className="text-xs space-y-1 text-[#A1A1AA]">
                 {overview.qr.code && (
                   <div>
                     Sticker asignado: <strong>#{overview.qr.code}</strong> • Escaneos:{' '}
                     <strong>{overview.qr.scansCount}</strong>
                   </div>
                 )}
-                <div className="font-mono text-[11px] bg-[#121310] p-2 rounded-lg break-all border border-[#504d46]">
+                <div className="font-mono text-[11px] bg-[#0A0A0C] p-2 rounded-lg break-all border border-[#2C2C35]">
                   {overview.qr.publicUrl}
                 </div>
               </div>
               <a
                 href={pngQrDataUrl || overview.qr.qrDataUrl}
                 download={`kortea-qr-${overview.shop.slug}.${pngQrDataUrl ? 'png' : 'svg'}`}
-                className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-semibold"
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-semibold"
               >
                 <Download className="w-3.5 h-3.5" /> Descargar imagen QR para imprimir
               </a>
             </div>
 
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3">
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+                <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
                   <Send className="w-4 h-4 text-sky-300" /> Bot de Telegram
                 </h2>
                 <span
                   className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
                     overview.shop.telegramConnected
                       ? 'bg-emerald-950/60 text-emerald-300'
-                      : 'bg-[#484036]/50 text-[#c3baad]'
+                      : 'bg-[#1E1E24]/50 text-[#A1A1AA]'
                   }`}
                 >
                   {overview.shop.telegramConnected ? 'Conectado' : 'Sin conectar'}
                 </span>
               </div>
-              <p className="text-xs text-[#c3baad]">
+              <p className="text-xs text-[#A1A1AA]">
                 Recibe nuevas citas al instante con botones para <strong>Aceptar</strong>,{' '}
                 <strong>Mover +30 min</strong> o <strong>Rechazar</strong> sin abrir el navegador.
               </p>
@@ -3944,7 +3944,7 @@ export function OwnerPanelPage() {
                     type="button"
                     disabled={tgBusy}
                     onClick={connectTelegram}
-                    className="flex-1 py-2 px-3 rounded-xl border border-[#504d46] text-xs font-semibold text-[#c3baad] hover:bg-[#484036]/40"
+                    className="flex-1 py-2 px-3 rounded-xl border border-[#2C2C35] text-xs font-semibold text-[#A1A1AA] hover:bg-[#1E1E24]/40"
                   >
                     Re-vincular otro chat
                   </button>
@@ -3962,15 +3962,15 @@ export function OwnerPanelPage() {
                   type="button"
                   disabled={tgBusy}
                   onClick={connectTelegram}
-                  className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-[#F5F2ED] text-xs font-semibold disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-[#FFFFFF] text-xs font-semibold disabled:opacity-60"
                 >
                   <Send className="w-3.5 h-3.5" />{' '}
                   {tgBusy ? 'Generando enlace...' : 'Conectar Telegram en 1 clic'}
                 </button>
               )}
 
-              <div className="p-3 rounded-xl bg-[#121310] border border-[#504d46] text-[11px] text-[#c3baad] space-y-1">
-                <div className="font-bold text-[#F5F2ED]">Comandos rápidos en el chat:</div>
+              <div className="p-3 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-[11px] text-[#A1A1AA] space-y-1">
+                <div className="font-bold text-[#FFFFFF]">Comandos rápidos en el chat:</div>
                 <div>
                   <code>/hoy</code> • Agenda del día
                 </div>
@@ -3990,22 +3990,22 @@ export function OwnerPanelPage() {
             </div>
 
             {/* Web Push VAPID Card */}
-            <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3">
+            <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-bold text-[#F5F2ED] flex items-center gap-1.5">
+                <div className="text-sm font-bold text-[#FFFFFF] flex items-center gap-1.5">
                   <Bell className="w-4 h-4 text-amber-300" /> Alertas Push en Vivo
                 </div>
                 <span
                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                     pushSubscribed
                       ? 'bg-emerald-950/60 text-emerald-300'
-                      : 'bg-[#484036]/50 text-[#c3baad]'
+                      : 'bg-[#1E1E24]/50 text-[#A1A1AA]'
                   }`}
                 >
                   {pushSubscribed ? 'Activas' : 'Inactivas'}
                 </span>
               </div>
-              <p className="text-xs text-[#c3baad]">
+              <p className="text-xs text-[#A1A1AA]">
                 Recibe notificaciones instantáneas gratis en tu celular o navegador cada vez que un
                 cliente pida cita, aunque no tengas abierta la app.
               </p>
@@ -4017,7 +4017,7 @@ export function OwnerPanelPage() {
                         type="button"
                         disabled={pushBusy}
                         onClick={() => void testOwnerPush()}
-                        className="flex-1 py-2 px-3 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-semibold disabled:opacity-60"
+                        className="flex-1 py-2 px-3 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-semibold disabled:opacity-60"
                       >
                         {pushBusy ? 'Enviando...' : 'Probar notificación'}
                       </button>
@@ -4035,7 +4035,7 @@ export function OwnerPanelPage() {
                       type="button"
                       disabled={pushBusy}
                       onClick={() => void enableOwnerPush()}
-                      className="w-full py-2.5 px-3 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                      className="w-full py-2.5 px-3 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                     >
                       <Bell className="w-3.5 h-3.5" />
                       {pushBusy ? 'Activando...' : 'Activar notificaciones en este dispositivo'}
@@ -4043,7 +4043,7 @@ export function OwnerPanelPage() {
                   )}
                 </div>
               ) : (
-                <div className="text-[11px] text-[#c3baad] bg-[#121310] border border-[#504d46] rounded-xl p-2.5">
+                <div className="text-[11px] text-[#A1A1AA] bg-[#0A0A0C] border border-[#2C2C35] rounded-xl p-2.5">
                   Instala Kortea en tu pantalla de inicio (Android Chrome o Safari iOS 16.4+) para
                   activar alertas push en segundo plano.
                 </div>
@@ -4053,29 +4053,29 @@ export function OwnerPanelPage() {
 
           <form
             onSubmit={saveProfile}
-            className="md:col-span-7 bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 space-y-3"
+            className="md:col-span-7 bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 space-y-3"
           >
-            <h2 className="text-sm font-bold text-[#F5F2ED]">Datos del negocio</h2>
-            <div className="p-3 rounded-xl bg-[#121310] border border-[#504d46] space-y-2.5">
-              <div className="text-xs font-bold text-[#F5F2ED]">Logo del negocio</div>
+            <h2 className="text-sm font-bold text-[#FFFFFF]">Datos del negocio</h2>
+            <div className="p-3 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] space-y-2.5">
+              <div className="text-xs font-bold text-[#FFFFFF]">Logo del negocio</div>
               <div className="flex flex-wrap items-center gap-3.5">
                 {profLogoUrl ? (
                   <img
                     src={profLogoUrl}
                     alt={`Logo de ${profName || overview.shop.name}`}
-                    className="w-20 h-20 rounded-xl object-cover border border-[#504d46] bg-[#1B1916] shrink-0"
+                    className="w-20 h-20 rounded-xl object-cover border border-[#2C2C35] bg-[#141418] shrink-0"
                   />
                 ) : (
                   <div
                     aria-hidden="true"
-                    className="w-20 h-20 rounded-xl border border-[#504d46] bg-[#484036] text-[#F5F2ED] font-display font-extrabold text-xl flex items-center justify-center shrink-0 tracking-wide"
+                    className="w-20 h-20 rounded-xl border border-[#2C2C35] bg-[#1E1E24] text-[#FFFFFF] font-display font-extrabold text-xl flex items-center justify-center shrink-0 tracking-wide"
                   >
                     {getShopInitials(profName || overview.shop.name)}
                   </div>
                 )}
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-semibold cursor-pointer transition">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-semibold cursor-pointer transition">
                       <Upload className="w-3.5 h-3.5" />
                       <span>
                         {logoUploading
@@ -4107,13 +4107,13 @@ export function OwnerPanelPage() {
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] text-[#c3baad]">1:1 .webp &lt;80 KB automático</div>
+                  <div className="text-[11px] text-[#A1A1AA]">1:1 .webp &lt;80 KB automático</div>
                 </div>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                   Nombre público
                 </label>
                 <input
@@ -4121,15 +4121,15 @@ export function OwnerPanelPage() {
                   required
                   value={profName}
                   onChange={(e) => setProfName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">Giro</label>
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Giro</label>
                 <select
                   value={profCategory}
                   onChange={(e) => setProfCategory(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   <option value="BARBERSHOP">Barbería</option>
                   <option value="SALON">Estética / Salón</option>
@@ -4139,7 +4139,7 @@ export function OwnerPanelPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">Municipio</label>
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Municipio</label>
                 <select
                   value={profMunicipality}
                   onChange={(e) => {
@@ -4149,7 +4149,7 @@ export function OwnerPanelPage() {
                       '';
                     setProfNeighborhood(first);
                   }}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   {ZMG_ZONES.map((z) => (
                     <option key={z.municipality} value={z.municipality}>
@@ -4159,11 +4159,11 @@ export function OwnerPanelPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">Colonia</label>
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Colonia</label>
                 <select
                   value={profNeighborhood}
                   onChange={(e) => setProfNeighborhood(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   {neighborhoods.map((n) => (
                     <option key={n} value={n}>
@@ -4174,24 +4174,24 @@ export function OwnerPanelPage() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#c3baad] mb-1">Dirección</label>
+              <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Dirección</label>
               <input
                 type="text"
                 value={profAddress}
                 onChange={(e) => setProfAddress(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
             </div>
-            <div className="space-y-2 p-3 rounded-xl bg-[#121310] border border-[#504d46]">
+            <div className="space-y-2 p-3 rounded-xl bg-[#0A0A0C] border border-[#2C2C35]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-xs font-bold text-[#F5F2ED]">
+                <label className="block text-xs font-bold text-[#FFFFFF]">
                   Ubicación y Google Maps (para aparecer en “Cerca de mí”)
                 </label>
                 <button
                   type="button"
                   disabled={geoBusy}
                   onClick={captureShopGps}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-[11px] font-semibold disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-[11px] font-semibold disabled:opacity-60"
                 >
                   <Crosshair className="w-3.5 h-3.5 text-amber-400" />
                   {geoBusy ? 'Obteniendo GPS...' : 'Usar mi ubicación GPS aquí'}
@@ -4202,7 +4202,7 @@ export function OwnerPanelPage() {
                 value={profMapsUrl}
                 onChange={(e) => handleMapsUrlChange(e.target.value)}
                 placeholder="Pega enlace de Google Maps (ej. https://maps.google.com/?q=20.67,-103.36)"
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#121310] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
               {profLat !== null && profLng !== null ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300 bg-emerald-950/60 border border-emerald-700/60 px-2.5 py-1.5 rounded-lg">
@@ -4216,13 +4216,13 @@ export function OwnerPanelPage() {
                       setProfLat(null);
                       setProfLng(null);
                     }}
-                    className="text-[#c3baad] hover:text-red-300 underline"
+                    className="text-[#A1A1AA] hover:text-red-300 underline"
                   >
                     Limpiar GPS
                   </button>
                 </div>
               ) : (
-                <div className="text-[11px] text-[#c3baad]">
+                <div className="text-[11px] text-[#A1A1AA]">
                   Al presionar el botón GPS en tu local o pegar un enlace completo de Google Maps,
                   extraemos tus coordenadas automáticamente sin costo.
                 </div>
@@ -4230,22 +4230,22 @@ export function OwnerPanelPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">WhatsApp</label>
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">WhatsApp</label>
                 <input
                   type="tel"
                   value={profPhone}
                   onChange={(e) => setProfPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                   Intervalo de bloques
                 </label>
                 <select
                   value={profSlotInterval}
                   onChange={(e) => setProfSlotInterval(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 >
                   <option value={15}>Cada 15 minutos</option>
                   <option value={30}>Cada 30 minutos</option>
@@ -4253,7 +4253,7 @@ export function OwnerPanelPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#c3baad] mb-1">
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                   Meta diaria Caja ($ MXN)
                 </label>
                 <input
@@ -4263,36 +4263,36 @@ export function OwnerPanelPage() {
                   step={50}
                   value={profDailyGoal}
                   onChange={(e) => setProfDailyGoal(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#c3baad] mb-1">
+              <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
                 Descripción breve
               </label>
               <textarea
                 rows={2}
                 value={profDesc}
                 onChange={(e) => setProfDesc(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
             </div>
 
             {/* Galería de trabajos (Básico y Pro) */}
-            <div className="p-3.5 rounded-xl bg-[#121310] border border-[#504d46] space-y-2.5 text-xs">
+            <div className="p-3.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div>
-                  <div className="font-bold text-[#F5F2ED]">
+                  <div className="font-bold text-[#FFFFFF]">
                     Galería de trabajos ({profGalleryUrls.length}/6)
                   </div>
-                  <p className="text-[11px] text-[#c3baad]">
+                  <p className="text-[11px] text-[#A1A1AA]">
                     Muestra tus mejores cortes o peinados en tu perfil público (se comprimen a .webp
                     automáticamente).
                   </p>
                 </div>
                 {overview.shop.planTier !== 'FREE' && profGalleryUrls.length < 6 && (
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-[11px] font-semibold cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-[11px] font-semibold cursor-pointer">
                     <Upload className="w-3.5 h-3.5 text-amber-400" />
                     {galleryUploading ? 'Subiendo...' : 'Subir foto'}
                     <input
@@ -4319,7 +4319,7 @@ export function OwnerPanelPage() {
                   </span>
                 </div>
               ) : profGalleryUrls.length === 0 ? (
-                <div className="text-[11px] text-[#c3baad] bg-[#1B1916] border border-dashed border-[#504d46] rounded-lg p-3 text-center">
+                <div className="text-[11px] text-[#A1A1AA] bg-[#141418] border border-dashed border-[#2C2C35] rounded-lg p-3 text-center">
                   Aún no subes fotos de trabajos. Agrega hasta 6 fotos para aumentar tus reservas.
                 </div>
               ) : (
@@ -4327,7 +4327,7 @@ export function OwnerPanelPage() {
                   {profGalleryUrls.map((url, idx) => (
                     <div
                       key={url}
-                      className="relative aspect-square rounded-lg overflow-hidden border border-[#504d46] bg-[#1B1916] group"
+                      className="relative aspect-square rounded-lg overflow-hidden border border-[#2C2C35] bg-[#141418] group"
                     >
                       <img
                         src={url}
@@ -4339,7 +4339,7 @@ export function OwnerPanelPage() {
                         disabled={galleryUploading}
                         onClick={() => void removeGalleryPhoto(url)}
                         title="Eliminar foto"
-                        className="absolute top-1 right-1 p-1 rounded-md bg-black/70 text-[#F5F2ED] hover:bg-red-500 transition"
+                        className="absolute top-1 right-1 p-1 rounded-md bg-black/70 text-[#FFFFFF] hover:bg-red-500 transition"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -4349,26 +4349,26 @@ export function OwnerPanelPage() {
               )}
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#121310] border border-[#504d46] space-y-2.5 text-xs">
+            <div className="p-3.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] space-y-2.5 text-xs">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span className="font-bold text-[#F5F2ED]">
+                <span className="font-bold text-[#FFFFFF]">
                   Tarjeta de Lealtad para clientes (Opcional)
                 </span>
                 <input
                   type="checkbox"
                   checked={profLoyaltyEnabled}
                   onChange={(e) => setProfLoyaltyEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-[#694a37]"
+                  className="w-4 h-4 accent-[#DC2626]"
                 />
               </label>
-              <p className="text-[#c3baad]">
+              <p className="text-[#A1A1AA]">
                 Si la activas, tus clientes verán una tarjeta de sellos en "Mis Citas". Si la dejas
                 apagada, solo tú verás cuántas veces han venido.
               </p>
               {profLoyaltyEnabled && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   <div>
-                    <label className="block font-medium text-[#c3baad] mb-1">
+                    <label className="block font-medium text-[#A1A1AA] mb-1">
                       Cortes para premio
                     </label>
                     <input
@@ -4377,11 +4377,11 @@ export function OwnerPanelPage() {
                       max={30}
                       value={profLoyaltyTarget}
                       onChange={(e) => setProfLoyaltyTarget(Number(e.target.value))}
-                      className="w-full px-3 py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-[#c3baad] mb-1">
+                    <label className="block font-medium text-[#A1A1AA] mb-1">
                       Beneficio / Premio
                     </label>
                     <input
@@ -4389,7 +4389,7 @@ export function OwnerPanelPage() {
                       value={profLoyaltyReward}
                       onChange={(e) => setProfLoyaltyReward(e.target.value)}
                       placeholder="Ej. 10° corte gratis"
-                      className="w-full px-3 py-1.5 rounded-lg border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                     />
                   </div>
                 </div>
@@ -4398,7 +4398,7 @@ export function OwnerPanelPage() {
 
             <button
               type="submit"
-              className="px-4 py-2.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-semibold"
+              className="px-4 py-2.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-semibold"
             >
               Guardar perfil
             </button>
@@ -4415,43 +4415,43 @@ export function OwnerPanelPage() {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={saveEditedService}
-            className="w-full md:max-w-md bg-[#1B1916] border border-[#504d46] rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
+            className="w-full md:max-w-md bg-[#141418] border border-[#2C2C35] rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
           >
-            <div className="md:hidden w-10 h-1 bg-[#504d46] rounded-full mx-auto mb-1" />
+            <div className="md:hidden w-10 h-1 bg-[#2C2C35] rounded-full mx-auto mb-1" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#F5F2ED]">Editar servicio</h3>
+              <h3 className="text-sm font-bold text-[#FFFFFF]">Editar servicio</h3>
               <button
                 type="button"
                 onClick={() => setEditingSvc(null)}
                 aria-label="Cerrar"
-                className="p-1.5 rounded-lg text-[#c3baad] hover:bg-[#484036]/60"
+                className="p-1.5 rounded-lg text-[#A1A1AA] hover:bg-[#1E1E24]/60"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label className="block font-medium text-[#c3baad] mb-1">Nombre</label>
+              <label className="block font-medium text-[#A1A1AA] mb-1">Nombre</label>
               <input
                 type="text"
                 required
                 value={editingSvc.name}
                 onChange={(e) => setEditingSvc({ ...editingSvc, name: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
             </div>
             <div>
-              <label className="block font-medium text-[#c3baad] mb-1">Descripción (opcional)</label>
+              <label className="block font-medium text-[#A1A1AA] mb-1">Descripción (opcional)</label>
               <input
                 type="text"
                 value={editingSvc.description}
                 onChange={(e) => setEditingSvc({ ...editingSvc, description: e.target.value })}
                 placeholder="Ej. Incluye toalla caliente y navaja"
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block font-medium text-[#c3baad] mb-1">Duración (min)</label>
+                <label className="block font-medium text-[#A1A1AA] mb-1">Duración (min)</label>
                 <input
                   type="number"
                   required
@@ -4461,7 +4461,7 @@ export function OwnerPanelPage() {
                   onChange={(e) =>
                     setEditingSvc({ ...editingSvc, durationMin: Number(e.target.value) })
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
                 <div className="flex flex-wrap gap-1 mt-1.5">
                   {[15, 30, 45, 60, 90].map((m) => (
@@ -4471,8 +4471,8 @@ export function OwnerPanelPage() {
                       onClick={() => setEditingSvc({ ...editingSvc, durationMin: m })}
                       className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
                         editingSvc.durationMin === m
-                          ? 'bg-[#694a37] text-[#F5F2ED] border-[#694a37]'
-                          : 'bg-[#121310] text-[#c3baad] border-[#504d46]'
+                          ? 'bg-[#DC2626] text-[#FFFFFF] border-[#DC2626]'
+                          : 'bg-[#0A0A0C] text-[#A1A1AA] border-[#2C2C35]'
                       }`}
                     >
                       {m}m
@@ -4481,7 +4481,7 @@ export function OwnerPanelPage() {
                 </div>
               </div>
               <div>
-                <label className="block font-medium text-[#c3baad] mb-1">Precio (MXN)</label>
+                <label className="block font-medium text-[#A1A1AA] mb-1">Precio (MXN)</label>
                 <input
                   type="number"
                   required
@@ -4491,30 +4491,30 @@ export function OwnerPanelPage() {
                   onChange={(e) =>
                     setEditingSvc({ ...editingSvc, priceMxn: Number(e.target.value) })
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-[#c3baad] font-medium cursor-pointer pt-1">
+            <label className="flex items-center gap-2 text-[#A1A1AA] font-medium cursor-pointer pt-1">
               <input
                 type="checkbox"
                 checked={editingSvc.isActive}
                 onChange={(e) => setEditingSvc({ ...editingSvc, isActive: e.target.checked })}
-                className="w-4 h-4 accent-[#694a37]"
+                className="w-4 h-4 accent-[#DC2626]"
               />
               Visible al público en mi perfil
             </label>
             <div className="flex gap-2 pt-1">
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] font-bold"
+                className="flex-1 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] font-bold"
               >
                 Guardar cambios
               </button>
               <button
                 type="button"
                 onClick={() => setEditingSvc(null)}
-                className="px-4 py-2.5 rounded-xl border border-[#504d46] text-[#c3baad] font-semibold"
+                className="px-4 py-2.5 rounded-xl border border-[#2C2C35] text-[#A1A1AA] font-semibold"
               >
                 Cancelar
               </button>
@@ -4532,33 +4532,33 @@ export function OwnerPanelPage() {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={saveEditedStaff}
-            className="w-full md:max-w-md bg-[#1B1916] border border-[#504d46] rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
+            className="w-full md:max-w-md bg-[#141418] border border-[#2C2C35] rounded-t-3xl md:rounded-2xl p-5 pb-7 md:pb-5 shadow-2xl space-y-3 text-xs kortea-mobile-sheet"
           >
-            <div className="md:hidden w-10 h-1 bg-[#504d46] rounded-full mx-auto mb-1" />
+            <div className="md:hidden w-10 h-1 bg-[#2C2C35] rounded-full mx-auto mb-1" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#F5F2ED]">Editar silla / barbero</h3>
+              <h3 className="text-sm font-bold text-[#FFFFFF]">Editar silla / barbero</h3>
               <button
                 type="button"
                 onClick={() => setEditingStaff(null)}
                 aria-label="Cerrar"
-                className="p-1.5 rounded-lg text-[#c3baad] hover:bg-[#484036]/60"
+                className="p-1.5 rounded-lg text-[#A1A1AA] hover:bg-[#1E1E24]/60"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label className="block font-medium text-[#c3baad] mb-1">Nombre visible</label>
+              <label className="block font-medium text-[#A1A1AA] mb-1">Nombre visible</label>
               <input
                 type="text"
                 required
                 value={editingStaff.displayName}
                 onChange={(e) => setEditingStaff({ ...editingStaff, displayName: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block font-medium text-[#c3baad] mb-1">Comisión (%)</label>
+                <label className="block font-medium text-[#A1A1AA] mb-1">Comisión (%)</label>
                 <input
                   type="number"
                   required
@@ -4568,12 +4568,12 @@ export function OwnerPanelPage() {
                   onChange={(e) =>
                     setEditingStaff({ ...editingStaff, commissionPct: Number(e.target.value) })
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm font-bold bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                  className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm font-bold bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                 />
               </div>
               {!editingStaff.isOwnerChair && (
                 <div>
-                  <label className="block font-medium text-[#c3baad] mb-1">
+                  <label className="block font-medium text-[#A1A1AA] mb-1">
                     PIN /silla (4-6 díg.)
                   </label>
                   <input
@@ -4583,18 +4583,18 @@ export function OwnerPanelPage() {
                     value={editingStaff.pinCode}
                     onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value })}
                     placeholder="Ej. 1234"
-                    className="w-full px-3 py-2 rounded-xl border border-[#504d46] text-sm font-mono bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60"
+                    className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] text-sm font-mono bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60"
                   />
                 </div>
               )}
             </div>
             {!editingStaff.isOwnerChair && (
-              <label className="flex items-center gap-2 text-[#c3baad] font-medium cursor-pointer pt-1">
+              <label className="flex items-center gap-2 text-[#A1A1AA] font-medium cursor-pointer pt-1">
                 <input
                   type="checkbox"
                   checked={editingStaff.isActive}
                   onChange={(e) => setEditingStaff({ ...editingStaff, isActive: e.target.checked })}
-                  className="w-4 h-4 accent-[#694a37]"
+                  className="w-4 h-4 accent-[#DC2626]"
                 />
                 Silla activa en agenda
               </label>
@@ -4602,14 +4602,14 @@ export function OwnerPanelPage() {
             <div className="flex gap-2 pt-1">
               <button
                 type="submit"
-                className="flex-1 py-2.5 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] font-bold"
+                className="flex-1 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] font-bold"
               >
                 Guardar cambios
               </button>
               <button
                 type="button"
                 onClick={() => setEditingStaff(null)}
-                className="px-4 py-2.5 rounded-xl border border-[#504d46] text-[#c3baad] font-semibold"
+                className="px-4 py-2.5 rounded-xl border border-[#2C2C35] text-[#A1A1AA] font-semibold"
               >
                 Cancelar
               </button>

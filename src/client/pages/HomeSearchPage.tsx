@@ -151,15 +151,15 @@ export function HomeSearchPage() {
   return (
     <div className="space-y-6">
       {/* Hero & Minimalist Search Bar */}
-      <section className="rounded-2xl bg-[#1B1916] text-[#F5F2ED] p-5 sm:p-7 shadow-md border border-[#504d46] space-y-4">
+      <section className="rounded-2xl bg-[#141418] text-[#FFFFFF] p-5 sm:p-7 shadow-md border border-[#2C2C35] space-y-4">
         <div className="space-y-1.5 max-w-2xl">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-[#484036] text-[#c3baad] px-2.5 py-1 rounded-full border border-[#504d46]">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-[#1E1E24] text-[#A1A1AA] px-2.5 py-1 rounded-full border border-[#2C2C35]">
             <MapPin className="w-3.5 h-3.5" /> Zona Metropolitana de Guadalajara
           </span>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#F5F2ED]">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
             Encuentra tu barbería o estética y aparta horario en segundos
           </h1>
-          <p className="text-sm text-[#c3baad]">
+          <p className="text-sm text-[#A1A1AA]">
             Sin descargar aplicaciones ni esperar horas en WhatsApp. Elige día, manda tu solicitud y
             el barbero o estilista te confirma directo.
           </p>
@@ -168,13 +168,13 @@ export function HomeSearchPage() {
         {/* Single Clean Row: Search Input + Filtros + Cerca de mí */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
           <div className="flex-1 min-w-0 relative">
-            <Search className="w-4 h-4 text-[#c3baad] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#A1A1AA] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Nombre o colonia (ej. Chapultepec)"
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
             />
           </div>
 
@@ -185,14 +185,14 @@ export function HomeSearchPage() {
               aria-expanded={filtersOpen}
               className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition ${
                 filtersOpen || activeFiltersCount > 0
-                  ? 'bg-[#484036] border-[#c3baad] text-[#F5F2ED]'
-                  : 'bg-[#121310] border-[#504d46] text-[#F5F2ED] hover:border-[#c3baad]'
+                  ? 'bg-[#1E1E24] border-[#A1A1AA] text-[#FFFFFF]'
+                  : 'bg-[#0A0A0C] border-[#2C2C35] text-[#FFFFFF] hover:border-[#A1A1AA]'
               }`}
             >
-              <SlidersHorizontal className="w-4 h-4 text-[#c3baad]" />
+              <SlidersHorizontal className="w-4 h-4 text-[#A1A1AA]" />
               <span>Filtros</span>
               {activeFiltersCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#694a37] text-[#F5F2ED] text-[11px] font-bold">
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#DC2626] text-[#FFFFFF] text-[11px] font-bold">
                   {activeFiltersCount}
                 </span>
               )}
@@ -204,8 +204,8 @@ export function HomeSearchPage() {
               onClick={handleNearMeClick}
               className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition border ${
                 userCoords
-                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60 hover:bg-emerald-900/60'
-                  : 'bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] border-[#694a37]'
+                  ? 'bg-[#2563EB] hover:bg-[#3B82F6] text-[#FFFFFF] border-[#2563EB]'
+                  : 'bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] border-[#DC2626]'
               }`}
             >
               <Crosshair className="w-4 h-4" />
@@ -222,10 +222,10 @@ export function HomeSearchPage() {
 
         {/* Collapsible Filters Panel */}
         {filtersOpen && (
-          <div className="rounded-xl bg-[#121310] border border-[#504d46] p-4 space-y-3.5">
+          <div className="rounded-xl bg-[#0A0A0C] border border-[#2C2C35] p-4 space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#c3baad] mb-1">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA] mb-1">
                   Municipio
                 </label>
                 <select
@@ -234,7 +234,7 @@ export function HomeSearchPage() {
                     setMunicipality(e.target.value);
                     setNeighborhood('');
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-[#1B1916] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#141418] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
                 >
                   <option value="">Todo Guadalajara (ZMG)</option>
                   {ZMG_ZONES.map((z) => (
@@ -246,13 +246,13 @@ export function HomeSearchPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#c3baad] mb-1">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA] mb-1">
                   Colonia
                 </label>
                 <select
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#1B1916] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#141418] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
                 >
                   <option value="">Todas las colonias</option>
                   {availableNeighborhoods.map((n) => (
@@ -265,7 +265,7 @@ export function HomeSearchPage() {
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#c3baad]">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA]">
                 Giro
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -282,9 +282,9 @@ export function HomeSearchPage() {
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
                       category === pill.id
                         ? pill.id === 'SALON'
-                          ? 'bg-[#c3baad] text-[#121310] border-[#c3baad]'
-                          : 'bg-[#694a37] text-[#F5F2ED] border-[#694a37]'
-                        : 'bg-[#1B1916] text-[#c3baad] border-[#504d46] hover:text-[#F5F2ED] hover:border-[#c3baad]'
+                          ? 'bg-[#A1A1AA] text-[#0A0A0C] border-[#A1A1AA]'
+                          : 'bg-[#DC2626] text-[#FFFFFF] border-[#DC2626]'
+                        : 'bg-[#141418] text-[#A1A1AA] border-[#2C2C35] hover:text-[#FFFFFF] hover:border-[#A1A1AA]'
                     }`}
                   >
                     {pill.label}
@@ -293,14 +293,14 @@ export function HomeSearchPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#504d46]/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#2C2C35]/60">
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-[#F5F2ED] cursor-pointer select-none mr-1">
+                <label className="inline-flex items-center gap-2 text-xs text-[#FFFFFF] cursor-pointer select-none mr-1">
                   <input
                     type="checkbox"
                     checked={openToday}
                     onChange={(e) => setOpenToday(e.target.checked)}
-                    className="rounded accent-[#694a37] w-4 h-4"
+                    className="rounded accent-[#DC2626] w-4 h-4"
                   />
                   Solo con lugares libres hoy
                 </label>
@@ -331,8 +331,8 @@ export function HomeSearchPage() {
                     onClick={chip.toggle}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
                       chip.active
-                        ? 'bg-[#694a37] text-[#F5F2ED] border-[#7D5A44]'
-                        : 'bg-[#1B1916] text-[#c3baad] border-[#504d46] hover:text-[#F5F2ED] hover:border-[#c3baad]'
+                        ? 'bg-[#DC2626] text-[#FFFFFF] border-[#EF4444]'
+                        : 'bg-[#141418] text-[#A1A1AA] border-[#2C2C35] hover:text-[#FFFFFF] hover:border-[#A1A1AA]'
                     }`}
                   >
                     {chip.active ? '✓ ' : ''}
@@ -344,7 +344,7 @@ export function HomeSearchPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED] underline"
+                className="text-xs font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] underline"
               >
                 Limpiar filtros
               </button>
@@ -359,7 +359,7 @@ export function HomeSearchPage() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display text-base font-bold text-[#F5F2ED]">
+            <h2 className="font-display text-base font-bold text-[#FFFFFF]">
               {loading
                 ? 'Buscando locales...'
                 : `${shops.length} negocio${shops.length === 1 ? '' : 's'} disponible${shops.length === 1 ? '' : 's'}`}
@@ -374,7 +374,7 @@ export function HomeSearchPage() {
               </button>
             )}
           </div>
-          <Link to="/registro" className="text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED] hover:underline">
+          <Link to="/registro" className="text-xs font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] hover:underline">
             ¿Tienes barbería o estética? Regístrala gratis →
           </Link>
         </div>
@@ -386,12 +386,12 @@ export function HomeSearchPage() {
         )}
 
         {!loading && shops.length === 0 && (
-          <div className="p-8 rounded-2xl bg-[#1B1916] border border-[#504d46] text-center space-y-2">
-            <Scissors className="w-8 h-8 text-[#c3baad] mx-auto" />
-            <div className="font-semibold text-[#F5F2ED]">
+          <div className="p-8 rounded-2xl bg-[#141418] border border-[#2C2C35] text-center space-y-2">
+            <Scissors className="w-8 h-8 text-[#A1A1AA] mx-auto" />
+            <div className="font-semibold text-[#FFFFFF]">
               No encontramos locales con esos filtros
             </div>
-            <p className="text-sm text-[#c3baad]">
+            <p className="text-sm text-[#A1A1AA]">
               Prueba cambiando la colonia o quitando el filtro de lugares hoy.
             </p>
           </div>
@@ -406,7 +406,7 @@ export function HomeSearchPage() {
               <Link
                 key={shop.id}
                 to={`/${shop.slug}`}
-                className="group block rounded-2xl bg-[#1B1916] border border-[#504d46] hover:border-[#c3baad] p-4 sm:p-5 transition shadow-sm"
+                className="group block rounded-2xl bg-[#141418] border border-[#2C2C35] hover:border-[#A1A1AA] p-4 sm:p-5 transition shadow-sm"
               >
                 <div className="flex items-start gap-3.5">
                   {shop.logoUrl ? (
@@ -414,12 +414,12 @@ export function HomeSearchPage() {
                       src={shop.logoUrl}
                       alt={`Logo de ${shop.name}`}
                       loading="lazy"
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-[#504d46]/60 bg-[#121310]"
+                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-[#2C2C35]/60 bg-[#0A0A0C]"
                     />
                   ) : (
                     <div
                       aria-hidden="true"
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl shrink-0 border border-[#504d46]/60 bg-[#484036] text-[#F5F2ED] flex items-center justify-center font-display font-extrabold text-xl sm:text-2xl tracking-tight"
+                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl shrink-0 border border-[#2C2C35]/60 bg-[#1E1E24] text-[#FFFFFF] flex items-center justify-center font-display font-extrabold text-xl sm:text-2xl tracking-tight"
                     >
                       {getShopInitials(shop.name)}
                     </div>
@@ -431,8 +431,8 @@ export function HomeSearchPage() {
                         <span
                           className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                             isSalon
-                              ? 'bg-[#484036] text-[#c3baad] border-[#504d46]'
-                              : 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                              ? 'bg-[#1E1E24] text-[#A1A1AA] border-[#2C2C35]'
+                              : 'bg-[#2563EB]/20 text-blue-300 border-[#2563EB]/50'
                           }`}
                         >
                           {CATEGORY_LABELS[shop.category] || 'Barbería'}
@@ -443,30 +443,30 @@ export function HomeSearchPage() {
                           </span>
                         )}
                         {distanceLabel && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#484036] text-[#F5F2ED] border border-[#504d46] px-2 py-0.5 rounded-full">
-                            <MapPin className="w-2.5 h-2.5 text-[#c3baad]" /> {distanceLabel}
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#1E1E24] text-[#FFFFFF] border border-[#2C2C35] px-2 py-0.5 rounded-full">
+                            <MapPin className="w-2.5 h-2.5 text-[#A1A1AA]" /> {distanceLabel}
                           </span>
                         )}
                       </div>
-                      <h3 className="font-display font-bold text-base text-[#F5F2ED] group-hover:text-[#c3baad] transition leading-snug">
+                      <h3 className="font-display font-bold text-base text-[#FFFFFF] group-hover:text-[#A1A1AA] transition leading-snug">
                         {shop.name}
                       </h3>
-                      <div className="text-xs text-[#c3baad]">
+                      <div className="text-xs text-[#A1A1AA]">
                         {shop.neighborhood}, {shop.municipality}
                       </div>
-                      <div className="text-xs text-[#c3baad]/80 truncate">{shop.addressLine}</div>
+                      <div className="text-xs text-[#A1A1AA]/80 truncate">{shop.addressLine}</div>
                     </div>
 
                     <div className="text-right shrink-0">
-                      <div className="text-[11px] text-[#c3baad]">Desde</div>
-                      <div className="font-display font-bold text-base text-[#c3baad]">
+                      <div className="text-[11px] text-[#A1A1AA]">Desde</div>
+                      <div className="font-display font-bold text-base text-[#A1A1AA]">
                         ${shop.minPriceMxn}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#504d46]/60 flex items-center justify-between gap-2 text-xs">
+                <div className="mt-4 pt-3 border-t border-[#2C2C35]/60 flex items-center justify-between gap-2 text-xs">
                   {shop.slotsToday > 0 ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
                       <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -478,12 +478,12 @@ export function HomeSearchPage() {
                       <Clock className="w-3.5 h-3.5" /> Cerrado por hoy (agenda mañana)
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[#c3baad]">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[#A1A1AA]">
                       <Clock className="w-3.5 h-3.5" /> Sin lugares hoy • Ver próximos días
                     </span>
                   )}
 
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#F5F2ED] group-hover:text-[#c3baad] group-hover:translate-x-0.5 transition">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#FFFFFF] group-hover:text-[#A1A1AA] group-hover:translate-x-0.5 transition">
                     Ver horarios <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 </div>

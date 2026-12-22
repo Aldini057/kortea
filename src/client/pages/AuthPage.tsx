@@ -99,19 +99,19 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   if (mode === 'login') {
     return (
       <div className="max-w-md mx-auto space-y-4">
-        <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#F5F2ED]">
-            <Sparkles className="w-4 h-4 text-[#c3baad]" /> Entrar a Demostraciones en 1 clic
+        <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#FFFFFF]">
+            <Sparkles className="w-4 h-4 text-[#A1A1AA]" /> Entrar a Demostraciones en 1 clic
           </div>
-          <p className="text-xs text-[#c3baad]">
-            Prueba al instante el <strong className="text-[#F5F2ED]">Plan Pro ($150/mes)</strong> con Mi Tienda, productos en Caja y Sillas, o el <strong className="text-[#F5F2ED]">Plan Gratis ($0)</strong> con banner discreto.
+          <p className="text-xs text-[#A1A1AA]">
+            Prueba al instante el <strong className="text-[#FFFFFF]">Plan Pro ($150/mes)</strong> con Mi Tienda, productos en Caja y Sillas, o el <strong className="text-[#FFFFFF]">Plan Gratis ($0)</strong> con banner discreto.
           </p>
           <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               disabled={loading}
               onClick={() => void loginDemoAccount('demo@kortea.mx')}
-              className="w-full py-2.5 px-3 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-bold transition"
+              className="w-full py-2.5 px-3 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-bold transition"
             >
               Barbería Imperial (Demo Plan Pro — Tienda + Caja)
             </button>
@@ -119,43 +119,43 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               type="button"
               disabled={loading}
               onClick={() => void loginDemoAccount('estetica@kortea.mx')}
-              className="w-full py-2 px-3 rounded-xl bg-[#484036] hover:bg-[#504d46] border border-[#504d46] text-[#F5F2ED] text-xs font-semibold transition"
+              className="w-full py-2 px-3 rounded-xl bg-[#1E1E24] hover:bg-[#2C2C35] border border-[#2C2C35] text-[#FFFFFF] text-xs font-semibold transition"
             >
               Estética Providencia (Demo Plan Gratis $0 — Banner)
             </button>
           </div>
-          <div className="text-[11px] text-[#c3baad] pt-0.5">
+          <div className="text-[11px] text-[#A1A1AA] pt-0.5">
             ¿Atiendes una segunda silla?{' '}
-            <Link to="/silla" className="font-bold text-[#F5F2ED] underline">
+            <Link to="/silla" className="font-bold text-[#FFFFFF] underline">
               Entra con tu PIN en /silla →
             </Link>
           </div>
         </div>
 
-        <form onSubmit={handleLogin} className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-6 shadow-sm space-y-4">
-          <h1 className="text-xl font-bold text-[#F5F2ED]">Acceso para Barberías y Estéticas</h1>
+        <form onSubmit={handleLogin} className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-6 shadow-sm space-y-4">
+          <h1 className="text-xl font-bold text-[#FFFFFF]">Acceso para Barberías y Estéticas</h1>
 
           <div>
-            <label className="block text-xs font-medium text-[#c3baad] mb-1">Correo o Celular (10 dígitos)</label>
+            <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Correo o Celular (10 dígitos)</label>
             <input
               type="text"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="demo@kortea.mx o 3314001122"
-              className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#c3baad] mb-1">Contraseña</label>
+            <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Contraseña</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••"
-              className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
             />
           </div>
 
@@ -164,14 +164,14 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-sm font-semibold transition"
+            className="w-full py-3 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-sm font-semibold transition"
           >
             {loading ? 'Entrando...' : 'Iniciar sesión'}
           </button>
 
-          <div className="text-center text-xs text-[#c3baad]">
+          <div className="text-center text-xs text-[#A1A1AA]">
             ¿Aún no registras tu local?{' '}
-            <Link to="/registro" className="font-bold text-[#F5F2ED] underline">
+            <Link to="/registro" className="font-bold text-[#FFFFFF] underline">
               Crea tu perfil gratis aquí
             </Link>
           </div>
@@ -181,12 +181,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   }
 
   return (
-    <form onSubmit={handleRegister} className="max-w-lg mx-auto bg-[#1B1916] border border-[#504d46] rounded-2xl p-6 shadow-sm space-y-4">
+    <form onSubmit={handleRegister} className="max-w-lg mx-auto bg-[#141418] border border-[#2C2C35] rounded-2xl p-6 shadow-sm space-y-4">
       <div className="flex items-center gap-2">
-        <Scissors className="w-5 h-5 text-[#c3baad]" />
-        <h1 className="text-xl font-bold text-[#F5F2ED]">Registra tu Barbería o Estética Gratis</h1>
+        <Scissors className="w-5 h-5 text-[#A1A1AA]" />
+        <h1 className="text-xl font-bold text-[#FFFFFF]">Registra tu Barbería o Estética Gratis</h1>
       </div>
-      <p className="text-xs text-[#c3baad]">
+      <p className="text-xs text-[#A1A1AA]">
         Plan Gratis permanente ($0 MXN/mes): recibe solicitudes con tu aprobación manual, link directo y QR para tu espejo.
       </p>
 
@@ -198,22 +198,22 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Nombre del negocio</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Nombre del negocio</label>
           <input
             type="text"
             required
             value={shopName}
             onChange={(e) => setShopName(e.target.value)}
             placeholder="Ej. Barbería Los Reyes"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Giro</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Giro</label>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
           >
             <option value="BARBERSHOP">Barbería</option>
             <option value="SALON">Estética / Salón</option>
@@ -224,32 +224,32 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Tu nombre (Dueño)</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Tu nombre (Dueño)</label>
           <input
             type="text"
             required
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Ej. Roberto Silva"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">WhatsApp del negocio (10 dígitos)</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">WhatsApp del negocio (10 dígitos)</label>
           <input
             type="tel"
             required
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="33 1234 5678"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
           />
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Municipio (ZMG)</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Municipio (ZMG)</label>
           <select
             value={municipality}
             onChange={(e) => {
@@ -258,7 +258,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               const first = ZMG_ZONES.find((z) => z.municipality === m)?.neighborhoods[0] || '';
               setNeighborhood(first);
             }}
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
           >
             {ZMG_ZONES.map((z) => (
               <option key={z.municipality} value={z.municipality}>
@@ -268,11 +268,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Colonia / Zona</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Colonia / Zona</label>
           <select
             value={neighborhood}
             onChange={(e) => setNeighborhood(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
           >
             {neighborhoods.map((n) => (
               <option key={n} value={n}>
@@ -284,31 +284,31 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-[#c3baad] mb-1">Calle y número</label>
+        <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Calle y número</label>
         <input
           type="text"
           required
           value={addressLine}
           onChange={(e) => setAddressLine(e.target.value)}
           placeholder="Ej. Av. Revolución 1540, Olímpica"
-          className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+          className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
         />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Correo electrónico</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Correo electrónico</label>
           <input
             type="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="tu@correo.com"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">Contraseña (mín. 6)</label>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">Contraseña (mín. 6)</label>
           <input
             type="password"
             required
@@ -316,14 +316,14 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
           />
         </div>
       </div>
 
       {!qrFromUrl && (
         <div>
-          <label className="block text-xs font-medium text-[#c3baad] mb-1">
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
             Código de sticker QR (Opcional, ej. 005)
           </label>
           <input
@@ -331,7 +331,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             value={qrCode}
             onChange={(e) => setQrCode(e.target.value)}
             placeholder="Déjalo vacío para asignarte uno automático"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
           />
         </div>
       )}
@@ -341,14 +341,14 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-3 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-sm font-semibold transition"
+        className="w-full py-3 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-sm font-semibold transition"
       >
         {loading ? 'Creando tu perfil...' : 'Crear mi Barbería en Kortea'}
       </button>
 
-      <div className="text-center text-xs text-[#c3baad]">
+      <div className="text-center text-xs text-[#A1A1AA]">
         ¿Ya tienes cuenta?{' '}
-        <Link to="/acceso" className="font-bold text-[#F5F2ED] underline">
+        <Link to="/acceso" className="font-bold text-[#FFFFFF] underline">
           Inicia sesión aquí
         </Link>
       </div>

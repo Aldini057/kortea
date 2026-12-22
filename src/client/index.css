@@ -4,36 +4,40 @@
 
 :root {
   color-scheme: dark;
-  --kortea-bg: #121310;
-  --kortea-surface: #1b1916;
-  --kortea-elevated: #484036;
-  --kortea-border: #504d46;
-  --kortea-sand: #484036;
-  --kortea-ink: #f5f2ed;
-  --kortea-muted: #c3baad;
-  --kortea-accent: #694a37;
-  --kortea-accent-hover: #7d5a44;
-  --kortea-accent-soft: #484036;
-  --kortea-accent-ink: #f5f2ed;
-  --kortea-hero-bg: #1b1916;
-  --kortea-hero-card: #484036;
-  --kortea-cta-text: #f5f2ed;
+  --kortea-bg: #0A0A0C;
+  --kortea-surface: #141418;
+  --kortea-elevated: #1E1E24;
+  --kortea-border: #2C2C35;
+  --kortea-sand: #1E1E24;
+  --kortea-ink: #FFFFFF;
+  --kortea-muted: #A1A1AA;
+  --kortea-accent: #DC2626;
+  --kortea-accent-hover: #EF4444;
+  --kortea-accent-soft: #1E1E24;
+  --kortea-accent-ink: #FFFFFF;
+  --kortea-hero-bg: #141418;
+  --kortea-hero-card: #1E1E24;
+  --kortea-cta-text: #FFFFFF;
 }
 
 [data-shop-theme='SALON'],
 [data-shop-theme='UNISEX'] {
-  --kortea-accent: #c3baad;
-  --kortea-accent-hover: #d5cec3;
-  --kortea-accent-soft: #484036;
-  --kortea-accent-ink: #f5f2ed;
-  --kortea-hero-bg: #1b1916;
-  --kortea-hero-card: #484036;
-  --kortea-cta-text: #121310;
+  --kortea-accent: #DC2626;
+  --kortea-accent-hover: #EF4444;
+  --kortea-accent-soft: #1E1E24;
+  --kortea-accent-ink: #FFFFFF;
+  --kortea-hero-bg: #141418;
+  --kortea-hero-card: #1E1E24;
+  --kortea-cta-text: #FFFFFF;
+}
+
+select {
+  padding-right: 2rem;
 }
 
 select option {
-  background-color: #1b1916;
-  color: #f5f2ed;
+  background-color: #141418;
+  color: #FFFFFF;
 }
 
 body {
