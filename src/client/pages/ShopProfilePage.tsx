@@ -191,6 +191,28 @@ function formatShopLocation(shop: ShopDetail): string {
   return `${address}, ${neighborhood}`;
 }
 
+function usePrefersReducedMotion(): boolean {
+  const [prefersReduced, setPrefersReduced] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (event: MediaQueryListEvent) => setPrefersReduced(event.matches);
+    setPrefersReduced(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  return prefersReduced;
+}
+
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
@@ -238,6 +260,24 @@ export function ShopProfilePage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const prefersReducedMotion = usePrefersReducedMotion();
+
+  const galleryPhotos = (shop?.galleryUrls || []).filter((url) => Boolean(url && url.trim()));
+  const galleryKey = galleryPhotos.join('|');
+
+  useEffect(() => {
+    setHeroSlideIdx(0);
+  }, [slug, galleryKey]);
+
+  useEffect(() => {
+    if (galleryPhotos.length <= 1 || heroPaused || prefersReducedMotion || lightboxImg) return;
+    const timer = window.setTimeout(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [heroSlideIdx, galleryPhotos.length, heroPaused, prefersReducedMotion, lightboxImg]);
 
   async function refreshClientSession() {
     if (!getClientToken()) {
@@ -466,8 +506,7 @@ export function ShopProfilePage() {
   }
 
   const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
-  const galleryPhotos = (shop.galleryUrls || []).filter((url) => Boolean(url && url.trim()));
-  const heroBannerUrl = galleryPhotos[0] || null;
+  const activeHeroIdx = galleryPhotos.length > 0 ? heroSlideIdx % galleryPhotos.length : 0;
   const totalProductsQty = cartItems.reduce((sum, item) => sum + item.qty, 0);
   const formattedLocation = formatShopLocation(shop);
   const galleryGridClass =
@@ -492,20 +531,80 @@ export function ShopProfilePage() {
 
       {/* Editorial Shop Hero */}
       <header className="relative overflow-hidden rounded-3xl bg-[#141417] border border-white/[0.08]">
-        {heroBannerUrl && (
-          <div className="relative h-36 sm:h-48 w-full overflow-hidden">
-            <img
-              src={heroBannerUrl}
-              alt={`Portada de ${shop.name}`}
-              className="w-full h-full object-cover opacity-55"
+        {galleryPhotos.length > 0 && (
+          <div
+            onClick={
+              galleryPhotos.length > 1
+                ? () => setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length)
+                : undefined
+            }
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') setHeroPaused(true);
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') setHeroPaused(false);
+            }}
+            onTouchStart={() => setHeroPaused(true)}
+            onTouchEnd={() => setHeroPaused(false)}
+            onTouchCancel={() => setHeroPaused(false)}
+            title={galleryPhotos.length > 1 ? 'Toca para ver la siguiente foto' : undefined}
+            className={`relative h-36 sm:h-48 w-full overflow-hidden ${
+              galleryPhotos.length > 1 ? 'cursor-pointer select-none' : ''
+            }`}
+          >
+            {galleryPhotos.map((url, idx) => (
+              <img
+                key={`${url}-${idx}`}
+                src={url}
+                alt={idx === activeHeroIdx ? `Portada de ${shop.name}` : ''}
+                aria-hidden={idx !== activeHeroIdx}
+                loading={idx === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
+                  idx === activeHeroIdx ? 'opacity-55' : 'opacity-0'
+                }`}
+              />
+            ))}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141417] via-[#141417]/55 to-[#0B0B0D]/25"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#141417] via-[#141417]/55 to-[#0B0B0D]/25" />
+            {galleryPhotos.length > 1 && (
+              <div
+                className="absolute bottom-12 sm:bottom-14 right-4 sm:right-6 z-20 flex items-center gap-1.5"
+                role="tablist"
+                aria-label={`Fotos de portada de ${shop.name}`}
+              >
+                {galleryPhotos.map((url, idx) => (
+                  <button
+                    key={`${url}-${idx}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === activeHeroIdx}
+                    aria-label={`Ver foto ${idx + 1} de ${galleryPhotos.length}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroSlideIdx(idx);
+                    }}
+                    className="group/bar py-1.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60 rounded-sm"
+                  >
+                    <span
+                      className={`block h-1 rounded-full transition-all duration-300 motion-reduce:transition-none ${
+                        idx === activeHeroIdx
+                          ? 'w-6 bg-white'
+                          : 'w-3 bg-white/30 group-hover/bar:bg-white/60'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         <div
           className={`relative px-5 sm:px-8 pb-6 sm:pb-8 space-y-4 ${
-            heroBannerUrl ? '-mt-10 sm:-mt-12' : 'pt-6 sm:pt-8'
+            galleryPhotos.length > 0 ? '-mt-10 sm:-mt-12' : 'pt-6 sm:pt-8'
           }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">

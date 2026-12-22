@@ -44,7 +44,186 @@ function getShopInitials(name: string): string {
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
+function usePrefersReducedMotion(): boolean {
+  const [prefersReduced, setPrefersReduced] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (event: MediaQueryListEvent) => setPrefersReduced(event.matches);
+    setPrefersReduced(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  return prefersReduced;
+}
+
+function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotion: boolean }) {
+  const photos = Array.isArray(shop.galleryUrls)
+    ? shop.galleryUrls.filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+    : [];
+  const photosKey = photos.join('|');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [photosKey]);
+
+  useEffect(() => {
+    if (photos.length <= 1 || isPaused || reducedMotion) return;
+    const timer = window.setTimeout(() => {
+      setActiveIdx((prev) => (prev + 1) % photos.length);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [activeIdx, photos.length, isPaused, reducedMotion]);
+
+  const safeIdx = photos.length > 0 ? activeIdx % photos.length : 0;
+  const distanceLabel =
+    typeof shop.distanceKm === 'number' ? formatDistanceKm(shop.distanceKm) : null;
+
+  return (
+    <Link
+      to={`/${shop.slug}`}
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') setIsPaused(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') setIsPaused(false);
+      }}
+      onTouchStart={() => setIsPaused(true)}
+      onTouchEnd={() => setIsPaused(false)}
+      onTouchCancel={() => setIsPaused(false)}
+      className="group block focus:outline-none"
+    >
+      <div className="relative aspect-[16/10] w-full rounded-2xl bg-[#141417] overflow-hidden border border-white/[0.06]">
+        {photos.length > 0 ? (
+          <div className="absolute inset-0 group-hover:scale-105 transition-transform duration-500 ease-out motion-reduce:transform-none motion-reduce:transition-none">
+            {photos.map((url, idx) => (
+              <img
+                key={`${url}-${idx}`}
+                src={url}
+                alt={idx === safeIdx ? shop.name : ''}
+                aria-hidden={idx !== safeIdx}
+                loading="lazy"
+                decoding="async"
+                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
+                  idx === safeIdx ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            ))}
+          </div>
+        ) : (
+          <div
+            aria-hidden="true"
+            className="w-full h-full bg-gradient-to-br from-[#1C1C21] via-[#141417] to-[#0B0B0D] group-hover:scale-105 transition duration-500 ease-out motion-reduce:transform-none motion-reduce:transition-none flex items-center justify-center"
+          >
+            <span className="font-display font-extrabold text-5xl tracking-tighter text-white/[0.06] select-none">
+              {getShopInitials(shop.name)}
+            </span>
+          </div>
+        )}
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0B0D]/70 via-transparent to-transparent"
+        />
+
+        {distanceLabel && (
+          <span className="absolute top-3 right-3 inline-flex items-center gap-1 bg-[#0B0B0D]/75 backdrop-blur-md border border-white/10 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA]">
+            <MapPin className="w-3 h-3 text-[#9A9AA3]" />
+            {distanceLabel}
+          </span>
+        )}
+
+        <div className="absolute bottom-3 left-3 w-12 h-12 rounded-xl bg-[#0B0B0D]/90 border border-white/15 shadow-lg overflow-hidden flex items-center justify-center backdrop-blur-sm">
+          {shop.logoUrl ? (
+            <img
+              src={shop.logoUrl}
+              alt={`Logo de ${shop.name}`}
+              loading="lazy"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <span className="font-display font-extrabold text-sm tracking-tight text-[#FAFAFA]">
+              {getShopInitials(shop.name)}
+            </span>
+          )}
+        </div>
+
+        {photos.length > 1 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-3 right-3 z-10 flex items-center gap-1"
+          >
+            {photos.map((url, idx) => (
+              <span
+                key={`${url}-${idx}`}
+                className={`h-1 rounded-full transition-all duration-300 motion-reduce:transition-none ${
+                  idx === safeIdx ? 'w-5 bg-white' : 'w-2.5 bg-white/30'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="pt-3.5 space-y-1.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug line-clamp-2 group-hover:text-white transition">
+              {shop.name}
+            </h3>
+            <p className="text-sm text-[#9A9AA3] truncate">
+              {CATEGORY_LABELS[shop.category] || 'Barbería'} · {shop.neighborhood}
+            </p>
+          </div>
+          <span className="text-sm font-semibold text-[#FAFAFA] whitespace-nowrap pt-0.5">
+            Desde ${shop.minPriceMxn}
+          </span>
+        </div>
+
+        <div className="pt-1 flex items-center justify-between gap-2 text-xs">
+          {shop.slotsToday > 0 ? (
+            <span className="inline-flex items-center gap-2 font-medium text-[#D4D4D8]">
+              <span
+                className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0"
+                aria-hidden="true"
+              />
+              {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} hoy
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-2 font-medium text-[#9A9AA3]">
+              <span
+                className="w-2 h-2 rounded-full bg-white/25 shrink-0"
+                aria-hidden="true"
+              />
+              {shop.closedReason === 'CLOSED_TODAY_OVERRIDE'
+                ? 'Cerrado hoy · Agenda mañana'
+                : 'Sin lugares hoy · Próximos días'}
+            </span>
+          )}
+
+          <span className="inline-flex items-center gap-1 font-medium text-[#9A9AA3] group-hover:text-[#FAFAFA] transition shrink-0">
+            Reservar
+            <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 export function HomeSearchPage() {
+  const reducedMotion = usePrefersReducedMotion();
   const [q, setQ] = useState('');
   const [municipality, setMunicipality] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
@@ -486,112 +665,9 @@ export function HomeSearchPage() {
                 : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8'
             }
           >
-            {shops.map((shop) => {
-              const coverUrl =
-                Array.isArray(shop.galleryUrls) && shop.galleryUrls.length > 0 && shop.galleryUrls[0]
-                  ? shop.galleryUrls[0]
-                  : null;
-              const distanceLabel =
-                typeof shop.distanceKm === 'number' ? formatDistanceKm(shop.distanceKm) : null;
-
-              return (
-                <Link
-                  key={shop.id}
-                  to={`/${shop.slug}`}
-                  className="group block focus:outline-none"
-                >
-                  <div className="relative aspect-[16/10] w-full rounded-2xl bg-[#141417] overflow-hidden border border-white/[0.06]">
-                    {coverUrl ? (
-                      <img
-                        src={coverUrl}
-                        alt={shop.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-500 ease-out"
-                      />
-                    ) : (
-                      <div
-                        aria-hidden="true"
-                        className="w-full h-full bg-gradient-to-br from-[#1C1C21] via-[#141417] to-[#0B0B0D] group-hover:scale-105 transition duration-500 ease-out flex items-center justify-center"
-                      >
-                        <span className="font-display font-extrabold text-5xl tracking-tighter text-white/[0.06] select-none">
-                          {getShopInitials(shop.name)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0B0D]/70 via-transparent to-transparent"
-                    />
-
-                    {distanceLabel && (
-                      <span className="absolute top-3 right-3 inline-flex items-center gap-1 bg-[#0B0B0D]/75 backdrop-blur-md border border-white/10 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA]">
-                        <MapPin className="w-3 h-3 text-[#9A9AA3]" />
-                        {distanceLabel}
-                      </span>
-                    )}
-
-                    <div className="absolute bottom-3 left-3 w-12 h-12 rounded-xl bg-[#0B0B0D]/90 border border-white/15 shadow-lg overflow-hidden flex items-center justify-center backdrop-blur-sm">
-                      {shop.logoUrl ? (
-                        <img
-                          src={shop.logoUrl}
-                          alt={`Logo de ${shop.name}`}
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="font-display font-extrabold text-sm tracking-tight text-[#FAFAFA]">
-                          {getShopInitials(shop.name)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="pt-3.5 space-y-1.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug line-clamp-2 group-hover:text-white transition">
-                          {shop.name}
-                        </h3>
-                        <p className="text-sm text-[#9A9AA3] truncate">
-                          {CATEGORY_LABELS[shop.category] || 'Barbería'} · {shop.neighborhood}
-                        </p>
-                      </div>
-                      <span className="text-sm font-semibold text-[#FAFAFA] whitespace-nowrap pt-0.5">
-                        Desde ${shop.minPriceMxn}
-                      </span>
-                    </div>
-
-                    <div className="pt-1 flex items-center justify-between gap-2 text-xs">
-                      {shop.slotsToday > 0 ? (
-                        <span className="inline-flex items-center gap-2 font-medium text-[#D4D4D8]">
-                          <span
-                            className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0"
-                            aria-hidden="true"
-                          />
-                          {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} hoy
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-2 font-medium text-[#9A9AA3]">
-                          <span
-                            className="w-2 h-2 rounded-full bg-white/25 shrink-0"
-                            aria-hidden="true"
-                          />
-                          {shop.closedReason === 'CLOSED_TODAY_OVERRIDE'
-                            ? 'Cerrado hoy · Agenda mañana'
-                            : 'Sin lugares hoy · Próximos días'}
-                        </span>
-                      )}
-
-                      <span className="inline-flex items-center gap-1 font-medium text-[#9A9AA3] group-hover:text-[#FAFAFA] transition shrink-0">
-                        Reservar
-                        <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
+            {shops.map((shop) => (
+              <ShopCatalogCard key={shop.id} shop={shop} reducedMotion={reducedMotion} />
+            ))}
           </div>
         )}
       </section>
