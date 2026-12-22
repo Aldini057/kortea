@@ -311,18 +311,22 @@ export function AdminPanelPage() {
   if (!tokenReady || !overview) {
     return (
       <div className="max-w-md mx-auto space-y-4">
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
-            <Sparkles className="w-4 h-4 text-amber-600" /> Panel Fundador / Super Admin Kortea
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#FAFAFA]">
+            <Sparkles className="w-4 h-4 text-[#FAFAFA]" /> Panel Fundador / Super Admin Kortea
           </div>
-          <p className="text-xs text-amber-900">
-            Entra en 1 clic con la cuenta Super Admin demo (<code>admin@kortea.mx</code>).
+          <p className="text-xs text-[#9A9AA3]">
+            Entra en 1 clic con la cuenta Super Admin demo (
+            <code className="px-1.5 py-0.5 rounded bg-[#1C1C21] text-[#FAFAFA] border border-white/[0.08]">
+              admin@kortea.mx
+            </code>
+            ).
           </p>
           <button
             type="button"
             disabled={loading}
             onClick={() => void loginDemoAdmin()}
-            className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-bold"
+            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
           >
             Entrar como Super Admin Demo
           </button>
@@ -330,39 +334,39 @@ export function AdminPanelPage() {
 
         <form
           onSubmit={handleLogin}
-          className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm space-y-4"
+          className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 space-y-4"
         >
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-amber-600" />
-            <h1 className="text-lg font-bold text-stone-900">Super Admin Kortea (`/admin`)</h1>
+            <ShieldCheck className="w-5 h-5 text-[#FAFAFA]" />
+            <h1 className="font-display text-lg font-bold text-[#FAFAFA]">Super Admin Kortea</h1>
           </div>
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">Correo Admin</label>
+            <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Correo Admin</label>
             <input
               type="text"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="admin@kortea.mx"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">Contraseña</label>
+            <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Contraseña</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
             />
           </div>
-          {error && <div className="text-xs text-red-600 font-medium">{error}</div>}
+          {error && <div className="text-xs text-red-400 font-medium">{error}</div>}
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-sm font-semibold"
+            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold transition"
           >
             {loading ? 'Entrando...' : 'Entrar a Super Admin'}
           </button>
@@ -373,13 +377,15 @@ export function AdminPanelPage() {
 
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-amber-600" />
-            <h1 className="text-xl font-bold text-stone-900">Super Admin Kortea Guadalajara</h1>
+            <ShieldCheck className="w-5 h-5 text-[#FAFAFA]" />
+            <h1 className="font-display text-xl font-bold text-[#FAFAFA]">
+              Super Admin Kortea Guadalajara
+            </h1>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
+          <p className="text-xs text-[#9A9AA3] mt-0.5">
             Corte GDL: {overview.weekStartGdl} → {overview.todayGdl} • 6 KPIs Semanales + SPEI + Banners
           </p>
         </div>
@@ -391,14 +397,14 @@ export function AdminPanelPage() {
             setOverview(null);
             setTokenReady(false);
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-600 hover:text-stone-900"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition"
         >
           <LogOut className="w-3.5 h-3.5" /> Salir Admin
         </button>
       </div>
 
       {msg && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex justify-between items-center">
+        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs font-semibold text-emerald-300 flex justify-between items-center">
           <span>{msg}</span>
           <button type="button" onClick={() => setMsg('')} className="underline">
             OK
@@ -406,60 +412,60 @@ export function AdminPanelPage() {
         </div>
       )}
       {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs font-semibold text-red-300">
           {error}
         </div>
       )}
 
       {/* 6 Weekly Founder KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white border border-stone-200 rounded-2xl p-3.5">
-          <div className="text-[11px] text-stone-500">1. WAU Shops (7d)</div>
-          <div className="text-xl font-extrabold text-stone-900 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-3.5">
+          <div className="text-[11px] text-[#9A9AA3]">1. WAU Shops (7d)</div>
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             {overview.kpis.wauShops} / {overview.kpis.totalShops}
           </div>
-          <div className="text-[11px] text-stone-500 mt-0.5">Negocios con actividad</div>
+          <div className="text-[11px] text-[#9A9AA3] mt-0.5">Negocios con actividad</div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3.5">
-          <div className="text-[11px] text-stone-500">2. Respuesta Barbero</div>
-          <div className="text-xl font-extrabold text-stone-900 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-3.5">
+          <div className="text-[11px] text-[#9A9AA3]">2. Respuesta Barbero</div>
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             {overview.kpis.medianResponseMinutes} min
           </div>
-          <div className="text-[11px] text-stone-500 mt-0.5">Meta &lt; 25 min</div>
+          <div className="text-[11px] text-[#9A9AA3] mt-0.5">Meta &lt; 25 min</div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3.5">
-          <div className="text-[11px] text-stone-500">3. Volumen Semanal</div>
-          <div className="text-xl font-extrabold text-emerald-700 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-3.5">
+          <div className="text-[11px] text-[#9A9AA3]">3. Volumen Semanal</div>
+          <div className="text-xl font-extrabold text-emerald-400 mt-1">
             ${overview.kpis.weeklyVolumeMxn}
           </div>
-          <div className="text-[11px] text-stone-500 mt-0.5">
+          <div className="text-[11px] text-[#9A9AA3] mt-0.5">
             {overview.kpis.weeklyTransactionsCount} mov. ({overview.kpis.weeklyCompletedApptsCount} {overview.kpis.weeklyCompletedApptsCount === 1 ? 'cita' : 'citas'})
           </div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3.5">
-          <div className="text-[11px] text-stone-500">4. Conversión a Pago</div>
-          <div className="text-xl font-extrabold text-stone-900 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-3.5">
+          <div className="text-[11px] text-[#9A9AA3]">4. Conversión a Pago</div>
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             {overview.kpis.paidConversionPct}%
           </div>
-          <div className="text-[11px] text-stone-500 mt-0.5">
+          <div className="text-[11px] text-[#9A9AA3] mt-0.5">
             F:{overview.kpis.freeCount} • B:{overview.kpis.basicCount} • P:{overview.kpis.proCount}
           </div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3.5">
-          <div className="text-[11px] text-stone-500">5. Retención Pago</div>
-          <div className="text-xl font-extrabold text-stone-900 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-3.5">
+          <div className="text-[11px] text-[#9A9AA3]">5. Retención Pago</div>
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             {overview.kpis.retentionPct}%
           </div>
-          <div className="text-[11px] text-stone-500 mt-0.5">
+          <div className="text-[11px] text-[#9A9AA3] mt-0.5">
             Por vencer: {overview.kpis.expiringSoonCount} • Venc.: {overview.kpis.expiredGraceCount}
           </div>
         </div>
-        <div className="bg-stone-900 text-white rounded-2xl p-3.5">
-          <div className="text-[11px] text-stone-300">6. MRR vs Costo Cloud</div>
-          <div className="text-xl font-extrabold text-amber-400 mt-1">
+        <div className="bg-[#1C1C21] border border-white/[0.12] rounded-2xl p-3.5">
+          <div className="text-[11px] text-[#9A9AA3]">6. MRR vs Costo Cloud</div>
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             ${overview.kpis.mrrMxn} / ${overview.kpis.cloudCostMxn}
           </div>
-          <div className="text-[11px] text-stone-300 mt-0.5">MXN/mes en Cloudflare $0</div>
+          <div className="text-[11px] text-[#9A9AA3] mt-0.5">MXN/mes en Cloudflare $0</div>
         </div>
       </div>
 
@@ -476,10 +482,10 @@ export function AdminPanelPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold border whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs border whitespace-nowrap transition ${
                 tab === t.id
-                  ? 'bg-stone-900 text-white border-stone-900'
-                  : 'bg-white text-stone-700 border-stone-200'
+                  ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF] font-semibold'
+                  : 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.08] font-medium hover:text-[#FAFAFA] hover:border-white/20'
               }`}
             >
               <Icon className="w-3.5 h-3.5" /> {t.label}
@@ -493,18 +499,18 @@ export function AdminPanelPage() {
           {/* 1-click SPEI Activation Form */}
           <form
             onSubmit={activateSubscription}
-            className="lg:col-span-4 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit"
+            className="lg:col-span-4 bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3 h-fit"
           >
-            <h2 className="text-sm font-bold text-stone-900">Activar Plan / Pago SPEI en 1 clic</h2>
+            <h2 className="text-sm font-bold text-[#FAFAFA]">Activar Plan / Pago SPEI en 1 clic</h2>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Negocio</label>
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Negocio</label>
               <select
                 value={subShopId}
                 onChange={(e) => setSubShopId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
               >
                 {overview.shops.map((s) => (
-                  <option key={s.id} value={s.id}>
+                  <option key={s.id} value={s.id} className="bg-[#1C1C21] text-[#FAFAFA]">
                     {s.name} ({s.effectivePlanTier})
                   </option>
                 ))}
@@ -512,7 +518,7 @@ export function AdminPanelPage() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Plan</label>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Plan</label>
                 <select
                   value={subTier}
                   onChange={(e) => {
@@ -530,15 +536,15 @@ export function AdminPanelPage() {
                           : 0
                     );
                   }}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
                 >
-                  <option value="FREE">Gratis ($0)</option>
-                  <option value="BASIC">Básico ($50/mes)</option>
-                  <option value="PRO">Pro ($150/mes)</option>
+                  <option value="FREE" className="bg-[#1C1C21] text-[#FAFAFA]">Gratis ($0)</option>
+                  <option value="BASIC" className="bg-[#1C1C21] text-[#FAFAFA]">Básico ($50/mes)</option>
+                  <option value="PRO" className="bg-[#1C1C21] text-[#FAFAFA]">Pro ($150/mes)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Meses</label>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Meses</label>
                 <select
                   value={subMonths}
                   onChange={(e) => {
@@ -556,41 +562,41 @@ export function AdminPanelPage() {
                           : 0
                     );
                   }}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
                 >
-                  <option value={1}>1 mes</option>
-                  <option value={3}>3 meses (SPEI)</option>
-                  <option value={12}>12 meses</option>
+                  <option value={1} className="bg-[#1C1C21] text-[#FAFAFA]">1 mes</option>
+                  <option value={3} className="bg-[#1C1C21] text-[#FAFAFA]">3 meses (SPEI)</option>
+                  <option value={12} className="bg-[#1C1C21] text-[#FAFAFA]">12 meses</option>
                 </select>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Monto MXN</label>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Monto MXN</label>
                 <input
                   type="number"
                   min={0}
                   value={subAmount}
                   onChange={(e) => setSubAmount(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] font-bold focus:outline-none focus:border-white/30 [color-scheme:dark]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Canal</label>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Canal</label>
                 <select
                   value={subChannel}
                   onChange={(e) => setSubChannel(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
                 >
-                  <option value="SPEI_MANUAL">SPEI Transfer</option>
-                  <option value="MERCADOPAGO">Mercado Pago</option>
-                  <option value="STRIPE">Tarjeta Stripe</option>
-                  <option value="PROMO">Cortesía / Promo</option>
+                  <option value="SPEI_MANUAL" className="bg-[#1C1C21] text-[#FAFAFA]">SPEI Transfer</option>
+                  <option value="MERCADOPAGO" className="bg-[#1C1C21] text-[#FAFAFA]">Mercado Pago</option>
+                  <option value="STRIPE" className="bg-[#1C1C21] text-[#FAFAFA]">Tarjeta Stripe</option>
+                  <option value="PROMO" className="bg-[#1C1C21] text-[#FAFAFA]">Cortesía / Promo</option>
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
                 Clave de rastreo / Referencia
               </label>
               <input
@@ -598,12 +604,12 @@ export function AdminPanelPage() {
                 value={subRef}
                 onChange={(e) => setSubRef(e.target.value)}
                 placeholder="Ej. SPEI-20261215-001"
-                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
               />
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
             >
               Activar plan al instante
             </button>
@@ -611,56 +617,56 @@ export function AdminPanelPage() {
             <button
               type="button"
               onClick={() => void enforceDowngrades()}
-              className="w-full py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              className="w-full py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] transition"
             >
               Ejecutar Graceful Downgrade (+3 días gracia)
             </button>
           </form>
 
           {/* Shops Table */}
-          <div className="lg:col-span-8 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-            <h2 className="text-sm font-bold text-stone-900">Negocios registrados en ZMG</h2>
+          <div className="lg:col-span-8 bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm font-bold text-[#FAFAFA]">Negocios registrados en ZMG</h2>
             <div className="space-y-2.5">
               {overview.shops.map((s) => (
                 <div
                   key={s.id}
-                  className="p-3.5 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs"
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-sm text-stone-900">{s.name}</span>
+                      <span className="font-bold text-sm text-[#FAFAFA]">{s.name}</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           s.effectivePlanTier === 'PRO'
-                            ? 'bg-stone-900 text-amber-400'
+                            ? 'bg-[#FFFFFF] text-[#0B0B0D]'
                             : s.effectivePlanTier === 'BASIC'
-                              ? 'bg-amber-100 text-amber-900'
-                              : 'bg-stone-100 text-stone-700'
+                              ? 'bg-white/[0.12] text-[#FAFAFA]'
+                              : 'bg-[#141417] text-[#9A9AA3] border border-white/[0.08]'
                         }`}
                       >
                         {s.effectivePlanTier}
                       </span>
                       {s.isVerified && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700">
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-400">
                           <CheckCircle2 className="w-3 h-3" /> Verificado
                         </span>
                       )}
                       {s.inGracePeriod && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
                           En periodo de gracia (3d)
                         </span>
                       )}
                       {s.isExpiredDowngrade && (
-                        <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 text-[10px] font-bold">
                           Vencido → Graceful FREE
                         </span>
                       )}
                     </div>
-                    <div className="text-stone-500">
+                    <div className="text-[#9A9AA3]">
                       /{s.slug} • {s.neighborhood}, {s.municipality} • Dueño: {s.ownerName} (
                       {s.ownerEmail})
                     </div>
-                    <div className="text-stone-500">
+                    <div className="text-[#9A9AA3]">
                       Sillas: {s.staffCount} • Productos: {s.productsCount} • Citas:{' '}
                       {s.appointmentsCount}
                       {s.planExpiresAt ? ` • Vence: ${s.planExpiresAt}` : ''}
@@ -671,10 +677,10 @@ export function AdminPanelPage() {
                     <button
                       type="button"
                       onClick={() => void toggleShopFlag(s.id, 'isVerified', !s.isVerified)}
-                      className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
+                      className={`px-3 py-1.5 rounded-full border font-semibold transition ${
                         s.isVerified
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : 'bg-white border-stone-300 text-stone-700'
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                          : 'bg-[#141417] border-white/[0.10] text-[#FAFAFA] hover:bg-[#27272E]'
                       }`}
                     >
                       {s.isVerified ? 'Quitar Verificado' : 'Verificar'}
@@ -682,10 +688,10 @@ export function AdminPanelPage() {
                     <button
                       type="button"
                       onClick={() => void toggleShopFlag(s.id, 'isPublished', !s.isPublished)}
-                      className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
+                      className={`px-3 py-1.5 rounded-full border font-semibold transition ${
                         s.isPublished
-                          ? 'bg-white border-stone-300 text-stone-700'
-                          : 'bg-red-50 border-red-200 text-red-700'
+                          ? 'bg-[#141417] border-white/[0.10] text-[#FAFAFA] hover:bg-[#27272E]'
+                          : 'bg-red-500/15 border-red-500/30 text-red-300 hover:bg-red-500/20'
                       }`}
                     >
                       {s.isPublished ? 'Ocultar' : 'Publicar'}
@@ -702,20 +708,24 @@ export function AdminPanelPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form
             onSubmit={createBanner}
-            className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-5 space-y-3 h-fit"
+            className="lg:col-span-5 bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3 h-fit"
           >
-            <h2 className="text-sm font-bold text-stone-900">
+            <h2 className="text-sm font-bold text-[#FAFAFA]">
               Alta de Banner Patrocinado (Solo cuentas FREE)
             </h2>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Ubicación</label>
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Ubicación</label>
               <select
                 value={banPlacement}
                 onChange={(e) => setBanPlacement(e.target.value as typeof banPlacement)}
-                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
               >
-                <option value="PUBLIC_FREE_SHOP">Perfil público FREE (B2C)</option>
-                <option value="OWNER_FREE_DASHBOARD">Panel de barbero FREE (B2B Insumos)</option>
+                <option value="PUBLIC_FREE_SHOP" className="bg-[#1C1C21] text-[#FAFAFA]">
+                  Perfil público FREE (B2C)
+                </option>
+                <option value="OWNER_FREE_DASHBOARD" className="bg-[#1C1C21] text-[#FAFAFA]">
+                  Panel de barbero FREE (B2B Insumos)
+                </option>
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -725,14 +735,14 @@ export function AdminPanelPage() {
                 value={banSponsor}
                 onChange={(e) => setBanSponsor(e.target.value)}
                 placeholder="Patrocinador (ej. Barber Supply)"
-                className="px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                className="px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
               />
               <input
                 type="text"
                 value={banCta}
                 onChange={(e) => setBanCta(e.target.value)}
                 placeholder="Texto botón (CTA)"
-                className="px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                className="px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
               />
             </div>
             <input
@@ -741,14 +751,14 @@ export function AdminPanelPage() {
               value={banHeadline}
               onChange={(e) => setBanHeadline(e.target.value)}
               placeholder="Título principal del anuncio"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
             />
             <input
               type="text"
               value={banSubtext}
               onChange={(e) => setBanSubtext(e.target.value)}
               placeholder="Subtítulo o descuento (opcional)"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
             />
             <input
               type="url"
@@ -756,10 +766,10 @@ export function AdminPanelPage() {
               value={banTargetUrl}
               onChange={(e) => setBanTargetUrl(e.target.value)}
               placeholder="URL destino (ej. https://wa.me/521...)"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
+              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
             />
             <div className="flex items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold cursor-pointer hover:bg-stone-50">
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-xs font-semibold text-[#FAFAFA] cursor-pointer transition shrink-0">
                 <Upload className="w-3.5 h-3.5" />
                 {uploadingBannerImg ? 'Comprimiendo...' : 'Subir imagen .webp'}
                 <input
@@ -777,18 +787,22 @@ export function AdminPanelPage() {
                 value={banImageUrl}
                 onChange={(e) => setBanImageUrl(e.target.value)}
                 placeholder="o URL imagen opcional"
-                className="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={banMuni}
                 onChange={(e) => setBanMuni(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white"
+                className="px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
               >
-                <option value="">Toda la ZMG</option>
+                <option value="" className="bg-[#1C1C21] text-[#FAFAFA]">Toda la ZMG</option>
                 {ZMG_ZONES.map((z) => (
-                  <option key={z.municipality} value={z.municipality}>
+                  <option
+                    key={z.municipality}
+                    value={z.municipality}
+                    className="bg-[#1C1C21] text-[#FAFAFA]"
+                  >
                     {z.municipality}
                   </option>
                 ))}
@@ -797,36 +811,39 @@ export function AdminPanelPage() {
                 type="date"
                 value={banUntil}
                 onChange={(e) => setBanUntil(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-stone-300 text-xs"
+                className="px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
               />
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
+              className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
             >
               Publicar banner
             </button>
           </form>
 
-          <div className="lg:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-            <h2 className="text-sm font-bold text-stone-900">Banners activos e impresiones reales</h2>
+          <div className="lg:col-span-7 bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm font-bold text-[#FAFAFA]">
+              Banners activos e impresiones reales
+            </h2>
             <div className="space-y-2.5">
               {overview.banners.map((b) => (
                 <div
                   key={b.id}
-                  className="p-3.5 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs"
                 >
                   <div className="space-y-0.5 min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-0.5 rounded bg-stone-100 text-[10px] font-bold text-stone-700">
+                      <span className="px-2 py-0.5 rounded bg-[#141417] border border-white/[0.08] text-[10px] font-bold text-[#9A9AA3]">
                         {b.placement}
                       </span>
-                      <span className="font-bold text-stone-900">{b.sponsorName}</span>
+                      <span className="font-bold text-[#FAFAFA]">{b.sponsorName}</span>
                     </div>
-                    <div className="font-semibold text-stone-800">{b.headline}</div>
-                    <div className="text-stone-500">
-                      Impresiones: <strong>{b.impressionsCount}</strong> • Clics:{' '}
-                      <strong>{b.clicksCount}</strong> • CTR: <strong>{b.ctrPct}%</strong>
+                    <div className="font-semibold text-[#D4D4D8]">{b.headline}</div>
+                    <div className="text-[#9A9AA3]">
+                      Impresiones: <strong className="text-[#FAFAFA]">{b.impressionsCount}</strong> • Clics:{' '}
+                      <strong className="text-[#FAFAFA]">{b.clicksCount}</strong> • CTR:{' '}
+                      <strong className="text-[#FAFAFA]">{b.ctrPct}%</strong>
                       {b.municipalityFilter ? ` • Zona: ${b.municipalityFilter}` : ' • Toda ZMG'}
                     </div>
                   </div>
@@ -834,10 +851,10 @@ export function AdminPanelPage() {
                     <button
                       type="button"
                       onClick={() => void toggleBannerActive(b.id, !b.isActive)}
-                      className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
+                      className={`px-3 py-1.5 rounded-full border font-semibold transition ${
                         b.isActive
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : 'bg-stone-100 border-stone-300 text-stone-600'
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                          : 'bg-[#141417] border-white/[0.10] text-[#9A9AA3] hover:text-[#FAFAFA]'
                       }`}
                     >
                       {b.isActive ? 'Activo' : 'Pausado'}
@@ -845,7 +862,7 @@ export function AdminPanelPage() {
                     <button
                       type="button"
                       onClick={() => void deleteBanner(b.id)}
-                      className="p-1.5 text-stone-400 hover:text-red-600"
+                      className="p-1.5 text-[#9A9AA3] hover:text-red-400 transition"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -858,24 +875,29 @@ export function AdminPanelPage() {
       )}
 
       {tab === 'LOGS' && (
-        <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-          <h2 className="text-sm font-bold text-stone-900">Bitácora de activaciones SPEI / Planes</h2>
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+          <h2 className="text-sm font-bold text-[#FAFAFA]">
+            Bitácora de activaciones SPEI / Planes
+          </h2>
           {overview.subscriptionsLog.length === 0 ? (
-            <div className="text-xs text-stone-500 py-6 text-center">Sin pagos registrados aún.</div>
+            <div className="text-xs text-[#9A9AA3] py-6 text-center">
+              Sin pagos registrados aún.
+            </div>
           ) : (
-            <div className="divide-y divide-stone-100 text-xs">
+            <div className="divide-y divide-white/[0.08] text-xs">
               {overview.subscriptionsLog.map((l) => (
                 <div key={l.id} className="py-2.5 flex flex-wrap justify-between gap-2">
                   <div>
-                    <div className="font-bold text-stone-900">
-                      {l.shopName} → {l.planTier} ({l.monthsPaid} {l.monthsPaid === 1 ? 'mes' : 'meses'})
+                    <div className="font-bold text-[#FAFAFA]">
+                      {l.shopName} → {l.planTier} ({l.monthsPaid}{' '}
+                      {l.monthsPaid === 1 ? 'mes' : 'meses'})
                     </div>
-                    <div className="text-stone-500">
+                    <div className="text-[#9A9AA3]">
                       Canal: {l.paymentChannel} {l.externalRef ? `• Ref: ${l.externalRef}` : ''}{' '}
                       {l.expiresAt ? `• Vence: ${l.expiresAt}` : ''}
                     </div>
                   </div>
-                  <div className="font-bold text-emerald-700">${l.amountMxn} MXN</div>
+                  <div className="font-bold text-emerald-400">${l.amountMxn} MXN</div>
                 </div>
               ))}
             </div>

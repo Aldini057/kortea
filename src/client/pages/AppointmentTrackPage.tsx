@@ -48,6 +48,56 @@ interface AppointmentDetail {
   };
 }
 
+function getStatusMeta(status: string): { label: string; badgeClass: string } {
+  switch (status) {
+    case 'CONFIRMED':
+      return {
+        label: 'Confirmada',
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+      };
+    case 'PENDING':
+      return {
+        label: 'Pendiente',
+        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+      };
+    case 'COMPLETED':
+      return {
+        label: 'Completada',
+        badgeClass: 'bg-white/[0.10] text-[#FAFAFA] border-white/[0.16]'
+      };
+    case 'COUNTER_PROPOSED':
+      return {
+        label: 'Nuevo horario sugerido',
+        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+      };
+    case 'CANCELLED':
+      return {
+        label: 'Cancelada',
+        badgeClass: 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.12]'
+      };
+    case 'EXPIRED':
+      return {
+        label: 'Expirada',
+        badgeClass: 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.12]'
+      };
+    case 'REJECTED':
+      return {
+        label: 'Rechazada',
+        badgeClass: 'bg-red-500/15 text-red-300 border-red-500/30'
+      };
+    case 'NO_SHOW':
+      return {
+        label: 'No asistió',
+        badgeClass: 'bg-red-500/15 text-red-300 border-red-500/30'
+      };
+    default:
+      return {
+        label: status,
+        badgeClass: 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.12]'
+      };
+  }
+}
+
 export function AppointmentTrackPage() {
   const { id } = useParams<{ id: string }>();
   const [appt, setAppt] = useState<AppointmentDetail | null>(null);
@@ -137,59 +187,149 @@ export function AppointmentTrackPage() {
   }
 
   if (loading) {
-    return <div className="py-12 text-center text-sm text-stone-500">Cargando estado de tu cita...</div>;
-  }
-
-  if (!appt) {
     return (
-      <div className="max-w-md mx-auto bg-white border border-stone-200 rounded-2xl p-6 text-center space-y-3">
-        <div className="font-bold text-stone-900">Cita no encontrada</div>
-        <p className="text-sm text-stone-500">{error}</p>
-        <Link to="/" className="inline-block px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold">
-          Buscar barbería
-        </Link>
+      <div className="py-12 text-center text-sm text-[#9A9AA3]">
+        Cargando estado de tu cita...
       </div>
     );
   }
 
+  if (!appt) {
+    return (
+      <div className="max-w-md mx-auto bg-[#141417] border border-white/[0.08] rounded-2xl p-6 text-center space-y-4">
+        <div className="font-display font-bold text-lg text-[#FAFAFA]">Cita no encontrada</div>
+        <p className="text-sm text-[#9A9AA3]">{error}</p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <Link
+            to="/mis-citas"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold transition"
+          >
+            ← Volver a Mis Citas
+          </Link>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+          >
+            Buscar barbería
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const statusMeta = getStatusMeta(appt.status);
+
   return (
     <div className="max-w-xl mx-auto space-y-4">
-      <div className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+      <div>
+        <Link
+          to="/mis-citas"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] transition"
+        >
+          ← Volver a Mis Citas
+        </Link>
+      </div>
+
+      <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
+        {/* Prominent Status Badge & Refresh */}
+        <div className="flex items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#9A9AA3]">
+              Estado de tu cita
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${statusMeta.badgeClass}`}
+            >
+              {(appt.status === 'CONFIRMED' || appt.status === 'COMPLETED') && (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              )}
+              {(appt.status === 'PENDING' || appt.status === 'EXPIRED') && (
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+              )}
+              {appt.status === 'COUNTER_PROPOSED' && (
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              )}
+              {(appt.status === 'REJECTED' ||
+                appt.status === 'CANCELLED' ||
+                appt.status === 'NO_SHOW') && <XCircle className="w-3.5 h-3.5 shrink-0" />}
+              {statusMeta.label}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => fetchAppt()}
+            className="p-2 rounded-full bg-[#1C1C21] border border-white/[0.08] text-[#9A9AA3] hover:text-[#FAFAFA] hover:border-white/20 transition"
+            aria-label="Actualizar estado de la cita"
+            title="Actualizar estado de la cita"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </div>
+
+        {error && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-300">
+            {error}
+          </div>
+        )}
+
         {/* Status Banner */}
         {appt.status === 'PENDING' && (
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3">
-            <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3">
+            <Clock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <div className="font-bold text-amber-950">Solicitud enviada — Pendiente de aprobación</div>
-              <p className="text-amber-800 text-xs mt-0.5">
-                {appt.shop.name} acaba de recibir tu solicitud. Esta pantalla se actualiza sola en cuanto el barbero confirme.
+              <div className="font-bold text-amber-200">
+                Solicitud enviada — Pendiente de aprobación
+              </div>
+              <p className="text-[#D4D4D8] text-xs mt-0.5">
+                {appt.shop.name} acaba de recibir tu solicitud. Esta pantalla se actualiza sola en
+                cuanto el barbero confirme.
               </p>
             </div>
           </div>
         )}
 
         {appt.status === 'CONFIRMED' && (
-          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <div className="font-bold text-emerald-950">¡Cita Confirmada!</div>
-              <p className="text-emerald-800 text-xs mt-0.5">
-                Tu lugar está apartado. Recuerda llegar 5 minutos antes y pagar directamente en el local.
+              <div className="font-bold text-emerald-200">¡Cita Confirmada!</div>
+              <p className="text-[#D4D4D8] text-xs mt-0.5">
+                Tu lugar está apartado. Recuerda llegar 5 minutos antes y pagar directamente en el
+                local.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {appt.status === 'COMPLETED' && (
+          <div className="p-4 rounded-xl bg-[#1C1C21] border border-white/[0.10] flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <div className="font-bold text-[#FAFAFA]">Cita completada</div>
+              <p className="text-[#9A9AA3] text-xs mt-0.5">
+                Tu servicio fue completado. ¡Gracias por tu visita!
               </p>
             </div>
           </div>
         )}
 
         {appt.status === 'COUNTER_PROPOSED' && (
-          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 space-y-3">
+          <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-500/25 space-y-3">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
               <div className="text-sm">
-                <div className="font-bold text-blue-950">El barbero te sugiere otro horario</div>
-                <p className="text-blue-900 text-xs mt-1">
+                <div className="font-bold text-[#FAFAFA]">El barbero te sugiere otro horario</div>
+                <p className="text-[#D4D4D8] text-xs mt-1">
                   A la hora original está ocupado, pero te ofrece atenderte el{' '}
-                  <strong>{formatDateFriendly(appt.proposedDate || '')}</strong> a las{' '}
-                  <strong>{formatTime12(appt.proposedStartTime || '')}</strong>.
+                  <strong className="text-[#FAFAFA]">
+                    {formatDateFriendly(appt.proposedDate || '')}
+                  </strong>{' '}
+                  a las{' '}
+                  <strong className="text-[#FAFAFA]">
+                    {formatTime12(appt.proposedStartTime || '')}
+                  </strong>
+                  .
                 </p>
               </div>
             </div>
@@ -198,7 +338,7 @@ export function AppointmentTrackPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => respondCounter(true)}
-                className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
               >
                 Aceptar {formatTime12(appt.proposedStartTime || '')} en 1 toque
               </button>
@@ -206,7 +346,7 @@ export function AppointmentTrackPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => respondCounter(false)}
-                className="px-4 py-2 rounded-xl bg-white border border-blue-200 text-blue-900 text-xs font-medium"
+                className="px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-[#FAFAFA] text-xs font-medium transition"
               >
                 No me queda, cancelar
               </button>
@@ -215,16 +355,19 @@ export function AppointmentTrackPage() {
         )}
 
         {appt.status === 'REJECTED' && (
-          <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
-            <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 flex items-start gap-3">
+            <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <div className="font-bold text-red-950">No fue posible confirmar este horario</div>
-              <p className="text-red-800 text-xs mt-0.5">
-                Motivo del negocio: <strong>{appt.rejectionReason || 'Horario no disponible.'}</strong>
+              <div className="font-bold text-red-200">No fue posible confirmar este horario</div>
+              <p className="text-[#D4D4D8] text-xs mt-0.5">
+                Motivo del negocio:{' '}
+                <strong className="text-[#FAFAFA]">
+                  {appt.rejectionReason || 'Horario no disponible.'}
+                </strong>
               </p>
               <Link
                 to={`/${appt.shop.slug}`}
-                className="inline-block mt-2 text-xs font-semibold text-red-900 underline"
+                className="inline-block mt-2 text-xs font-semibold text-[#FAFAFA] underline underline-offset-4 hover:text-[#D4D4D8]"
               >
                 Ver otros días libres en {appt.shop.name} →
               </Link>
@@ -233,23 +376,23 @@ export function AppointmentTrackPage() {
         )}
 
         {appt.status === 'CANCELLED' && (
-          <div className="p-4 rounded-xl bg-stone-100 border border-stone-200 text-sm text-stone-700 font-medium">
+          <div className="p-4 rounded-xl bg-[#1C1C21] border border-white/[0.08] text-sm text-[#9A9AA3] font-medium">
             Esta cita fue cancelada y el horario quedó libre.
           </div>
         )}
 
         {appt.status === 'EXPIRED' && (
-          <div className="p-4 rounded-xl bg-stone-100 border border-stone-200 flex items-start gap-3">
-            <Clock className="w-5 h-5 text-stone-500 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-xl bg-[#1C1C21] border border-white/[0.08] flex items-start gap-3">
+            <Clock className="w-5 h-5 text-[#9A9AA3] shrink-0 mt-0.5" />
             <div className="text-sm">
-              <div className="font-bold text-stone-800">Expirada (sin respuesta)</div>
-              <p className="text-stone-600 text-xs mt-0.5">
+              <div className="font-bold text-[#FAFAFA]">Expirada (sin respuesta)</div>
+              <p className="text-[#9A9AA3] text-xs mt-0.5">
                 El tiempo para confirmar esta solicitud venció y el horario se liberó. Puedes elegir
                 un nuevo horario disponible.
               </p>
               <Link
                 to={`/${appt.shop.slug}`}
-                className="inline-block mt-2 text-xs font-semibold text-stone-900 underline"
+                className="inline-block mt-2 text-xs font-semibold text-[#FAFAFA] underline underline-offset-4 hover:text-[#D4D4D8]"
               >
                 Ver horarios disponibles en {appt.shop.name} →
               </Link>
@@ -257,58 +400,58 @@ export function AppointmentTrackPage() {
           </div>
         )}
 
+        {appt.status === 'NO_SHOW' && (
+          <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 text-sm text-red-200 font-medium">
+            Esta cita fue marcada como inasistencia (No Show).
+          </div>
+        )}
+
         {/* Details */}
         <div className="space-y-3 text-sm">
-          <div className="flex items-start justify-between gap-2 pb-3 border-b border-stone-100">
-            <div>
-              <div className="text-xs text-stone-500">Negocio</div>
-              <Link to={`/${appt.shop.slug}`} className="font-bold text-base text-stone-900 hover:underline">
-                {appt.shop.name}
-              </Link>
-              <div className="text-xs text-stone-500 flex items-center gap-1 mt-0.5">
-                <MapPin className="w-3.5 h-3.5" /> {appt.shop.addressLine}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => fetchAppt()}
-              className="p-2 rounded-lg border border-stone-200 text-stone-500 hover:text-stone-900"
-              title="Actualizar estado"
+          <div className="pb-3 border-b border-white/[0.08]">
+            <div className="text-xs text-[#9A9AA3]">Negocio</div>
+            <Link
+              to={`/${appt.shop.slug}`}
+              className="font-display font-bold text-base text-[#FAFAFA] hover:underline"
             >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+              {appt.shop.name}
+            </Link>
+            <div className="text-xs text-[#9A9AA3] flex items-center gap-1 mt-0.5">
+              <MapPin className="w-3.5 h-3.5 shrink-0" /> {appt.shop.addressLine}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-stone-50">
-              <div className="text-stone-500">Día y Hora</div>
-              <div className="font-bold text-stone-900 mt-0.5">
+            <div className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08]">
+              <div className="text-[#9A9AA3]">Día y Hora</div>
+              <div className="font-bold text-[#FAFAFA] mt-0.5">
                 {formatDateFriendly(appt.date)} • {formatTime12(appt.startTime)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-stone-50">
-              <div className="text-stone-500">Total a pagar en local</div>
-              <div className="font-bold text-stone-900 mt-0.5">${appt.quotedTotalMxn} MXN</div>
+            <div className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08]">
+              <div className="text-[#9A9AA3]">Total a pagar en local</div>
+              <div className="font-bold text-[#FAFAFA] mt-0.5">${appt.quotedTotalMxn} MXN</div>
             </div>
-            <div className="p-3 rounded-xl bg-stone-50">
-              <div className="text-stone-500">Servicio</div>
-              <div className="font-semibold text-stone-900 mt-0.5">{appt.service.name}</div>
+            <div className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08]">
+              <div className="text-[#9A9AA3]">Servicio</div>
+              <div className="font-semibold text-[#FAFAFA] mt-0.5">{appt.service.name}</div>
             </div>
-            <div className="p-3 rounded-xl bg-stone-50">
-              <div className="text-stone-500">Atiende</div>
-              <div className="font-semibold text-stone-900 mt-0.5">{appt.staffName}</div>
+            <div className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08]">
+              <div className="text-[#9A9AA3]">Atiende</div>
+              <div className="font-semibold text-[#FAFAFA] mt-0.5">{appt.staffName}</div>
             </div>
           </div>
 
           {appt.promotionTitle && (
-            <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">
-              <strong>Promo / Combo aplicado:</strong> {appt.promotionTitle}
+            <div className="text-xs text-[#D4D4D8] bg-[#1C1C21] border border-white/[0.08] p-3 rounded-xl font-medium">
+              <strong className="text-[#FAFAFA]">Promo / Combo aplicado:</strong>{' '}
+              {appt.promotionTitle}
             </div>
           )}
 
           {appt.reservedProducts && appt.reservedProducts.length > 0 && (
-            <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
-              <strong>Productos apartados:</strong>{' '}
+            <div className="text-xs text-[#D4D4D8] bg-[#1C1C21] border border-white/[0.08] p-3 rounded-xl">
+              <strong className="text-[#FAFAFA]">Productos apartados:</strong>{' '}
               {appt.reservedProducts
                 .map((p) => `${p.productName} x${p.qty} ($${p.unitPriceMxn * p.qty})`)
                 .join(', ')}
@@ -316,14 +459,14 @@ export function AppointmentTrackPage() {
           )}
 
           {appt.clientNotes && (
-            <div className="text-xs text-stone-600 bg-stone-50 p-3 rounded-xl">
-              <strong>Tu nota:</strong> {appt.clientNotes}
+            <div className="text-xs text-[#D4D4D8] bg-[#1C1C21] border border-white/[0.08] p-3 rounded-xl">
+              <strong className="text-[#FAFAFA]">Tu nota:</strong> {appt.clientNotes}
             </div>
           )}
         </div>
 
         {/* Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.08]">
           <div className="flex flex-wrap items-center gap-2">
             {appt.status === 'CONFIRMED' && (
               <button
@@ -342,7 +485,7 @@ export function AppointmentTrackPage() {
                     notes: appt.clientNotes
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
               >
                 <CalendarPlus className="w-3.5 h-3.5" />
                 Agregar a mi calendario
@@ -351,7 +494,7 @@ export function AppointmentTrackPage() {
             <button
               type="button"
               onClick={copyLink}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] transition"
             >
               <Copy className="w-3.5 h-3.5" />
               {copied ? '¡Enlace copiado!' : 'Guardar enlace de mi cita'}
@@ -363,7 +506,7 @@ export function AppointmentTrackPage() {
               type="button"
               disabled={busy}
               onClick={cancelAppt}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50"
+              className="px-3.5 py-2 rounded-full text-xs font-semibold text-red-400 hover:bg-red-500/10 transition"
             >
               Cancelar cita
             </button>

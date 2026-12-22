@@ -192,7 +192,11 @@ export function ClientDashboardPage() {
   }
 
   if (loading) {
-    return <div className="py-12 text-center text-sm text-[#A1A1AA]">Cargando tus citas y visitas...</div>;
+    return (
+      <div className="py-12 text-center text-sm text-[#9A9AA3]">
+        Cargando tus citas y visitas...
+      </div>
+    );
   }
 
   const unreadAlerts = appointments.filter((a) => a.hasUnreadUpdate);
@@ -221,14 +225,14 @@ export function ClientDashboardPage() {
   return (
     <div className="space-y-6">
       {/* Header Card */}
-      <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 shadow-sm space-y-3">
+      <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <span className="text-xs font-semibold uppercase tracking-wide text-[#A1A1AA]">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[#9A9AA3]">
               Cuenta de Cliente Kortea
             </span>
-            <h1 className="font-display text-xl font-bold text-[#FFFFFF]">{client?.fullName}</h1>
-            <div className="text-xs text-[#A1A1AA]">
+            <h1 className="font-display text-xl font-bold text-[#FAFAFA]">{client?.fullName}</h1>
+            <div className="text-xs text-[#9A9AA3]">
               Celular: {client?.phone || 'Sin teléfono'}
               {client?.email ? ` • ${client.email}` : ''}
             </div>
@@ -239,47 +243,42 @@ export function ClientDashboardPage() {
                 type="button"
                 disabled={pushBusy}
                 onClick={() => void handleToggleClientPush()}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
-                  pushSubscribed
-                    ? 'border-emerald-700/60 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60'
-                    : 'border-amber-700/60 bg-amber-950/60 text-amber-300 hover:bg-amber-900/60'
-                }`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] transition"
               >
-                {pushSubscribed ? (
-                  <>
-                    <Bell className="w-3.5 h-3.5" /> Alertas Push activas
-                  </>
-                ) : (
-                  <>
-                    <Bell className="w-3.5 h-3.5" /> {pushBusy ? 'Activando...' : 'Activar alertas Push'}
-                  </>
-                )}
+                <Bell
+                  className={`w-3.5 h-3.5 ${pushSubscribed ? 'text-emerald-400' : 'text-[#9A9AA3]'}`}
+                />
+                {pushSubscribed
+                  ? 'Alertas Push activas'
+                  : pushBusy
+                    ? 'Activando...'
+                    : 'Activar alertas Push'}
               </button>
             )}
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-semibold transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
             >
-              <Scissors className="w-3.5 h-3.5 text-[#FFFFFF]" /> Agendar nuevo corte
+              <Scissors className="w-3.5 h-3.5 text-[#0B0B0D]" /> Agendar nuevo corte
             </Link>
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-xs font-medium text-[#A1A1AA] hover:text-[#FFFFFF] hover:border-[#A1A1AA] transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition"
             >
               <LogOut className="w-3.5 h-3.5" /> Salir
             </button>
           </div>
         </div>
         {pushMsg && (
-          <div className="text-xs text-[#FFFFFF] bg-[#0A0A0C] border border-[#2C2C35] px-3 py-2 rounded-xl">
+          <div className="text-xs text-[#FAFAFA] bg-[#1C1C21] border border-white/[0.08] px-3 py-2 rounded-xl">
             {pushMsg}
           </div>
         )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-950/60 border border-red-700/60 text-xs font-semibold text-red-300">
+        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs font-semibold text-red-300">
           {error}
         </div>
       )}
@@ -288,15 +287,15 @@ export function ClientDashboardPage() {
       {unreadAlerts.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-2">
-              <Bell className="w-4 h-4 text-[#A1A1AA]" />
+            <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#9A9AA3]" />
               Avisos nuevos de tus barberías ({unreadAlerts.length})
             </h2>
             {unreadAlerts.some((a) => a.status !== 'COUNTER_PROPOSED') && (
               <button
                 type="button"
                 onClick={() => acknowledgeUpdate()}
-                className="text-xs font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] underline"
+                className="text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 transition"
               >
                 Marcar confirmaciones como vistas
               </button>
@@ -309,26 +308,26 @@ export function ClientDashboardPage() {
                 key={a.id}
                 className={`p-4 rounded-2xl border space-y-2.5 ${
                   a.status === 'CONFIRMED'
-                    ? 'bg-emerald-950/60 border-emerald-700/60'
+                    ? 'bg-emerald-500/10 border-emerald-500/25'
                     : a.status === 'COUNTER_PROPOSED'
-                      ? 'bg-sky-950/60 border-sky-700/60'
-                      : 'bg-red-950/60 border-red-700/60'
+                      ? 'bg-sky-500/10 border-sky-500/25'
+                      : 'bg-red-500/10 border-red-500/25'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-xs space-y-1">
-                    <div className="font-bold text-sm text-[#FFFFFF]">
+                    <div className="font-bold text-sm text-[#FAFAFA]">
                       {a.status === 'CONFIRMED' && `✓ ${a.shopName} confirmó tu cita`}
                       {a.status === 'COUNTER_PROPOSED' &&
                         `⚡ ${a.shopName} sugiere cambiar tu hora`}
                       {a.status === 'REJECTED' && `✕ ${a.shopName} no pudo confirmar este horario`}
                     </div>
-                    <div className="text-[#A1A1AA]">
+                    <div className="text-[#9A9AA3]">
                       {a.serviceName} •{' '}
                       {a.status === 'COUNTER_PROPOSED' ? (
                         <>
                           Nuevo horario propuesto:{' '}
-                          <strong className="text-[#FFFFFF]">
+                          <strong className="text-[#FAFAFA]">
                             {formatDateFriendly(a.proposedDate || '')}{' '}
                             {formatTime12(a.proposedStartTime || '')}
                           </strong>
@@ -348,7 +347,7 @@ export function ClientDashboardPage() {
                     <button
                       type="button"
                       onClick={() => acknowledgeUpdate(a.id)}
-                      className="px-3 py-1.5 rounded-lg bg-[#1E1E24] border border-[#2C2C35] text-xs font-semibold text-[#FFFFFF] hover:bg-[#DC2626] shrink-0 transition"
+                      className="px-3.5 py-1.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] shrink-0 transition"
                     >
                       Entendido
                     </button>
@@ -361,7 +360,7 @@ export function ClientDashboardPage() {
                       type="button"
                       disabled={busyId === a.id}
                       onClick={() => respondCounter(a.id, true)}
-                      className="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-[#FFFFFF] text-xs font-bold transition"
+                      className="px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
                     >
                       Aceptar {formatTime12(a.proposedStartTime || '')} en 1 toque
                     </button>
@@ -369,7 +368,7 @@ export function ClientDashboardPage() {
                       type="button"
                       disabled={busyId === a.id}
                       onClick={() => respondCounter(a.id, false)}
-                      className="px-3.5 py-2 rounded-xl bg-[#0A0A0C] border border-sky-700/60 text-sky-300 text-xs font-semibold hover:bg-[#1E1E24] transition"
+                      className="px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold transition"
                     >
                       No me queda, cancelar
                     </button>
@@ -384,13 +383,13 @@ export function ClientDashboardPage() {
       {/* Loyalty / Visits Tracker per Shop */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-[#FFFFFF] flex items-center gap-2">
-            <Award className="w-4 h-4 text-[#A1A1AA]" /> Mis Visitas por Barbería (Tarjeta de Lealtad)
+          <h2 className="text-base font-bold text-[#FAFAFA] flex items-center gap-2">
+            <Award className="w-4 h-4 text-[#9A9AA3]" /> Mis Visitas por Barbería (Tarjeta de Lealtad)
           </h2>
         </div>
 
         {loyalty.length === 0 ? (
-          <div className="p-5 rounded-2xl bg-[#141418] border border-[#2C2C35] text-xs text-[#A1A1AA]">
+          <div className="p-5 rounded-2xl bg-[#141417] border border-white/[0.08] text-xs text-[#9A9AA3]">
             Aquí aparecerán tus tarjetas de sellos únicamente en las barberías que tengan activada una promoción de visitas frecuentes.
           </div>
         ) : (
@@ -398,15 +397,21 @@ export function ClientDashboardPage() {
             {loyalty.map((l) => {
               const stamps = Array.from({ length: l.targetVisits }, (_, idx) => idx < l.progressInCycle);
               return (
-                <div key={l.shopId} className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 space-y-3 shadow-sm">
+                <div
+                  key={l.shopId}
+                  className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 space-y-3"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <Link to={`/${l.shopSlug}`} className="font-bold text-sm text-[#FFFFFF] hover:text-[#A1A1AA] hover:underline">
+                      <Link
+                        to={`/${l.shopSlug}`}
+                        className="font-bold text-sm text-[#FAFAFA] hover:text-[#9A9AA3] hover:underline"
+                      >
                         {l.shopName}
                       </Link>
-                      <div className="text-xs text-[#A1A1AA]">{l.neighborhood}</div>
+                      <div className="text-xs text-[#9A9AA3]">{l.neighborhood}</div>
                     </div>
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-950/60 text-amber-300 border border-amber-700/60">
+                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#1C1C21] text-[#FAFAFA] border border-white/[0.08]">
                       {l.completedVisits} corte{l.completedVisits === 1 ? '' : 's'}
                     </span>
                   </div>
@@ -417,8 +422,8 @@ export function ClientDashboardPage() {
                         key={idx}
                         className={`w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-bold border ${
                           filled
-                            ? 'bg-[#DC2626] text-[#FFFFFF] border-[#EF4444]'
-                            : 'bg-[#0A0A0C] text-[#A1A1AA] border-[#2C2C35]'
+                            ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                            : 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.08]'
                         }`}
                       >
                         {filled ? '✓' : idx + 1}
@@ -426,9 +431,9 @@ export function ClientDashboardPage() {
                     ))}
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-[#A1A1AA] flex-wrap gap-1">
+                  <div className="flex items-center justify-between text-xs text-[#9A9AA3] flex-wrap gap-1">
                     <span>
-                      Progreso: <strong className="text-[#FFFFFF]">{l.progressInCycle} / {l.targetVisits}</strong> • Premio: <strong className="text-[#FFFFFF]">{l.rewardText}</strong>
+                      Progreso: <strong className="text-[#FAFAFA]">{l.progressInCycle} / {l.targetVisits}</strong> • Premio: <strong className="text-[#FAFAFA]">{l.rewardText}</strong>
                     </span>
                     {l.rewardsEarned > 0 && (
                       <span className="font-bold text-emerald-400">
@@ -445,27 +450,36 @@ export function ClientDashboardPage() {
 
       {/* Appointments History */}
       <section className="space-y-3">
-        <h2 className="text-base font-bold text-[#FFFFFF] flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-[#A1A1AA]" /> Mis Citas ({appointments.length})
+        <h2 className="text-base font-bold text-[#FAFAFA] flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-[#9A9AA3]" /> Mis Citas ({appointments.length})
         </h2>
 
         {appointments.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-[#141418] border border-[#2C2C35] text-center space-y-2">
-            <p className="text-sm text-[#A1A1AA]">Aún no tienes citas registradas con esta cuenta.</p>
-            <Link to="/" className="inline-block px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-semibold transition">
+          <div className="p-6 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-3">
+            <p className="text-sm text-[#9A9AA3]">Aún no tienes citas registradas con esta cuenta.</p>
+            <Link
+              to="/"
+              className="inline-block px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+            >
               Explorar barberías en Guadalajara
             </Link>
           </div>
         ) : (
           <div className="space-y-3">
             {appointments.map((a) => (
-              <div key={a.id} className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
+              <div
+                key={a.id}
+                className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 space-y-2.5 text-xs"
+              >
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
-                    <Link to={`/${a.shopSlug}`} className="font-bold text-sm text-[#FFFFFF] hover:text-[#A1A1AA] hover:underline">
+                    <Link
+                      to={`/${a.shopSlug}`}
+                      className="font-bold text-sm text-[#FAFAFA] hover:text-[#9A9AA3] hover:underline"
+                    >
                       {a.shopName}
                     </Link>
-                    <div className="text-[#A1A1AA] flex items-center gap-1 mt-0.5">
+                    <div className="text-[#9A9AA3] flex items-center gap-1 mt-0.5">
                       <MapPin className="w-3 h-3" /> {a.shopNeighborhood} • {a.staffName}
                     </div>
                   </div>
@@ -473,16 +487,16 @@ export function ClientDashboardPage() {
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold border ${
                       a.status === 'CONFIRMED'
-                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
                         : a.status === 'PENDING'
-                          ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                          ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
                           : a.status === 'COUNTER_PROPOSED'
-                            ? 'bg-sky-950/60 text-sky-300 border-sky-700/60'
+                            ? 'bg-sky-500/10 text-sky-300 border-sky-500/25'
                             : a.status === 'COMPLETED'
-                              ? 'bg-[#1E1E24] text-[#FFFFFF] border-[#2C2C35]'
-                              : a.status === 'EXPIRED'
-                                ? 'bg-[#0A0A0C] text-[#A1A1AA] border-[#2C2C35]'
-                                : 'bg-red-950/60 text-red-300 border-red-700/60'
+                              ? 'bg-white/[0.08] text-[#FAFAFA] border-white/[0.12]'
+                              : a.status === 'EXPIRED' || a.status === 'CANCELLED'
+                                ? 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.08]'
+                                : 'bg-red-500/10 text-red-300 border-red-500/25'
                     }`}
                   >
                     {(a.status === 'PENDING' || a.status === 'EXPIRED') && (
@@ -508,11 +522,11 @@ export function ClientDashboardPage() {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2C2C35]/60">
-                  <div className="text-[#A1A1AA]">
-                    <span className="font-semibold text-[#FFFFFF]">{a.serviceName}</span> •{' '}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
+                  <div className="text-[#9A9AA3]">
+                    <span className="font-semibold text-[#FAFAFA]">{a.serviceName}</span> •{' '}
                     <span>{formatDateFriendly(a.date)} {formatTime12(a.startTime)}</span> •{' '}
-                    <strong className="text-[#A1A1AA]">${a.quotedTotalMxn} MXN</strong>
+                    <strong className="text-[#9A9AA3]">${a.quotedTotalMxn} MXN</strong>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -533,14 +547,14 @@ export function ClientDashboardPage() {
                             notes: a.clientNotes
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60 font-semibold transition"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] font-semibold transition"
                       >
                         <CalendarPlus className="w-3 h-3" /> Agregar a mi calendario
                       </button>
                     )}
                     <Link
                       to={`/c/${a.id}`}
-                      className="inline-flex items-center gap-1 font-semibold text-[#FFFFFF] hover:text-[#A1A1AA] underline"
+                      className="inline-flex items-center gap-1 font-semibold text-[#FAFAFA] hover:text-[#9A9AA3] underline underline-offset-4 transition"
                     >
                       Ver detalle <ExternalLink className="w-3 h-3" />
                     </Link>
@@ -549,7 +563,7 @@ export function ClientDashboardPage() {
                         type="button"
                         disabled={busyId === a.id}
                         onClick={() => cancelAppt(a.id)}
-                        className="text-red-400 font-semibold hover:underline"
+                        className="text-red-400 font-semibold hover:text-red-300 hover:underline"
                       >
                         Cancelar
                       </button>

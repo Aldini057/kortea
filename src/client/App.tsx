@@ -108,6 +108,85 @@ function ClientAlertBanner({
   );
 }
 
+function AppHeader({
+  clientLoggedIn,
+  ownerLoggedIn,
+  alertsCount,
+  canInstall,
+  onInstall
+}: {
+  clientLoggedIn: boolean;
+  ownerLoggedIn: boolean;
+  alertsCount: number;
+  canInstall: boolean;
+  onInstall: () => void;
+}) {
+  const { pathname } = useLocation();
+  const isMisCitasActive = pathname === '/mis-citas';
+
+  return (
+    <header className="sticky top-0 z-30 bg-[#0B0B0D]/85 backdrop-blur-md border-b border-white/[0.08] h-16">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 shrink-0 focus:outline-none"
+        >
+          <span className="font-display text-lg sm:text-xl font-extrabold tracking-tighter text-[#FAFAFA]">
+            KORTEA
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9A9AA3] border border-white/[0.12] rounded-full px-2 py-0.5 leading-none">
+            GDL
+          </span>
+        </Link>
+
+        <nav className="flex items-center gap-4 sm:gap-6">
+          <Link
+            to="/"
+            className="hidden sm:inline-flex items-center text-sm font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
+          >
+            Explorar
+          </Link>
+
+          <Link
+            to={clientLoggedIn ? '/mis-citas' : '/cliente'}
+            aria-current={isMisCitasActive ? 'page' : undefined}
+            className={`relative inline-flex items-center gap-1.5 text-sm transition ${
+              isMisCitasActive
+                ? 'px-3 py-1.5 rounded-full bg-[#1C1C21] border border-white/[0.12] font-semibold text-[#FFFFFF]'
+                : 'font-medium text-[#9A9AA3] hover:text-[#FFFFFF]'
+            }`}
+          >
+            <span>Mis Citas</span>
+            {alertsCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFFFFF] text-[#0B0B0D] text-[10px] font-bold">
+                {alertsCount}
+              </span>
+            )}
+          </Link>
+
+          {canInstall && (
+            <button
+              type="button"
+              onClick={onInstall}
+              className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Instalar</span>
+            </button>
+          )}
+
+          <Link
+            to={ownerLoggedIn ? '/panel' : '/acceso'}
+            className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-semibold tracking-tight transition shrink-0"
+          >
+            {ownerLoggedIn ? 'Mi Panel' : 'Soy Barbería'}
+          </Link>
+        </nav>
+      </div>
+    </header>
+  );
+}
+
 export function App() {
   const [ownerLoggedIn, setOwnerLoggedIn] = useState(() => Boolean(getAuthToken()));
   const [clientLoggedIn, setClientLoggedIn] = useState(() => Boolean(getClientToken()));
@@ -218,60 +297,13 @@ export function App() {
     <BrowserRouter>
       <div className="min-h-screen flex flex-col bg-[#0B0B0D] text-[#FAFAFA]">
         {/* Header */}
-        <header className="sticky top-0 z-30 bg-[#0B0B0D]/85 backdrop-blur-md border-b border-white/[0.08] h-16">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
-            <Link
-              to="/"
-              className="flex items-center gap-2.5 shrink-0 focus:outline-none"
-            >
-              <span className="font-display text-lg sm:text-xl font-extrabold tracking-tighter text-[#FAFAFA]">
-                KORTEA
-              </span>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9A9AA3] border border-white/[0.12] rounded-full px-2 py-0.5 leading-none">
-                GDL
-              </span>
-            </Link>
-
-            <nav className="flex items-center gap-4 sm:gap-6">
-              <Link
-                to="/"
-                className="hidden sm:inline-flex items-center text-sm font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
-              >
-                Explorar
-              </Link>
-
-              <Link
-                to={clientLoggedIn ? '/mis-citas' : '/cliente'}
-                className="relative inline-flex items-center gap-1.5 text-sm font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
-              >
-                <span>Mis Citas</span>
-                {alerts.length > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFFFFF] text-[#0B0B0D] text-[10px] font-bold">
-                    {alerts.length}
-                  </span>
-                )}
-              </Link>
-
-              {installPrompt && (
-                <button
-                  type="button"
-                  onClick={() => void triggerInstall()}
-                  className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Instalar</span>
-                </button>
-              )}
-
-              <Link
-                to={ownerLoggedIn ? '/panel' : '/acceso'}
-                className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-semibold tracking-tight transition shrink-0"
-              >
-                {ownerLoggedIn ? 'Mi Panel' : 'Soy Barbería'}
-              </Link>
-            </nav>
-          </div>
-        </header>
+        <AppHeader
+          clientLoggedIn={clientLoggedIn}
+          ownerLoggedIn={ownerLoggedIn}
+          alertsCount={alerts.length}
+          canInstall={Boolean(installPrompt)}
+          onInstall={() => void triggerInstall()}
+        />
 
         {/* Live Notification Banner for Logged-in Client (hidden on /panel) */}
         <ClientAlertBanner topAlert={topAlert} onDismiss={(id) => void dismissAlert(id)} />

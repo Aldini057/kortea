@@ -68,6 +68,69 @@ interface StaffOverview {
   dayAppointments: StaffAppt[];
 }
 
+function formatAgendaDateEsMx(isoDate: string): string {
+  if (!isoDate) return '';
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+  const dateObj = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+  return new Intl.DateTimeFormat('es-MX', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  }).format(dateObj);
+}
+
+function formatChairStatus(status: string): { label: string; className: string } {
+  switch (status) {
+    case 'CONFIRMED':
+      return {
+        label: 'Confirmada',
+        className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+      };
+    case 'COMPLETED':
+      return {
+        label: 'Completada',
+        className: 'bg-white/[0.10] text-[#FAFAFA] border-white/[0.16]'
+      };
+    case 'PENDING':
+      return {
+        label: 'Pendiente',
+        className: 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+      };
+    case 'COUNTER_PROPOSED':
+      return {
+        label: 'Propuesta',
+        className: 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+      };
+    case 'CANCELLED':
+      return {
+        label: 'Cancelada',
+        className: 'bg-[#141417] text-[#9A9AA3] border-white/[0.10]'
+      };
+    case 'EXPIRED':
+      return {
+        label: 'Expirada',
+        className: 'bg-[#141417] text-[#9A9AA3] border-white/[0.10]'
+      };
+    case 'REJECTED':
+      return {
+        label: 'Rechazada',
+        className: 'bg-red-500/15 text-red-300 border-red-500/30'
+      };
+    case 'NO_SHOW':
+      return {
+        label: 'No asistió',
+        className: 'bg-red-500/15 text-red-300 border-red-500/30'
+      };
+    default:
+      return {
+        label: status,
+        className: 'bg-[#141417] text-[#9A9AA3] border-white/[0.10]'
+      };
+  }
+}
+
 export function StaffChairPage() {
   const [searchParams] = useSearchParams();
   const [slug, setSlug] = useState(() => searchParams.get('shop') || 'barberia-imperial');
@@ -243,19 +306,22 @@ export function StaffChairPage() {
   if (!tokenReady || !overview) {
     return (
       <div className="max-w-md mx-auto space-y-4">
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
-            <Sparkles className="w-4 h-4 text-amber-600" /> Vista de Barbero / Silla Secundaria
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#FAFAFA]">
+            <Sparkles className="w-4 h-4 text-[#FAFAFA]" /> Vista de Barbero / Silla Secundaria
           </div>
-          <p className="text-xs text-amber-900">
-            Prueba en 1 clic la silla de <strong>Miguel (Silla 2)</strong> en Barbería Imperial (PIN{' '}
-            <code>1234</code>).
+          <p className="text-xs text-[#9A9AA3]">
+            Prueba en 1 clic la silla de <strong className="text-[#FAFAFA]">Miguel (Silla 2)</strong> en Barbería Imperial (PIN{' '}
+            <code className="px-1.5 py-0.5 rounded bg-[#1C1C21] text-[#FAFAFA] border border-white/[0.08]">
+              1234
+            </code>
+            ).
           </p>
           <button
             type="button"
             disabled={loading}
             onClick={() => void loginDemoChair()}
-            className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-bold transition"
+            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
           >
             Entrar a Silla Demo (Miguel • PIN 1234)
           </button>
@@ -263,15 +329,15 @@ export function StaffChairPage() {
 
         <form
           onSubmit={handleLogin}
-          className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm space-y-4"
+          className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 space-y-4"
         >
           <div className="flex items-center gap-2">
-            <Scissors className="w-5 h-5 text-amber-600" />
-            <h1 className="text-lg font-bold text-stone-900">Acceso por Silla (`/silla`)</h1>
+            <Scissors className="w-5 h-5 text-[#FAFAFA]" />
+            <h1 className="font-display text-lg font-bold text-[#FAFAFA]">Acceso por Silla</h1>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">
+            <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
               Identificador del negocio (slug)
             </label>
             <div className="flex gap-2">
@@ -281,18 +347,18 @@ export function StaffChairPage() {
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder="barberia-imperial"
-                className="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
               />
               <button
                 type="button"
                 onClick={() => void lookupChairs(slug)}
-                className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold hover:bg-stone-50"
+                className="px-3.5 py-2 rounded-xl bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-xs font-semibold text-[#FAFAFA] transition shrink-0"
               >
                 Buscar sillas
               </button>
             </div>
             {shopNameHint && (
-              <div className="text-[11px] text-emerald-700 font-semibold mt-1">
+              <div className="text-[11px] text-emerald-400 font-semibold mt-1">
                 Negocio: {shopNameHint}
               </div>
             )}
@@ -300,14 +366,14 @@ export function StaffChairPage() {
 
           {chairs.length > 0 && (
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Tu silla</label>
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Tu silla</label>
               <select
                 value={selectedStaffId}
                 onChange={(e) => setSelectedStaffId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white"
+                className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
               >
                 {chairs.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
+                  <option key={ch.id} value={ch.id} className="bg-[#1C1C21] text-[#FAFAFA]">
                     {ch.displayName}
                   </option>
                 ))}
@@ -316,7 +382,7 @@ export function StaffChairPage() {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">
+            <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
               PIN de barbero (4-6 dígitos)
             </label>
             <input
@@ -326,23 +392,23 @@ export function StaffChairPage() {
               value={pin}
               onChange={(e) => setPin(e.target.value)}
               placeholder="••••"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
             />
           </div>
 
-          {error && <div className="text-xs text-red-600 font-medium">{error}</div>}
+          {error && <div className="text-xs text-red-400 font-medium">{error}</div>}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-xl bg-stone-900 text-white text-sm font-semibold"
+            className="w-full py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold transition"
           >
             {loading ? 'Validando...' : 'Abrir mi agenda de silla'}
           </button>
 
-          <div className="text-center text-xs text-stone-500">
+          <div className="text-center text-xs text-[#9A9AA3]">
             ¿Eres el dueño del local?{' '}
-            <Link to="/acceso" className="font-semibold text-stone-900 underline">
+            <Link to="/acceso" className="font-semibold text-[#FAFAFA] underline">
               Entra al Panel completo
             </Link>
           </div>
@@ -351,26 +417,28 @@ export function StaffChairPage() {
     );
   }
 
+  const activeDate = selectedDate || overview.todayGdl;
+
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1C1C21] border border-white/[0.10] text-[#FAFAFA] text-[11px] font-bold">
               <UserCheck className="w-3 h-3" /> {overview.staff.displayName}
             </span>
-            <h1 className="text-lg font-bold text-stone-900">{overview.shop.name}</h1>
+            <h1 className="font-display text-lg font-bold text-[#FAFAFA]">{overview.shop.name}</h1>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
+          <p className="text-xs text-[#9A9AA3] mt-0.5">
             Solo ves las citas dirigidas a tu silla • Comisión configurada:{' '}
-            <strong>{overview.staff.commissionPct}%</strong>
+            <strong className="text-[#FAFAFA]">{overview.staff.commissionPct}%</strong>
           </p>
         </div>
 
         <button
           type="button"
           onClick={logout}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-600 hover:text-stone-900"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition"
         >
           <LogOut className="w-3.5 h-3.5" /> Salir de silla
         </button>
@@ -378,30 +446,30 @@ export function StaffChairPage() {
 
       {/* Personal Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white border border-stone-200 rounded-2xl p-4">
-          <div className="text-xs text-stone-500">Servicios / Ventas Hoy</div>
-          <div className="text-xl font-extrabold text-stone-900 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4">
+          <div className="text-xs text-[#9A9AA3]">Servicios / Ventas Hoy</div>
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             {overview.stats.completedToday}
           </div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-4">
-          <div className="text-xs text-stone-500">Generado Hoy en tu Silla</div>
-          <div className="text-xl font-extrabold text-emerald-700 mt-1">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4">
+          <div className="text-xs text-[#9A9AA3]">Generado Hoy en tu Silla</div>
+          <div className="text-xl font-extrabold text-emerald-400 mt-1">
             ${overview.stats.grossTodayMxn} MXN
           </div>
         </div>
-        <div className="bg-stone-900 text-white rounded-2xl p-4">
-          <div className="text-xs text-stone-300 flex items-center gap-1">
-            <Wallet className="w-3.5 h-3.5 text-amber-400" /> Tu Comisión Hoy ({overview.staff.commissionPct}%)
+        <div className="bg-[#1C1C21] border border-white/[0.12] rounded-2xl p-4">
+          <div className="text-xs text-[#9A9AA3] flex items-center gap-1">
+            <Wallet className="w-3.5 h-3.5 text-[#FAFAFA]" /> Tu Comisión Hoy ({overview.staff.commissionPct}%)
           </div>
-          <div className="text-xl font-extrabold text-amber-400 mt-1">
+          <div className="text-xl font-extrabold text-[#FAFAFA] mt-1">
             ${overview.stats.estimatedCommissionMxn} MXN
           </div>
         </div>
       </div>
 
       {msg && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex justify-between items-center">
+        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs font-semibold text-emerald-300 flex justify-between items-center">
           <span>{msg}</span>
           <button type="button" onClick={() => setMsg('')} className="underline">
             OK
@@ -409,19 +477,19 @@ export function StaffChairPage() {
         </div>
       )}
       {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs font-semibold text-red-300">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Pending for this chair */}
-        <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3">
-          <h2 className="text-sm font-bold text-stone-900">
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3">
+          <h2 className="text-sm font-bold text-[#FAFAFA]">
             Por aprobar en tu silla ({overview.pendingAppointments.length})
           </h2>
           {overview.pendingAppointments.length === 0 ? (
-            <div className="p-5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500 text-center">
+            <div className="p-5 rounded-xl bg-[#1C1C21] border border-white/[0.08] text-xs text-[#9A9AA3] text-center">
               Sin solicitudes pendientes para tu silla.
             </div>
           ) : (
@@ -429,24 +497,24 @@ export function StaffChairPage() {
               {overview.pendingAppointments.map((a) => (
                 <div
                   key={a.id}
-                  className="p-3.5 rounded-xl border border-amber-300 bg-amber-50/40 space-y-2.5 text-xs"
+                  className="p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] space-y-2.5 text-xs"
                 >
                   <div className="flex justify-between gap-2">
                     <div>
-                      <div className="font-bold text-sm text-stone-900">
+                      <div className="font-bold text-sm text-[#FAFAFA]">
                         {a.clientName} • {formatDateFriendly(a.date, overview.todayGdl)}{' '}
                         {formatTime12(a.startTime)}
                       </div>
-                      <div className="text-stone-600">
+                      <div className="text-[#9A9AA3]">
                         {a.serviceName} ({a.serviceDuration} min) • {a.clientPhone}
                       </div>
                       {a.promoTitle && (
-                        <div className="text-amber-800 font-semibold mt-0.5">
+                        <div className="text-amber-300 font-semibold mt-0.5">
                           Promo: {a.promoTitle}
                         </div>
                       )}
                       {a.reservedProducts && a.reservedProducts.length > 0 && (
-                        <div className="text-emerald-800 font-semibold mt-0.5">
+                        <div className="text-emerald-300 font-semibold mt-0.5">
                           Apartó:{' '}
                           {a.reservedProducts
                             .map((rp) => `${rp.productName} x${rp.qty}`)
@@ -454,11 +522,11 @@ export function StaffChairPage() {
                         </div>
                       )}
                     </div>
-                    <span className="font-bold text-sm text-stone-900">${a.quotedTotalMxn}</span>
+                    <span className="font-bold text-sm text-[#FAFAFA]">${a.quotedTotalMxn}</span>
                   </div>
 
                   {a.status === 'COUNTER_PROPOSED' ? (
-                    <div className="p-2 rounded-lg bg-blue-50 text-blue-800 font-medium">
+                    <div className="p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 font-medium">
                       Esperando respuesta del cliente ({formatTime12(a.proposedStartTime || '')}).
                     </div>
                   ) : (
@@ -472,14 +540,14 @@ export function StaffChairPage() {
                             `Cita de ${a.clientName} confirmada.`
                           )
                         }
-                        className="py-2 rounded-xl bg-emerald-600 text-white font-bold inline-flex items-center justify-center gap-1"
+                        className="py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold inline-flex items-center justify-center gap-1 transition"
                       >
                         <Check className="w-3.5 h-3.5" /> Aceptar
                       </button>
                       <button
                         type="button"
                         onClick={() => setCounterId(counterId === a.id ? null : a.id)}
-                        className="py-2 rounded-xl bg-white border border-stone-300 font-semibold"
+                        className="py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-[#FAFAFA] font-semibold transition"
                       >
                         Otra hora
                       </button>
@@ -492,7 +560,7 @@ export function StaffChairPage() {
                             'Cita rechazada.'
                           )
                         }
-                        className="py-2 rounded-xl bg-white border border-red-200 text-red-600 font-semibold inline-flex items-center justify-center gap-1"
+                        className="py-2 rounded-full bg-[#1C1C21] border border-red-500/25 text-red-400 hover:bg-red-500/15 font-semibold inline-flex items-center justify-center gap-1 transition"
                       >
                         <X className="w-3.5 h-3.5" /> Rechazar
                       </button>
@@ -500,12 +568,12 @@ export function StaffChairPage() {
                   )}
 
                   {counterId === a.id && (
-                    <div className="p-2.5 rounded-xl bg-white border border-stone-200 flex gap-2">
+                    <div className="p-2.5 rounded-xl bg-[#1C1C21] border border-white/[0.08] flex flex-wrap items-center gap-2">
                       <input
                         type="time"
                         value={counterTime}
                         onChange={(e) => setCounterTime(e.target.value)}
-                        className="px-2 py-1 rounded-lg border border-stone-300"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#141417] border border-white/[0.12] text-[#FAFAFA] [color-scheme:dark] focus:outline-none focus:border-white/30"
                       />
                       <button
                         type="button"
@@ -520,7 +588,7 @@ export function StaffChairPage() {
                             `Nueva hora sugerida a ${a.clientName}.`
                           )
                         }
-                        className="px-3 py-1 rounded-lg bg-stone-900 text-white font-semibold"
+                        className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition"
                       >
                         Enviar propuesta
                       </button>
@@ -533,154 +601,169 @@ export function StaffChairPage() {
         </div>
 
         {/* Day Agenda for this chair */}
-        <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-stone-500" /> Agenda de tu silla
-            </h2>
+        <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#9A9AA3]" /> Agenda de tu silla
+              </h2>
+              <div className="text-xs text-[#9A9AA3] mt-0.5 capitalize">
+                {formatAgendaDateEsMx(activeDate)}
+              </div>
+            </div>
             <input
               type="date"
-              value={selectedDate || overview.todayGdl}
+              lang="es-MX"
+              aria-label="Fecha de agenda"
+              value={activeDate}
               onChange={(e) => {
                 setSelectedDate(e.target.value);
                 void loadOverview(e.target.value);
               }}
-              className="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs"
+              className="px-3 py-1.5 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] [color-scheme:dark] focus:outline-none focus:border-white/30"
             />
           </div>
 
           {overview.dayAppointments.length === 0 ? (
-            <div className="p-5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-500 text-center">
-              Sin citas para {formatDateFriendly(selectedDate || overview.todayGdl, overview.todayGdl)}.
+            <div className="p-5 rounded-xl bg-[#1C1C21] border border-white/[0.08] text-xs text-[#9A9AA3] text-center">
+              Sin citas para {formatAgendaDateEsMx(activeDate)}.
             </div>
           ) : (
             <div className="space-y-2.5">
-              {overview.dayAppointments.map((a) => (
-                <div key={a.id} className="p-3.5 rounded-xl border border-stone-200 space-y-2 text-xs">
-                  <div className="flex justify-between items-center gap-2">
-                    <div>
-                      <div className="font-bold text-sm text-stone-900">
-                        {formatTime12(a.startTime)} — {a.clientName}
-                      </div>
-                      <div className="text-stone-500">
-                        {a.serviceName} • ${a.quotedTotalMxn}
-                      </div>
-                      {a.reservedProducts && a.reservedProducts.length > 0 && (
-                        <div className="text-emerald-700 font-semibold">
-                          Apartó:{' '}
-                          {a.reservedProducts
-                            .map((rp) => `${rp.productName} x${rp.qty}`)
-                            .join(', ')}
+              {overview.dayAppointments.map((a) => {
+                const chairStatus = formatChairStatus(a.status);
+                return (
+                  <div
+                    key={a.id}
+                    className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08] space-y-2 text-xs"
+                  >
+                    <div className="flex justify-between items-center gap-2">
+                      <div>
+                        <div className="font-bold text-sm text-[#FAFAFA]">
+                          {formatTime12(a.startTime)} — {a.clientName}
                         </div>
-                      )}
+                        <div className="text-[#9A9AA3]">
+                          {a.serviceName} • ${a.quotedTotalMxn}
+                        </div>
+                        {a.reservedProducts && a.reservedProducts.length > 0 && (
+                          <div className="text-emerald-300 font-semibold">
+                            Apartó:{' '}
+                            {a.reservedProducts
+                              .map((rp) => `${rp.productName} x${rp.qty}`)
+                              .join(', ')}
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${chairStatus.className}`}
+                      >
+                        {chairStatus.label}
+                      </span>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-stone-100 font-semibold text-stone-700">
-                      {a.status}
-                    </span>
-                  </div>
 
-                  {a.status === 'CONFIRMED' && (
-                    <div className="pt-2 border-t border-stone-100">
-                      {chargeId === a.id ? (
-                        <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-                          {overview.products.length > 0 && (
-                            <div className="space-y-1">
-                              <div className="text-[11px] font-bold text-stone-700 flex items-center gap-1">
-                                <ShoppingBag className="w-3 h-3 text-amber-600" /> + Agregar producto en silla:
+                    {a.status === 'CONFIRMED' && (
+                      <div className="pt-2 border-t border-white/[0.08]">
+                        {chargeId === a.id ? (
+                          <div className="p-3 rounded-xl bg-[#141417] border border-white/[0.08] space-y-2.5">
+                            {overview.products.length > 0 && (
+                              <div className="space-y-1.5">
+                                <div className="text-[11px] font-bold text-[#FAFAFA] flex items-center gap-1">
+                                  <ShoppingBag className="w-3 h-3 text-[#9A9AA3]" /> + Agregar producto en silla:
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {overview.products.map((p) => (
+                                    <button
+                                      key={p.id}
+                                      type="button"
+                                      disabled={p.outOfStock}
+                                      onClick={() => addExtraProductToCheckout(p)}
+                                      className="px-2.5 py-1 rounded-full border border-white/[0.10] bg-[#1C1C21] hover:border-white/30 text-[#FAFAFA] disabled:opacity-40 text-[11px] font-semibold transition"
+                                    >
+                                      + {p.name} (${p.priceMxn})
+                                    </button>
+                                  ))}
+                                </div>
                               </div>
-                              <div className="flex flex-wrap gap-1">
-                                {overview.products.map((p) => (
-                                  <button
-                                    key={p.id}
-                                    type="button"
-                                    disabled={p.outOfStock}
-                                    onClick={() => addExtraProductToCheckout(p)}
-                                    className="px-2 py-1 rounded-lg border border-stone-200 bg-white hover:border-stone-900 disabled:opacity-40 text-[11px] font-semibold"
-                                  >
-                                    + {p.name} (${p.priceMxn})
-                                  </button>
-                                ))}
+                            )}
+                            {chargeExtraProducts.length > 0 && (
+                              <div className="text-[11px] text-emerald-300 font-semibold">
+                                Extras en silla:{' '}
+                                {chargeExtraProducts
+                                  .map((ep) => `${ep.name} x${ep.qty}`)
+                                  .join(', ')}
                               </div>
+                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                value={chargeAmount}
+                                onChange={(e) => setChargeAmount(Number(e.target.value))}
+                                className="w-24 px-2.5 py-1.5 rounded-lg bg-[#1C1C21] border border-white/[0.12] text-[#FAFAFA] font-bold [color-scheme:dark] focus:outline-none focus:border-white/30"
+                              />
+                              <select
+                                value={chargeMethod}
+                                onChange={(e) =>
+                                  setChargeMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-[#1C1C21] border border-white/[0.12] text-[#FAFAFA] [color-scheme:dark] focus:outline-none focus:border-white/30"
+                              >
+                                <option value="CASH" className="bg-[#1C1C21] text-[#FAFAFA]">Efectivo</option>
+                                <option value="TRANSFER" className="bg-[#1C1C21] text-[#FAFAFA]">SPEI</option>
+                                <option value="CARD" className="bg-[#1C1C21] text-[#FAFAFA]">Tarjeta</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => void completeCharge(a.id)}
+                                className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition"
+                              >
+                                Cobrar ${chargeAmount}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setChargeId(null);
+                                  setChargeExtraProducts([]);
+                                }}
+                                className="text-[#9A9AA3] hover:text-[#FAFAFA] underline transition"
+                              >
+                                Cancelar
+                              </button>
                             </div>
-                          )}
-                          {chargeExtraProducts.length > 0 && (
-                            <div className="text-[11px] text-emerald-800 font-semibold">
-                              Extras en silla:{' '}
-                              {chargeExtraProducts
-                                .map((ep) => `${ep.name} x${ep.qty}`)
-                                .join(', ')}
-                            </div>
-                          )}
+                          </div>
+                        ) : (
                           <div className="flex flex-wrap gap-2">
-                            <input
-                              type="number"
-                              min={1}
-                              value={chargeAmount}
-                              onChange={(e) => setChargeAmount(Number(e.target.value))}
-                              className="w-24 px-2 py-1.5 rounded-lg border border-stone-300 bg-white font-bold"
-                            />
-                            <select
-                              value={chargeMethod}
-                              onChange={(e) =>
-                                setChargeMethod(e.target.value as 'CASH' | 'TRANSFER' | 'CARD')
-                              }
-                              className="px-2 py-1.5 rounded-lg border border-stone-300 bg-white"
-                            >
-                              <option value="CASH">Efectivo</option>
-                              <option value="TRANSFER">SPEI</option>
-                              <option value="CARD">Tarjeta</option>
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => void completeCharge(a.id)}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                            >
-                              Cobrar ${chargeAmount}
-                            </button>
                             <button
                               type="button"
                               onClick={() => {
-                                setChargeId(null);
+                                setChargeId(a.id);
+                                setChargeAmount(a.quotedTotalMxn);
                                 setChargeExtraProducts([]);
                               }}
-                              className="text-stone-500 underline"
+                              className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition"
                             >
-                              Cancelar
+                              ✓ Cobrar (${a.quotedTotalMxn})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void decide(
+                                  a.id,
+                                  { action: 'NO_SHOW' },
+                                  `${a.clientName} marcado como No Asistió.`
+                                )
+                              }
+                              className="px-3.5 py-1.5 rounded-full bg-[#141417] hover:bg-[#27272E] border border-white/[0.10] text-[#9A9AA3] hover:text-[#FAFAFA] font-medium transition"
+                            >
+                              No asistió
                             </button>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setChargeId(a.id);
-                              setChargeAmount(a.quotedTotalMxn);
-                              setChargeExtraProducts([]);
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-stone-900 text-white font-semibold"
-                          >
-                            ✓ Cobrar (${a.quotedTotalMxn})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void decide(
-                                a.id,
-                                { action: 'NO_SHOW' },
-                                `${a.clientName} marcado como No Asistió.`
-                              )
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-stone-200 text-stone-600"
-                          >
-                            No asistió
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
