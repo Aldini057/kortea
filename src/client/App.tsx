@@ -122,7 +122,8 @@ function AppHeader({
   onInstall: () => void;
 }) {
   const { pathname } = useLocation();
-  const isMisCitasActive = pathname === '/mis-citas';
+  const isExplorarActive = pathname === '/';
+  const isMisCitasActive = pathname === '/mis-citas' || pathname.startsWith('/c/');
 
   return (
     <header className="sticky top-0 z-30 bg-[#0B0B0D]/85 backdrop-blur-md border-b border-white/[0.08] h-16">
@@ -142,7 +143,12 @@ function AppHeader({
         <nav className="flex items-center gap-4 sm:gap-6">
           <Link
             to="/"
-            className="hidden sm:inline-flex items-center text-sm font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
+            aria-current={isExplorarActive ? 'page' : undefined}
+            className={`hidden sm:inline-flex items-center text-sm transition ${
+              isExplorarActive
+                ? 'px-3 py-1.5 rounded-full bg-[#1C1C21] border border-white/[0.12] font-semibold text-[#FFFFFF]'
+                : 'font-medium text-[#9A9AA3] hover:text-[#FFFFFF]'
+            }`}
           >
             Explorar
           </Link>

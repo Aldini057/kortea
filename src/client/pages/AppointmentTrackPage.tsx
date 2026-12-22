@@ -429,7 +429,13 @@ export function AppointmentTrackPage() {
               </div>
             </div>
             <div className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08]">
-              <div className="text-[#9A9AA3]">Total a pagar en local</div>
+              <div className="text-[#9A9AA3]">
+                {appt.status === 'COMPLETED'
+                  ? 'Total pagado en local'
+                  : appt.status === 'CANCELLED'
+                    ? 'Total (cancelada)'
+                    : 'Total a pagar en local'}
+              </div>
               <div className="font-bold text-[#FAFAFA] mt-0.5">${appt.quotedTotalMxn} MXN</div>
             </div>
             <div className="p-3.5 rounded-xl bg-[#1C1C21] border border-white/[0.08]">

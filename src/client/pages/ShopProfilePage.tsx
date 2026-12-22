@@ -247,6 +247,7 @@ export function ShopProfilePage() {
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedPromoId, setSelectedPromoId] = useState('');
   const [productCart, setProductCart] = useState<Record<string, number>>({});
+  const [comboAutoProducts, setComboAutoProducts] = useState<Set<string>>(() => new Set());
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
@@ -508,6 +509,7 @@ export function ShopProfilePage() {
     prefetchedSlotsRef.current = null;
     setSelectedPromoId('');
     setProductCart({});
+    setComboAutoProducts(new Set());
     apiRequest<{
       shop: ShopDetail;
       services: ServiceItem[];
@@ -741,44 +743,150 @@ export function ShopProfilePage() {
   function applyPromotion(pr: PromotionItem) {
     setSelectedPromoId(pr.id);
     setSelectedServiceId(pr.serviceId);
-    if (pr.includedProductId) {
-      setProductCart((prev) => ({
-        ...prev,
-        [pr.includedProductId!]: Math.max(1, prev[pr.includedProductId!] || 0)
-      }));
+
+    const includedId = pr.includedProductId || null;
+    const toRemove = Array.from(comboAutoProducts).filter((pid) => pid !== includedId);
+    const willAutoAdd = Boolean(includedId && (productCart[includedId] || 0) === 0);
+
+    if (toRemove.length > 0 || includedId) {
+      setProductCart((prev) => {
+        const copy = { ...prev };
+        for (const pid of toRemove) {
+          const nextQty = (copy[pid] || 0) - 1;
+          if (nextQty <= 0) delete copy[pid];
+          else copy[pid] = nextQty;
+        }
+        if (includedId) {
+          copy[includedId] = Math.max(1, copy[includedId] || 0);
+        }
+        return copy;
+      });
     }
+
+    setComboAutoProducts((prev) => {
+      const next = new Set(prev);
+      for (const pid of toRemove) next.delete(pid);
+      if (includedId && willAutoAdd) next.add(includedId);
+      return next;
+    });
   }
 
   function removePromotion(pr: PromotionItem) {
     setSelectedPromoId('');
     if (pr.includedProductId) {
+      const pid = pr.includedProductId;
       setProductCart((prev) => {
         const copy = { ...prev };
-        const nextQty = (copy[pr.includedProductId!] || 0) - 1;
-        if (nextQty <= 0) delete copy[pr.includedProductId!];
-        else copy[pr.includedProductId!] = nextQty;
+        const nextQty = (copy[pid] || 0) - 1;
+        if (nextQty <= 0) delete copy[pid];
+        else copy[pid] = nextQty;
         return copy;
+      });
+      setComboAutoProducts((prev) => {
+        if (!prev.has(pid)) return prev;
+        const next = new Set(prev);
+        next.delete(pid);
+        return next;
       });
     }
   }
 
-  function updateProductQty(product: ProductItem, delta: number) {
+  function handleSelectService(svcId: string) {
+    setSelectedServiceId(svcId);
+    setSelectedPromoId('');
+    if (comboAutoProducts.size > 0) {
+      const eligibleForNextService = new Set(
+        promotions
+          .filter(
+            (pr) =>
+              pr.serviceId === svcId &&
+              Boolean(pr.includedProductId) &&
+              isPromoEligibleOnDate(pr, selectedDate) &&
+              pr.regularPriceMxn > pr.promoPriceMxn
+          )
+          .map((pr) => pr.includedProductId!)
+      );
+      const toRemove = Array.from(comboAutoProducts).filter(
+        (pid) => !eligibleForNextService.has(pid)
+      );
+      if (toRemove.length > 0) {
+        setProductCart((prev) => {
+          const copy = { ...prev };
+          for (const pid of toRemove) {
+            const nextQty = (copy[pid] || 0) - 1;
+            if (nextQty <= 0) delete copy[pid];
+            else copy[pid] = nextQty;
+          }
+          return copy;
+        });
+        setComboAutoProducts((prev) => {
+          const next = new Set(prev);
+          for (const pid of toRemove) next.delete(pid);
+          return next;
+        });
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (comboAutoProducts.size === 0) return;
+    const activeIncludedId = effectivePromo?.includedProductId || null;
+    const staleAutoIds = Array.from(comboAutoProducts).filter(
+      (pid) => pid !== activeIncludedId
+    );
+    if (staleAutoIds.length === 0) return;
+
     setProductCart((prev) => {
-      const current = prev[product.id] || 0;
-      const maxQty =
-        product.trackInventory && product.stockQty !== null
-          ? Math.min(3, product.stockQty)
-          : 3;
-      const next = Math.max(0, Math.min(maxQty, current + delta));
-      if (next === 0 && selectedPromoId) {
+      let changed = false;
+      const copy = { ...prev };
+      for (const pid of staleAutoIds) {
+        if ((copy[pid] || 0) > 0) {
+          changed = true;
+          const nextQty = copy[pid] - 1;
+          if (nextQty <= 0) delete copy[pid];
+          else copy[pid] = nextQty;
+        }
+      }
+      return changed ? copy : prev;
+    });
+    setComboAutoProducts((prev) => {
+      const next = new Set(prev);
+      for (const pid of staleAutoIds) next.delete(pid);
+      return next;
+    });
+  }, [effectivePromo, comboAutoProducts]);
+
+  function updateProductQty(product: ProductItem, delta: number) {
+    const current = productCart[product.id] || 0;
+    const maxQty =
+      product.trackInventory && product.stockQty !== null
+        ? Math.min(3, product.stockQty)
+        : 3;
+    const next = Math.max(0, Math.min(maxQty, current + delta));
+
+    if (next === 0) {
+      if (selectedPromoId) {
         const activePromoObj = promotions.find((pr) => pr.id === selectedPromoId);
         if (activePromoObj?.includedProductId === product.id) {
           setSelectedPromoId('');
         }
       }
+      if (comboAutoProducts.has(product.id)) {
+        setComboAutoProducts((prev) => {
+          if (!prev.has(product.id)) return prev;
+          const copy = new Set(prev);
+          copy.delete(product.id);
+          return copy;
+        });
+      }
+    }
+
+    setProductCart((prev) => {
+      const cur = prev[product.id] || 0;
+      const n = Math.max(0, Math.min(maxQty, cur + delta));
       const copy = { ...prev };
-      if (next === 0) delete copy[product.id];
-      else copy[product.id] = next;
+      if (n === 0) delete copy[product.id];
+      else copy[product.id] = n;
       return copy;
     });
   }
@@ -1236,10 +1344,7 @@ export function ShopProfilePage() {
                 <button
                   key={svc.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedServiceId(svc.id);
-                    setSelectedPromoId('');
-                  }}
+                  onClick={() => handleSelectService(svc.id)}
                   className={`w-full text-left transition flex items-start justify-between gap-4 ${
                     active
                       ? 'rounded-2xl bg-[#141417] border border-white px-4 py-4 my-2'
@@ -1309,11 +1414,9 @@ export function ShopProfilePage() {
                         : 'border-white/[0.08] hover:border-white/20'
                     }`}
                   >
-                    <button
-                      type="button"
+                    <div
                       onClick={() => setDetailProduct(prod)}
-                      aria-label={`Ver detalle de ${prod.name}`}
-                      className="text-left flex-1 flex flex-col group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-t-2xl"
+                      className="text-left flex-1 flex flex-col group cursor-pointer rounded-t-2xl"
                     >
                       <div className="p-3 pb-0 w-full">
                         <div className="aspect-square w-full rounded-xl overflow-hidden bg-[#0B0B0D] border border-white/[0.06] flex items-center justify-center">
@@ -1361,13 +1464,21 @@ export function ShopProfilePage() {
                               </span>
                             )}
                           </div>
-                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-neutral-400 group-hover:text-white underline underline-offset-2 decoration-white/25 group-hover:decoration-white/70 transition">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetailProduct(prod);
+                            }}
+                            aria-label={`Ver detalle de ${prod.name}`}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-neutral-400 group-hover:text-white hover:text-white underline underline-offset-2 decoration-white/25 group-hover:decoration-white/70 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded"
+                          >
                             Ver detalle
                             <ChevronRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
-                          </span>
+                          </button>
                         </div>
                       </div>
-                    </button>
+                    </div>
 
                     <div className="px-3.5 pb-3.5 pt-1">
                       {prod.outOfStock ? (
@@ -1818,7 +1929,12 @@ export function ShopProfilePage() {
       <section className="pt-8 border-t border-white/[0.08] text-xs space-y-3">
         <h3 className="text-sm font-bold tracking-tight text-white">Horario habitual</h3>
         <div className="rounded-2xl bg-[#141417] border border-white/[0.08] divide-y divide-white/[0.08] px-4 sm:px-5 text-neutral-400">
-          {schedules.map((sc) => {
+          {[...schedules]
+            .sort((a, b) => {
+              const order = [1, 2, 3, 4, 5, 6, 0];
+              return order.indexOf(a.day_of_week) - order.indexOf(b.day_of_week);
+            })
+            .map((sc) => {
             const isToday = todayDow === sc.day_of_week;
             return (
               <div
@@ -1852,7 +1968,7 @@ export function ShopProfilePage() {
         const modalQty = productCart[detailProduct.id] || 0;
         return createPortal(
           <div
-            className="fixed inset-0 z-[100] bg-[#0B0B0D]/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 text-white antialiased"
+            className="fixed inset-0 z-[60] bg-[#0B0B0D]/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 text-white antialiased"
             style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
             onClick={() => setDetailProduct(null)}
           >

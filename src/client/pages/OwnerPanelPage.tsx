@@ -549,7 +549,12 @@ export function OwnerPanelPage() {
       ]);
       setServices(svRes.services);
       if (!promoServiceId && svRes.services[0]) setPromoServiceId(svRes.services[0].id);
-      setSchedules(scRes.schedules);
+      const weekOrder = [1, 2, 3, 4, 5, 6, 0];
+      setSchedules(
+        [...scRes.schedules].sort(
+          (a, b) => weekOrder.indexOf(a.day_of_week) - weekOrder.indexOf(b.day_of_week)
+        )
+      );
       setCashSummary(cashRes);
       setProducts(prRes.products);
       setPromotions(promoRes.promotions);
@@ -2192,10 +2197,19 @@ export function OwnerPanelPage() {
               </div>
 
               {overview.dayAppointments.length === 0 ? (
-                <div className="p-6 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-xs text-[#9A9AA3] text-center">
-                  No hay citas registradas para{' '}
-                  {formatDateFriendly(selectedDate || overview.todayGdl, overview.todayGdl)}.
-                </div>
+                (() => {
+                  const rawLabel = formatDateFriendly(
+                    selectedDate || overview.todayGdl,
+                    overview.todayGdl
+                  );
+                  const dateLabel =
+                    rawLabel === 'Hoy' ? 'hoy' : rawLabel === 'Mañana' ? 'mañana' : rawLabel;
+                  return (
+                    <div className="p-6 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-xs text-[#9A9AA3] text-center">
+                      No hay citas registradas para {dateLabel}.
+                    </div>
+                  );
+                })()
               ) : (
                 <div className="space-y-2.5">
                   {overview.dayAppointments.map((a) => {
@@ -3125,7 +3139,7 @@ export function OwnerPanelPage() {
                             <div>
                               <div className="font-bold text-[#FAFAFA]">{st.displayName}</div>
                               <div className="text-[#9A9AA3]">
-                                {st.servicesCount} cobros • Esquema {st.commissionPct}%
+                                {st.servicesCount === 1 ? '1 cobro' : `${st.servicesCount} cobros`} • Esquema {st.commissionPct}%
                               </div>
                             </div>
                             <div className="text-right">
@@ -3186,8 +3200,10 @@ export function OwnerPanelPage() {
                     <div className="space-y-0.5 min-w-0">
                       <div className="font-semibold text-[#FAFAFA] truncate">{m.concept}</div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#9A9AA3]">
-                        <span>{m.localDate}</span>
-                        {m.occurredTimeGdl && <span>{formatTime12(m.occurredTimeGdl)}</span>}
+                        <span>
+                          {m.type === 'IN' ? 'Cobrado' : 'Registrado'} {m.localDate}
+                          {m.occurredTimeGdl ? ` ${formatTime12(m.occurredTimeGdl)}` : ''}
+                        </span>
                         <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#D4D4D8] font-medium">
                           {CASH_CATEGORY_LABELS[m.category] || m.category}
                         </span>
@@ -4473,7 +4489,7 @@ export function OwnerPanelPage() {
                   <code>/gasto 80 Navajas</code> • Registrar gasto
                 </div>
                 <div>
-                  <code>/cerrar</code> y <code>/abrir</code> • Cierre de emergencia
+                  <code className="mr-0.5">/cerrar</code>{' '}y{' '}<code className="ml-0.5">/abrir</code> • Cierre de emergencia
                 </div>
               </div>
             </div>
