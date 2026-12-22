@@ -159,13 +159,48 @@ function isShopClosedOnDate(
   return Boolean(sched?.is_closed);
 }
 
+function normalizeLocationText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function formatShopLocation(shop: ShopDetail): string {
+  const address = (shop.addressLine || '').trim();
+  const neighborhood = (shop.neighborhood || '').trim();
+  const municipality = (shop.municipality || '').trim();
+
+  if (!address) {
+    if (!neighborhood) return municipality;
+    if (!municipality) return neighborhood;
+    return normalizeLocationText(neighborhood).includes(normalizeLocationText(municipality))
+      ? neighborhood
+      : `${neighborhood}, ${municipality}`;
+  }
+
+  if (!neighborhood) return address;
+  const normalizedAddress = normalizeLocationText(address);
+  const coreNeighborhood = normalizeLocationText(neighborhood)
+    .replace(/^(?:col\.?|colonia)\s+/, '')
+    .trim();
+  if (coreNeighborhood && normalizedAddress.includes(coreNeighborhood)) {
+    return address;
+  }
+  return `${address}, ${neighborhood}`;
+}
+
 export function ShopProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const dateCarouselRef = useRef<HTMLDivElement | null>(null);
 
   function scrollDateCarousel(direction: -1 | 1) {
-    dateCarouselRef.current?.scrollBy({ left: direction * 240, behavior: 'smooth' });
+    const el = dateCarouselRef.current;
+    if (!el) return;
+    const step = Math.max(240, el.clientWidth - 20);
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
   }
 
   const [shop, setShop] = useState<ShopDetail | null>(null);
@@ -401,7 +436,10 @@ export function ShopProfilePage() {
 
   if (loading) {
     return (
-      <div className="py-12 text-center text-sm text-[#A1A1AA]">
+      <div
+        className="max-w-3xl mx-auto py-20 text-center text-sm text-neutral-400 antialiased"
+        style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
+      >
         Cargando horarios disponibles...
       </div>
     );
@@ -409,14 +447,17 @@ export function ShopProfilePage() {
 
   if (!shop) {
     return (
-      <div className="max-w-md mx-auto bg-[#141418] border border-[#2C2C35] rounded-2xl p-6 text-center space-y-3">
-        <div className="font-bold text-lg text-[#FFFFFF]">Negocio no encontrado</div>
-        <p className="text-sm text-[#A1A1AA]">
+      <div
+        className="max-w-md mx-auto mt-8 bg-[#141417] border border-white/[0.08] rounded-2xl p-8 text-center space-y-4 antialiased"
+        style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
+      >
+        <div className="font-bold text-lg tracking-tight text-white">Negocio no encontrado</div>
+        <p className="text-sm text-neutral-400">
           {error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}
         </p>
         <Link
           to="/"
-          className="inline-block px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-sm font-semibold transition"
+          className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] text-sm font-semibold transition"
         >
           Ir al buscador
         </Link>
@@ -425,130 +466,150 @@ export function ShopProfilePage() {
   }
 
   const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
+  const galleryPhotos = (shop.galleryUrls || []).filter((url) => Boolean(url && url.trim()));
+  const heroBannerUrl = galleryPhotos[0] || null;
+  const totalProductsQty = cartItems.reduce((sum, item) => sum + item.qty, 0);
+  const formattedLocation = formatShopLocation(shop);
+  const galleryGridClass =
+    galleryPhotos.length === 1
+      ? 'grid-cols-1 max-w-xs'
+      : galleryPhotos.length === 2
+        ? 'grid-cols-2'
+        : 'grid-cols-3';
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5" data-shop-theme={shop.category}>
+    <div
+      className="max-w-3xl mx-auto space-y-9 pb-28 sm:pb-32 text-white antialiased"
+      style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
+      data-shop-theme={shop.category}
+    >
       <Link
         to="/"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#A1A1AA] hover:text-[#FFFFFF]"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400 hover:text-white transition"
       >
         <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
       </Link>
 
-      {/* Shop Header */}
-      <div
-        className="rounded-2xl p-5 sm:p-6 shadow-md space-y-3 border border-[#2C2C35]"
-        style={{
-          backgroundColor: 'var(--kortea-hero-bg)',
-          color: '#FFFFFF'
-        }}
-      >
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-start gap-3.5 min-w-0">
-            {shop.logoUrl ? (
-              <img
-                src={shop.logoUrl}
-                alt={`Logo de ${shop.name}`}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 border border-[#2C2C35]/60 bg-[#0A0A0C]"
-              />
-            ) : (
-              <div
-                aria-hidden="true"
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl shrink-0 border border-[#2C2C35]/60 bg-[#1E1E24] text-[#FFFFFF] font-display font-extrabold text-lg sm:text-xl flex items-center justify-center tracking-wide"
-              >
-                {getShopInitials(shop.name)}
-              </div>
-            )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span
-                  className={`text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full border ${
-                    shop.category === 'BARBERSHOP'
-                      ? 'bg-[#2563EB]/20 text-blue-300 border-[#2563EB]/50'
-                      : 'bg-[#1E1E24] text-[#A1A1AA] border-[#2C2C35]'
-                  }`}
-                >
-                  {CATEGORY_LABELS[shop.category] || 'Barbería'}
-                </span>
-                {shop.isVerified && (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 px-2 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
-                  </span>
-                )}
-                {shop.planTier === 'PRO' && (
-                  <span
-                    className="text-[11px] font-bold px-2 py-0.5 rounded-full"
-                    style={{
-                      backgroundColor: 'var(--kortea-accent)',
-                      color: 'var(--kortea-cta-text)'
-                    }}
-                  >
-                    PRO
-                  </span>
-                )}
-              </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#FFFFFF] mt-2">
-                {shop.name}
-              </h1>
-            </div>
+      {/* Editorial Shop Hero */}
+      <header className="relative overflow-hidden rounded-3xl bg-[#141417] border border-white/[0.08]">
+        {heroBannerUrl && (
+          <div className="relative h-36 sm:h-48 w-full overflow-hidden">
+            <img
+              src={heroBannerUrl}
+              alt={`Portada de ${shop.name}`}
+              className="w-full h-full object-cover opacity-55"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#141417] via-[#141417]/55 to-[#0B0B0D]/25" />
           </div>
+        )}
 
-          <span
-            className={`text-xs font-semibold px-3 py-1 rounded-full border ${
-              shop.isClosedRestOfToday
-                ? 'bg-red-950/70 text-red-300 border-red-700/60'
-                : 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
-            }`}
-          >
-            {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : '● Recibiendo solicitudes'}
-          </span>
-        </div>
+        <div
+          className={`relative px-5 sm:px-8 pb-6 sm:pb-8 space-y-4 ${
+            heroBannerUrl ? '-mt-10 sm:-mt-12' : 'pt-6 sm:pt-8'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="flex items-start sm:items-end gap-4 min-w-0">
+              {shop.logoUrl ? (
+                <img
+                  src={shop.logoUrl}
+                  alt={`Logo de ${shop.name}`}
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shrink-0 border border-white/15 bg-[#0B0B0D] shadow-xl"
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl shrink-0 border border-white/15 bg-[#0B0B0D] text-white font-bold text-lg sm:text-xl flex items-center justify-center tracking-wide shadow-xl"
+                >
+                  {getShopInitials(shop.name)}
+                </div>
+              )}
 
-        {shop.description && <p className="text-sm text-[#A1A1AA]">{shop.description}</p>}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="bg-white/[0.06] text-neutral-300 border border-white/[0.08] rounded-full px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider">
+                    {CATEGORY_LABELS[shop.category] || 'Barbería'}
+                  </span>
+                  {shop.isVerified && (
+                    <span className="bg-white/[0.06] text-neutral-200 border border-white/[0.08] rounded-full px-2.5 py-0.5 text-[11px] font-medium inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3 text-white/80" /> Verificado
+                    </span>
+                  )}
+                  {shop.planTier === 'PRO' && (
+                    <span className="bg-white text-[#0B0B0D] rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">
+                      PRO
+                    </span>
+                  )}
+                </div>
+                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight mt-2">
+                  {shop.name}
+                </h1>
+              </div>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#A1A1AA] pt-1">
-          <span className="inline-flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--kortea-accent)' }} />
-            {shop.addressLine} ({shop.neighborhood})
-          </span>
-          {shop.mapsUrl && (
-            <a
-              href={shop.mapsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] hover:underline"
-            >
-              Abrir mapa <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
-        </div>
-      </div>
-
-      {/* Work Gallery (BASIC / PRO only) */}
-      {shop.planTier !== 'FREE' && shop.galleryUrls && shop.galleryUrls.length > 0 && (
-        <section className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-[#FFFFFF] flex items-center gap-2">
-              <Images className="w-4 h-4" style={{ color: 'var(--kortea-accent)' }} /> Galería de
-              trabajos
-            </h2>
-            <span className="text-[11px] text-[#A1A1AA]">
-              {shop.galleryUrls.length} foto{shop.galleryUrls.length === 1 ? '' : 's'}
+            <span className="self-start sm:self-auto bg-[#0B0B0D]/80 border border-white/[0.08] text-neutral-300 rounded-full px-3 py-1 text-xs font-medium inline-flex items-center gap-2 shrink-0">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  shop.isClosedRestOfToday ? 'bg-neutral-500' : 'bg-emerald-400/80'
+                }`}
+              />
+              {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : 'Recibiendo solicitudes'}
             </span>
           </div>
-          <div className="flex gap-2.5 overflow-x-auto pb-1">
-            {shop.galleryUrls.map((url, idx) => (
+
+          {shop.description && (
+            <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
+              {shop.description}
+            </p>
+          )}
+
+          {(formattedLocation || shop.mapsUrl) && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-neutral-400 pt-1">
+              {formattedLocation && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                  <span>{formattedLocation}</span>
+                </span>
+              )}
+              {shop.mapsUrl && (
+                <a
+                  href={shop.mapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-neutral-300 hover:text-white transition"
+                >
+                  Abrir mapa <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Work Gallery (BASIC / PRO only) */}
+      {shop.planTier !== 'FREE' && galleryPhotos.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold tracking-tight text-white flex items-center gap-2">
+              <Images className="w-4 h-4 text-neutral-400" /> Galería
+            </h2>
+            <span className="text-xs text-neutral-500 tabular-nums">
+              {galleryPhotos.length} foto{galleryPhotos.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className={`grid gap-2.5 sm:gap-3 ${galleryGridClass}`}>
+            {galleryPhotos.map((url, idx) => (
               <button
                 key={url}
                 type="button"
                 onClick={() => setLightboxImg(url)}
-                className="shrink-0 w-32 h-32 sm:w-36 sm:h-36 rounded-xl overflow-hidden border border-[#2C2C35] hover:border-[#A1A1AA] transition bg-[#0A0A0C]"
+                className="group aspect-square w-full overflow-hidden rounded-xl bg-[#141417] border border-white/[0.08] hover:border-white/25 transition focus:outline-none focus:border-white/40"
               >
                 <img
                   src={url}
                   alt={`Trabajo ${idx + 1} de ${shop.name}`}
                   loading="lazy"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
                 />
               </button>
             ))}
@@ -562,7 +623,7 @@ export function ShopProfilePage() {
           href={adBanner.clickUrl}
           target="_blank"
           rel="noreferrer"
-          className="block rounded-2xl bg-[#141418] border border-[#2C2C35] hover:border-[#A1A1AA] p-4 transition"
+          className="block rounded-2xl bg-[#141417] border border-white/[0.08] hover:border-white/25 p-4 transition"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -570,44 +631,41 @@ export function ShopProfilePage() {
                 <img
                   src={adBanner.imageUrl}
                   alt={adBanner.sponsorName}
-                  className="w-16 h-12 rounded-lg object-cover border border-[#2C2C35] shrink-0"
+                  className="w-16 h-12 rounded-xl object-cover border border-white/[0.08] shrink-0"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-xl bg-[#1E1E24] text-[#FFFFFF] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.08] text-white flex items-center justify-center shrink-0">
                   <Megaphone className="w-4 h-4" />
                 </div>
               )}
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA]">
+                <div className="text-[10px] font-medium uppercase tracking-wider text-neutral-500">
                   Patrocinado en GDL • {adBanner.sponsorName}
                 </div>
-                <div className="text-xs sm:text-sm font-bold text-[#FFFFFF] truncate">
+                <div className="text-xs sm:text-sm font-semibold text-white truncate">
                   {adBanner.headline}
                 </div>
                 {adBanner.subtext && (
-                  <div className="text-[11px] text-[#A1A1AA] truncate">{adBanner.subtext}</div>
+                  <div className="text-[11px] text-neutral-400 truncate">{adBanner.subtext}</div>
                 )}
               </div>
             </div>
-            <span className="px-3 py-1.5 rounded-xl bg-[#DC2626] text-[#FFFFFF] text-xs font-semibold shrink-0">
+            <span className="rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] px-3.5 py-1.5 text-xs font-semibold shrink-0 transition">
               {adBanner.ctaLabel} →
             </span>
           </div>
         </a>
       )}
 
-      {/* Booking Form */}
-      <form
-        onSubmit={handleSubmit}
-        className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 sm:p-6 shadow-sm space-y-6"
-      >
+      {/* Booking Form (Open editorial layout directly on #0B0B0D canvas) */}
+      <form onSubmit={handleSubmit} className="space-y-10">
         {/* Optional PRO Combos / Promotions */}
         {promotions.length > 0 && (
-          <div className="space-y-2.5">
-            <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#A1A1AA]" /> Promociones y Combos
+          <section className="space-y-3 pt-8 border-t border-white/[0.08]">
+            <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-neutral-400" /> Promociones y Combos
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {promotions.map((pr) => {
                 const active = pr.id === selectedPromoId;
                 return (
@@ -623,55 +681,63 @@ export function ShopProfilePage() {
                         setSelectedServiceId(pr.serviceId);
                       }
                     }}
-                    className={`p-3.5 rounded-xl border text-left transition ${
+                    className={`p-4 rounded-2xl border text-left transition flex flex-col justify-between gap-3 ${
                       active
-                        ? 'border-[#A1A1AA] bg-[#1E1E24] text-[#FFFFFF] shadow-sm'
-                        : 'border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] hover:border-[#A1A1AA]/70'
-                    } disabled:opacity-50`}
+                        ? 'border-white bg-[#141417] text-white'
+                        : 'border-white/[0.08] bg-[#141417] text-white hover:border-white/25'
+                    } disabled:opacity-45 disabled:cursor-not-allowed`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-sm text-[#FFFFFF]">{pr.title}</span>
-                      <div className="text-right shrink-0">
-                        <div className="text-[11px] line-through text-[#A1A1AA]/60">
-                          ${pr.regularPriceMxn}
-                        </div>
-                        <div className="font-extrabold text-sm text-[#FFFFFF]">
-                          ${pr.promoPriceMxn}
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="font-semibold text-sm text-white leading-snug">
+                          {pr.title}
+                        </span>
+                        <div className="text-right shrink-0 tabular-nums">
+                          <div className="text-[11px] line-through text-neutral-500">
+                            ${pr.regularPriceMxn}
+                          </div>
+                          <div className="font-bold text-base text-white">${pr.promoPriceMxn}</div>
                         </div>
                       </div>
+                      {pr.description && (
+                        <p className="text-xs text-neutral-400 leading-relaxed">{pr.description}</p>
+                      )}
                     </div>
-                    {pr.description && (
-                      <p className="text-xs text-[#A1A1AA] mt-1">{pr.description}</p>
-                    )}
-                    <div
-                      className={`text-[11px] font-semibold mt-1.5 ${
-                        pr.includedProductOutOfStock
-                          ? 'text-red-400'
-                          : active
-                            ? 'text-blue-300'
-                            : 'text-[#A1A1AA]'
-                      }`}
-                    >
-                      {pr.includedProductOutOfStock
-                        ? 'Combo agotado temporalmente'
-                        : active
-                          ? '✓ Combo aplicado'
-                          : 'Toca para aplicar combo'}
+
+                    <div>
+                      {pr.includedProductOutOfStock ? (
+                        <span className="text-[11px] font-medium text-red-300/80">
+                          Combo agotado temporalmente
+                        </span>
+                      ) : active ? (
+                        <span className="inline-flex items-center rounded-full bg-[#FFFFFF] text-[#0B0B0D] px-3 py-1 text-[11px] font-bold">
+                          ✓ Aplicado
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-neutral-400">
+                          Toca para aplicar combo
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
 
         {/* Step 1: Service */}
-        <div className="space-y-2.5">
-          <h2 className="font-display text-sm font-bold text-[#FFFFFF] flex items-center gap-2">
-            <Scissors className="w-4 h-4" style={{ color: 'var(--kortea-accent)' }} /> 1. Elige el
-            servicio
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
+              <Scissors className="w-4 h-4 text-neutral-400" /> 1. Elige el servicio
+            </h2>
+            <span className="text-xs text-neutral-500 tabular-nums">
+              {services.length} {services.length === 1 ? 'opción' : 'opciones'}
+            </span>
+          </div>
+
+          <div className="border-t border-white/[0.08]">
             {services.map((svc) => {
               const active = svc.id === selectedServiceId && !selectedPromoId;
               const activeByPromo = svc.id === selectedServiceId && Boolean(selectedPromoId);
@@ -683,138 +749,135 @@ export function ShopProfilePage() {
                     setSelectedServiceId(svc.id);
                     setSelectedPromoId('');
                   }}
-                  style={
+                  className={`w-full text-left transition flex items-start justify-between gap-4 ${
                     active
-                      ? {
-                          backgroundColor: 'var(--kortea-accent)',
-                          borderColor: 'var(--kortea-accent)',
-                          color: 'var(--kortea-cta-text)'
-                        }
+                      ? 'rounded-2xl bg-[#141417] border border-white px-4 py-4 my-2'
                       : activeByPromo
-                        ? {
-                            backgroundColor: 'var(--kortea-elevated)',
-                            borderColor: 'var(--kortea-accent)',
-                            color: '#FFFFFF'
-                          }
-                        : undefined
-                  }
-                  className={`p-3.5 rounded-xl border text-left transition ${
-                    active
-                      ? 'shadow-sm'
-                      : activeByPromo
-                        ? ''
-                        : 'border-[#2C2C35] hover:border-[#A1A1AA] bg-[#0A0A0C] text-[#FFFFFF]'
+                        ? 'rounded-2xl bg-[#141417] border border-white/35 px-4 py-4 my-2'
+                        : 'py-4 px-2 sm:px-3 border-b border-white/[0.08] hover:bg-white/[0.02]'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-semibold text-sm">{svc.name}</span>
-                    <span
-                      className="font-bold text-sm"
-                      style={{
-                        color: active ? 'var(--kortea-cta-text)' : '#A1A1AA'
-                      }}
-                    >
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-semibold text-white leading-snug">
+                      {svc.name}
+                    </div>
+                    {svc.description && (
+                      <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
+                        {svc.description}
+                      </p>
+                    )}
+                    <div className="text-xs text-neutral-500 mt-1.5 inline-flex items-center gap-1 tabular-nums">
+                      <Clock className="w-3 h-3" /> {svc.durationMin} min
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-2 shrink-0">
+                    <span className="text-base font-bold text-white tabular-nums">
                       ${svc.priceMxn}
                     </span>
-                  </div>
-                  {svc.description && (
-                    <p
-                      className={`text-xs mt-1 ${active ? 'opacity-85' : 'text-[#A1A1AA]'}`}
-                    >
-                      {svc.description}
-                    </p>
-                  )}
-                  <div
-                    className={`text-xs mt-2 flex items-center gap-1 ${
-                      active ? 'opacity-85' : 'text-[#A1A1AA]'
-                    }`}
-                  >
-                    <Clock className="w-3 h-3" /> {svc.durationMin} min
+                    {active ? (
+                      <span className="rounded-full bg-[#FFFFFF] text-[#0B0B0D] px-3 py-1 text-[11px] font-bold">
+                        Seleccionado
+                      </span>
+                    ) : activeByPromo ? (
+                      <span className="rounded-full bg-white/10 text-white px-3 py-1 text-[11px] font-medium">
+                        En combo
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-white/[0.12] text-neutral-300 px-3 py-1 text-[11px] font-medium">
+                        Elegir
+                      </span>
+                    )}
                   </div>
                 </button>
               );
             })}
           </div>
-        </div>
+        </section>
 
-        {/* Optional Product Showcase (BASIC / PRO) */}
+        {/* Optional Product Showcase (Catalog style) */}
         {products.length > 0 && (
-          <div className="space-y-2.5 pt-2 border-t border-[#2C2C35]/60">
+          <section className="space-y-4 pt-8 border-t border-white/[0.08]">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-[#A1A1AA]" /> Aparta productos para tu cita
-                (Opcional)
+              <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-neutral-400" /> Aparta productos
               </h2>
-              <span className="text-[11px] text-[#A1A1AA]">Pagas en el local</span>
+              <span className="text-xs text-neutral-500">Pagas en el local</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
               {products.map((prod) => {
                 const qty = productCart[prod.id] || 0;
                 return (
                   <div
                     key={prod.id}
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                    className={`rounded-2xl bg-[#141417] border flex flex-col overflow-hidden transition ${
                       qty > 0
-                        ? 'border-[#A1A1AA] bg-[#1E1E24]/60'
-                        : 'border-[#2C2C35] bg-[#0A0A0C]'
+                        ? 'border-white/70'
+                        : 'border-white/[0.08] hover:border-white/20'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {prod.imageUrl ? (
-                        <img
-                          src={prod.imageUrl}
-                          alt={prod.name}
-                          className="w-12 h-12 rounded-lg object-cover border border-[#2C2C35] shrink-0"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-lg bg-[#1E1E24] text-[#A1A1AA] flex items-center justify-center shrink-0">
-                          <ShoppingBag className="w-4 h-4" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="font-bold text-xs text-[#FFFFFF] line-clamp-2 leading-snug">{prod.name}</div>
-                        <div className="text-[11px] text-[#A1A1AA]">
-                          {PRODUCT_CAT_LABELS[prod.category] || prod.category} •{' '}
-                          <strong className="text-[#A1A1AA]">${prod.priceMxn} MXN</strong>
-                        </div>
-                        {prod.outOfStock ? (
-                          <div className="text-[10px] font-bold text-red-300 mt-0.5">Agotado</div>
-                        ) : prod.trackInventory && prod.stockQty !== null ? (
-                          <div className="text-[10px] text-emerald-300 font-medium mt-0.5">
-                            {prod.stockQty} disp.
-                          </div>
-                        ) : null}
+                    <div className="p-3 pb-0">
+                      <div className="aspect-square w-full rounded-xl overflow-hidden bg-[#0B0B0D] border border-white/[0.06] flex items-center justify-center">
+                        {prod.imageUrl ? (
+                          <img
+                            src={prod.imageUrl}
+                            alt={prod.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover object-center"
+                          />
+                        ) : (
+                          <ShoppingBag className="w-7 h-7 text-neutral-600" />
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-neutral-500 uppercase tracking-wider">
+                          <span className="truncate">
+                            {PRODUCT_CAT_LABELS[prod.category] || prod.category}
+                          </span>
+                          {!prod.outOfStock && prod.trackInventory && prod.stockQty !== null && (
+                            <span className="shrink-0 tabular-nums">{prod.stockQty} disp.</span>
+                          )}
+                        </div>
+                        <div className="font-semibold text-xs sm:text-sm text-white line-clamp-2 leading-snug">
+                          {prod.name}
+                        </div>
+                        <div className="text-sm font-bold text-white tabular-nums pt-0.5">
+                          ${prod.priceMxn} <span className="text-[11px] font-medium text-neutral-400">MXN</span>
+                        </div>
+                      </div>
+
                       {prod.outOfStock ? (
-                        <span className="text-[11px] px-2 py-1 rounded-lg bg-[#141418] text-[#A1A1AA]/60 border border-[#2C2C35] font-semibold">
+                        <span className="w-full text-center py-2 px-3 rounded-full bg-white/[0.04] text-neutral-500 border border-white/[0.06] text-xs font-medium">
                           Agotado
                         </span>
                       ) : qty === 0 ? (
                         <button
                           type="button"
                           onClick={() => updateProductQty(prod, 1)}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#2C2C35] hover:border-[#A1A1AA] bg-[#141418] text-xs font-semibold text-[#FFFFFF] transition"
+                          className="w-full rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 py-2 px-3 text-xs font-semibold transition"
                         >
                           + Apartar
                         </button>
                       ) : (
-                        <div className="inline-flex items-center gap-1.5 bg-[#0A0A0C] border border-[#2C2C35] text-[#FFFFFF] rounded-lg px-1.5 py-1 text-xs font-bold">
+                        <div className="rounded-full bg-[#0B0B0D] border border-white/25 px-1.5 py-1 flex items-center justify-between text-xs font-bold text-white">
                           <button
                             type="button"
                             onClick={() => updateProductQty(prod, -1)}
-                            className="w-5 h-5 rounded bg-[#1E1E24] hover:bg-[#2C2C35] text-[#FFFFFF]"
+                            aria-label={`Quitar ${prod.name}`}
+                            className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
                           >
                             -
                           </button>
-                          <span>{qty}</span>
+                          <span className="tabular-nums">{qty}</span>
                           <button
                             type="button"
                             onClick={() => updateProductQty(prod, 1)}
-                            className="w-5 h-5 rounded bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF]"
+                            aria-label={`Agregar ${prod.name}`}
+                            className="w-6 h-6 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] flex items-center justify-center transition"
                           >
                             +
                           </button>
@@ -825,13 +888,15 @@ export function ShopProfilePage() {
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
 
         {/* Staff selector if > 1 */}
         {staff.length > 1 && (
-          <div className="space-y-2">
-            <h2 className="text-sm font-bold text-[#FFFFFF]">Con quién te atiendes</h2>
+          <section className="space-y-3 pt-8 border-t border-white/[0.08]">
+            <h2 className="text-base font-bold tracking-tight text-white">
+              Con quién te atiendes
+            </h2>
             <div className="flex flex-wrap gap-2">
               {staff.map((st) => {
                 const active = selectedStaffId === st.id;
@@ -840,19 +905,10 @@ export function ShopProfilePage() {
                     key={st.id}
                     type="button"
                     onClick={() => setSelectedStaffId(st.id)}
-                    style={
+                    className={`rounded-full px-4 py-2 text-xs border transition ${
                       active
-                        ? {
-                            backgroundColor: 'var(--kortea-accent)',
-                            borderColor: 'var(--kortea-accent)',
-                            color: 'var(--kortea-cta-text)'
-                          }
-                        : undefined
-                    }
-                    className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
-                      active
-                        ? 'font-bold shadow-sm'
-                        : 'border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] hover:border-[#A1A1AA]'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D] border-white font-semibold'
+                        : 'bg-[#141417] text-neutral-300 border-white/[0.08] hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {st.displayName}
@@ -860,83 +916,81 @@ export function ShopProfilePage() {
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Step 2: Date */}
-        <div className="space-y-2.5">
-          <h2 className="text-sm font-bold text-[#FFFFFF] flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#A1A1AA]" /> 2. Elige el día
-          </h2>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Ver días anteriores"
-              onClick={() => scrollDateCarousel(-1)}
-              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[#A1A1AA] hover:text-[#FFFFFF] items-center justify-center transition"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div
-              ref={dateCarouselRef}
-              className="min-w-0 flex-1 flex gap-2.5 overflow-x-auto px-0.5 py-0.5 scroll-px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x snap-mandatory"
-            >
-              {dateChips.map((dc) => {
-                const active = !dc.isClosed && dc.date === selectedDate;
-                return (
-                  <button
-                    key={dc.date}
-                    type="button"
-                    disabled={dc.isClosed}
-                    onClick={dc.isClosed ? undefined : () => setSelectedDate(dc.date)}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: 'var(--kortea-accent)',
-                            borderColor: 'var(--kortea-accent)',
-                            color: 'var(--kortea-cta-text)'
-                          }
-                        : undefined
-                    }
-                    className={`shrink-0 snap-start px-3 py-2 rounded-xl border text-center min-w-[78px] md:min-w-0 md:w-[calc((100%-50px)/6)] transition ${
-                      dc.isClosed
-                        ? 'opacity-40 cursor-not-allowed border-[#2C2C35]/60 bg-[#0A0A0C] text-[#A1A1AA]/60'
-                        : active
-                          ? 'shadow-sm'
-                          : 'border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] hover:border-[#A1A1AA]'
+        {/* Step 2: Date Carousel */}
+        <section className="space-y-3 pt-8 border-t border-white/[0.08]">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-neutral-400" /> 2. Elige el día
+            </h2>
+            <div className="hidden sm:flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Ver días anteriores"
+                onClick={() => scrollDateCarousel(-1)}
+                className="w-8 h-8 rounded-full border border-white/[0.1] bg-[#141417] hover:border-white/25 text-neutral-300 hover:text-white flex items-center justify-center transition"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Ver días siguientes"
+                onClick={() => scrollDateCarousel(1)}
+                className="w-8 h-8 rounded-full border border-white/[0.1] bg-[#141417] hover:border-white/25 text-neutral-300 hover:text-white flex items-center justify-center transition"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={dateCarouselRef}
+            className="flex gap-2.5 overflow-x-auto px-0 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x snap-mandatory"
+          >
+            {dateChips.map((dc) => {
+              const active = !dc.isClosed && dc.date === selectedDate;
+              return (
+                <button
+                  key={dc.date}
+                  type="button"
+                  disabled={dc.isClosed}
+                  onClick={dc.isClosed ? undefined : () => setSelectedDate(dc.date)}
+                  className={`shrink-0 snap-start w-[calc((100%-30px)/4)] sm:w-[calc((100%-40px)/5)] md:w-[calc((100%-50px)/6)] rounded-2xl border py-3 px-2 min-h-[72px] flex flex-col items-center justify-center text-center transition ${
+                    dc.isClosed
+                      ? 'bg-[#141417]/40 text-neutral-500 border-white/[0.05] opacity-40 cursor-not-allowed'
+                      : active
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                        : 'bg-[#141417] text-white border-white/[0.08] hover:border-white/25'
+                  }`}
+                >
+                  <div className="text-xs font-bold leading-tight">{dc.label}</div>
+                  <div
+                    className={`text-[11px] mt-0.5 tabular-nums ${
+                      active ? 'text-[#0B0B0D]/70' : dc.isClosed ? 'text-neutral-500' : 'text-neutral-400'
                     }`}
                   >
-                    <div className="text-xs font-bold">{dc.label}</div>
-                    <div className={`text-[11px] ${active ? 'opacity-85' : 'text-[#A1A1AA]'}`}>
-                      {dc.sub}
-                    </div>
-                    {dc.isClosed && (
-                      <div className="text-[10px] font-semibold text-[#A1A1AA]/60 mt-0.5">Cerrado</div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              aria-label="Ver días siguientes"
-              onClick={() => scrollDateCarousel(1)}
-              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[#A1A1AA] hover:text-[#FFFFFF] items-center justify-center transition"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+                    {dc.sub}
+                  </div>
+                  {dc.isClosed && (
+                    <div className="text-[10px] font-medium text-neutral-500 mt-1">Cerrado</div>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </section>
 
         {/* Step 3: Time Slots */}
-        <div className="space-y-2.5">
-          <h2 className="font-display text-sm font-bold text-[#FFFFFF]">
+        <section className="space-y-3 pt-8 border-t border-white/[0.08]">
+          <h2 className="text-base font-bold tracking-tight text-white">
             3. Horarios disponibles
           </h2>
           {slotsLoading ? (
-            <div className="text-xs text-[#A1A1AA] py-3">Calculando espacios libres...</div>
+            <div className="text-xs text-neutral-400 py-3">Calculando espacios libres...</div>
           ) : slots.length === 0 ? (
-            <div className="p-4 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-xs text-[#A1A1AA]">
+            <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] text-xs text-neutral-400">
               {closedReason === 'CLOSED_TODAY_OVERRIDE'
                 ? 'El barbero cerró agenda por el resto del día de hoy. Prueba seleccionando mañana.'
                 : closedReason === 'SCHEDULE_CLOSED'
@@ -944,7 +998,7 @@ export function ShopProfilePage() {
                   : 'Ya no quedan horarios disponibles este día. Selecciona otro día en el calendario.'}
             </div>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
               {slots.map((sl) => {
                 const active = sl.startTime === selectedTime;
                 return (
@@ -952,19 +1006,10 @@ export function ShopProfilePage() {
                     key={sl.startTime}
                     type="button"
                     onClick={() => setSelectedTime(sl.startTime)}
-                    style={
+                    className={`py-2.5 px-3 rounded-full border text-xs font-semibold tabular-nums transition ${
                       active
-                        ? {
-                            backgroundColor: 'var(--kortea-accent)',
-                            borderColor: 'var(--kortea-accent)',
-                            color: 'var(--kortea-cta-text)'
-                          }
-                        : undefined
-                    }
-                    className={`py-2.5 px-2 rounded-xl border text-xs font-semibold transition ${
-                      active
-                        ? 'shadow-sm font-bold'
-                        : 'border-[#2C2C35] bg-[#0A0A0C] hover:border-[#A1A1AA] text-[#FFFFFF]'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                        : 'bg-[#141417] text-neutral-200 border-white/[0.08] hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {sl.label}
@@ -973,22 +1018,28 @@ export function ShopProfilePage() {
               })}
             </div>
           )}
-        </div>
+        </section>
 
         {/* Step 4: Client Account Session */}
-        <div className="space-y-3 pt-3 border-t border-[#2C2C35]/60">
+        <section className="space-y-4 pt-8 border-t border-white/[0.08]">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="text-sm font-bold text-[#FFFFFF]">
-              4. Tu cuenta de cliente (para recibir confirmaciones y sumar visitas)
+            <h2 className="text-base font-bold tracking-tight text-white">
+              4. Tu cuenta de cliente
             </h2>
+            <span className="text-xs text-neutral-500">
+              Para confirmaciones y sumar visitas
+            </span>
           </div>
 
           {clientMe ? (
-            <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-700/60 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 text-emerald-200">
-                <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>
-                  Agendando como <strong>{clientMe.fullName}</strong> ({clientMe.phone})
+            <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 text-neutral-300 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4 text-white" />
+                </div>
+                <span className="truncate">
+                  Agendando como <strong className="text-white">{clientMe.fullName}</strong>{' '}
+                  {clientMe.phone ? `(${clientMe.phone})` : ''}
                 </span>
               </div>
               <button
@@ -997,22 +1048,22 @@ export function ShopProfilePage() {
                   setClientToken(null);
                   setClientMe(null);
                 }}
-                className="font-semibold text-emerald-300 underline shrink-0"
+                className="font-medium text-neutral-300 hover:text-white underline underline-offset-2 shrink-0 transition"
               >
                 Cambiar cuenta
               </button>
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-lg bg-[#141418] border border-[#2C2C35] p-0.5">
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#141417] border border-white/[0.08] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex rounded-full bg-[#0B0B0D] border border-white/[0.08] p-1">
                   <button
                     type="button"
                     onClick={() => setAuthTab('register')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                       authTab === 'register'
-                        ? 'bg-[#1E1E24] text-[#FFFFFF] shadow-sm'
-                        : 'text-[#A1A1AA]'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D]'
+                        : 'text-neutral-400 hover:text-white'
                     }`}
                   >
                     Soy nuevo (Cuenta rápida)
@@ -1020,10 +1071,10 @@ export function ShopProfilePage() {
                   <button
                     type="button"
                     onClick={() => setAuthTab('login')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                       authTab === 'login'
-                        ? 'bg-[#1E1E24] text-[#FFFFFF] shadow-sm'
-                        : 'text-[#A1A1AA]'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D]'
+                        : 'text-neutral-400 hover:text-white'
                     }`}
                   >
                     Ya tengo cuenta
@@ -1033,7 +1084,7 @@ export function ShopProfilePage() {
                 <button
                   type="button"
                   onClick={loginDemoClientInline}
-                  className="text-xs font-bold text-[#A1A1AA] hover:text-[#FFFFFF] underline"
+                  className="text-xs font-medium text-neutral-300 hover:text-white underline underline-offset-2 transition"
                 >
                   Usar Cliente Demo (Diego) en 1 clic
                 </button>
@@ -1042,7 +1093,7 @@ export function ShopProfilePage() {
               {authTab === 'register' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                       Tu nombre
                     </label>
                     <input
@@ -1051,11 +1102,11 @@ export function ShopProfilePage() {
                       value={clientName}
                       onChange={(e) => setClientName(e.target.value)}
                       placeholder="Ej. Carlos Pérez"
-                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#141418] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA] text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                       Celular (10 dígitos)
                     </label>
                     <input
@@ -1064,11 +1115,11 @@ export function ShopProfilePage() {
                       value={clientPhone}
                       onChange={(e) => setClientPhone(e.target.value)}
                       placeholder="33 1234 5678"
-                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#141418] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA] text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                       Crea una contraseña (mín. 6)
                     </label>
                     <input
@@ -1078,11 +1129,11 @@ export function ShopProfilePage() {
                       value={clientPassword}
                       onChange={(e) => setClientPassword(e.target.value)}
                       placeholder="••••••"
-                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#141418] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA] text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                       Correo (opcional)
                     </label>
                     <input
@@ -1090,14 +1141,14 @@ export function ShopProfilePage() {
                       value={clientEmail}
                       onChange={(e) => setClientEmail(e.target.value)}
                       placeholder="tu@correo.com"
-                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#141418] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA] text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                       Celular o Correo
                     </label>
                     <input
@@ -1106,11 +1157,11 @@ export function ShopProfilePage() {
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
                       placeholder="3318429910 o cliente@kortea.mx"
-                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#141418] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA] text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                       Contraseña
                     </label>
                     <input
@@ -1119,7 +1170,7 @@ export function ShopProfilePage() {
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••"
-                      className="w-full px-3 py-2 rounded-xl border border-[#2C2C35] bg-[#141418] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA] text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
                   </div>
                 </div>
@@ -1128,7 +1179,7 @@ export function ShopProfilePage() {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-[#A1A1AA] mb-1">
+            <label className="block text-xs font-medium text-neutral-400 mb-1.5">
               {isSalon ? 'Nota opcional para tu estilista' : 'Nota opcional para el barbero'}
             </label>
             <input
@@ -1140,71 +1191,70 @@ export function ShopProfilePage() {
                   ? 'Ej. Corte en capas, peinado o llego 5 min antes'
                   : 'Ej. Fade medio con navaja, o llego 5 min antes'
               }
-              className="w-full px-3 py-2.5 rounded-xl border border-[#2C2C35] bg-[#0A0A0C] text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 text-sm focus:outline-none focus:border-[#A1A1AA]"
+              className="w-full px-3.5 py-3 rounded-xl border border-white/[0.08] bg-[#141417] text-white placeholder:text-neutral-500 text-sm focus:outline-none focus:border-white/30 transition"
             />
           </div>
-        </div>
+        </section>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-950/60 border border-red-700/60 text-xs text-red-300 font-medium">
+          <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/25 text-xs text-red-200 font-medium">
             {error}
           </div>
         )}
 
-        <div className="sticky bottom-2 z-20 sm:static bg-[#141418]/95 backdrop-blur-md border border-[#2C2C35] sm:border-0 sm:border-t sm:border-[#2C2C35]/60 rounded-2xl sm:rounded-none p-3.5 sm:p-0 sm:pt-3 shadow-lg sm:shadow-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="text-xs text-[#A1A1AA] space-y-0.5">
-            {selectedService ? (
-              <>
-                <div>
-                  Pagas directo en el local:{' '}
-                  <strong className="text-[#FFFFFF] text-sm">${totalQuotedMxn} MXN</strong>
-                  {selectedTime && <> • {formatTime12(selectedTime)}</>}
-                </div>
-                {(selectedPromo || cartItems.length > 0) && (
-                  <div className="text-[11px] font-medium text-[#A1A1AA]">
-                    {selectedPromo
-                      ? `${selectedPromo.title} ($${selectedPromo.promoPriceMxn})`
-                      : `${selectedService.name} ($${selectedService.priceMxn})`}
-                    {cartItems.length > 0 &&
-                      ` + ${cartItems.map((i) => `${i.product.name} x${i.qty}`).join(', ')}`}
+        {/* Fixed Floating Bottom Action Bar */}
+        <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0B0B0D]/90 backdrop-blur-md border-t border-white/10">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              {selectedService ? (
+                <>
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <span className="text-base sm:text-lg font-extrabold tracking-tight text-white tabular-nums">
+                      ${totalQuotedMxn} MXN
+                    </span>
+                    <span className="text-[11px] text-neutral-400">Pagas en el local</span>
                   </div>
-                )}
-              </>
-            ) : (
-              'Selecciona un servicio'
-            )}
-          </div>
+                  <div className="text-[11px] text-neutral-400 truncate">
+                    {selectedPromo ? selectedPromo.title : selectedService.name}
+                    {selectedTime ? ` · ${formatTime12(selectedTime)}` : ' · Elige un horario'}
+                    {totalProductsQty > 0 ? ` · +${totalProductsQty} prod.` : ''}
+                  </div>
+                </>
+              ) : (
+                <div className="text-xs text-neutral-400">Selecciona un servicio</div>
+              )}
+            </div>
 
-          <button
-            type="submit"
-            disabled={submitting || !selectedTime}
-            className="px-5 py-3 rounded-xl text-sm font-semibold transition disabled:bg-[#1E1E24]/50 disabled:text-[#A1A1AA]/60"
-            style={
-              !submitting && selectedTime
-                ? {
-                    backgroundColor: 'var(--kortea-accent)',
-                    color: 'var(--kortea-cta-text)'
-                  }
-                : undefined
-            }
-          >
-            {submitting
-              ? 'Enviando solicitud...'
-              : selectedTime
-                ? `Solicitar cita (${formatTime12(selectedTime)})`
-                : 'Elige un horario arriba'}
-          </button>
+            <button
+              type="submit"
+              disabled={submitting || !selectedTime}
+              className={
+                submitting || !selectedTime
+                  ? 'rounded-full bg-white/10 text-neutral-500 border border-white/[0.08] px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
+                  : 'rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-6 py-3 text-sm font-bold transition shrink-0 cursor-pointer'
+              }
+            >
+              {submitting ? 'Enviando...' : 'Solicitar cita'}
+            </button>
+          </div>
         </div>
       </form>
 
       {/* Weekly Hours Summary */}
-      <div className="bg-[#141418] border border-[#2C2C35] rounded-2xl p-5 text-xs space-y-2">
-        <h3 className="font-bold text-[#FFFFFF]">Horario habitual</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-[#A1A1AA]">
+      <section className="pt-8 border-t border-white/[0.08] text-xs space-y-3">
+        <h3 className="text-sm font-bold tracking-tight text-white">Horario habitual</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 text-neutral-400">
           {schedules.map((sc) => (
-            <div key={sc.day_of_week} className="flex items-center justify-between gap-4 py-1 border-b border-[#2C2C35]/40">
-              <span className="font-medium text-[#FFFFFF]">{DAY_NAMES_ES[sc.day_of_week]}</span>
-              <span className="shrink-0">
+            <div
+              key={sc.day_of_week}
+              className="flex items-center justify-between gap-4 py-2.5 border-b border-white/[0.08]"
+            >
+              <span className="font-medium text-white">{DAY_NAMES_ES[sc.day_of_week]}</span>
+              <span
+                className={`shrink-0 tabular-nums ${
+                  sc.is_closed ? 'text-neutral-600' : 'text-neutral-400'
+                }`}
+              >
                 {sc.is_closed
                   ? 'Cerrado'
                   : `${formatTime12(sc.open_time)} – ${formatTime12(sc.close_time)}`}
@@ -1212,17 +1262,17 @@ export function ShopProfilePage() {
             </div>
           ))}
         </div>
-      </div>
+      </section>
 
       {lightboxImg && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0B0B0D]/90 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => setLightboxImg(null)}
         >
           <button
             type="button"
             onClick={() => setLightboxImg(null)}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+            className="absolute top-4 right-4 p-2.5 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 transition"
             aria-label="Cerrar foto"
           >
             <X className="w-5 h-5" />
@@ -1230,7 +1280,7 @@ export function ShopProfilePage() {
           <img
             src={lightboxImg}
             alt={`Trabajo de ${shop.name}`}
-            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl border border-white/[0.08]"
             onClick={(e) => e.stopPropagation()}
           />
         </div>
