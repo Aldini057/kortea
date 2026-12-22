@@ -163,7 +163,11 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
               <img
                 key={`${url}-${idx}`}
                 src={url}
-                alt={idx === safeIdx ? shop.name : ''}
+                alt={
+                  photos.length > 1
+                    ? `${shop.name} — foto ${idx + 1} de ${photos.length}`
+                    : `Foto de ${shop.name}`
+                }
                 aria-hidden={idx !== safeIdx}
                 loading="lazy"
                 decoding="async"

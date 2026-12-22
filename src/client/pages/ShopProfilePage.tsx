@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type TouchEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   MapPin,
@@ -247,11 +248,16 @@ export function ShopProfilePage() {
 
   useEffect(() => {
     if (!detailProduct) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setDetailProduct(null);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [detailProduct]);
 
   const [slots, setSlots] = useState<SlotItem[]>([]);
@@ -721,12 +727,16 @@ export function ShopProfilePage() {
               <img
                 key={`${url}-${idx}`}
                 src={url}
-                alt={idx === activeHeroIdx ? `Portada de ${shop.name}` : ''}
+                alt={
+                  galleryPhotos.length > 1
+                    ? `Portada ${idx + 1} de ${shop.name}`
+                    : `Portada de ${shop.name}`
+                }
                 aria-hidden={idx !== activeHeroIdx}
                 loading={idx === 0 ? 'eager' : 'lazy'}
                 decoding="async"
                 draggable={false}
-                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
+                className={`absolute inset-0 w-full h-full object-cover object-[50%_20%] transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
                   idx === activeHeroIdx ? 'opacity-55' : 'opacity-0'
                 }`}
               />
@@ -1070,7 +1080,7 @@ export function ShopProfilePage() {
               <span className="text-xs text-neutral-500">Pagas en el local</span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {products.map((prod) => {
                 const qty = productCart[prod.id] || 0;
                 return (
@@ -1543,11 +1553,12 @@ export function ShopProfilePage() {
         </div>
       </section>
 
-      {detailProduct && (() => {
+      {detailProduct && typeof document !== 'undefined' && (() => {
         const modalQty = productCart[detailProduct.id] || 0;
-        return (
+        return createPortal(
           <div
-            className="fixed inset-0 z-50 bg-[#0B0B0D]/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+            className="fixed inset-0 z-[100] bg-[#0B0B0D]/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 text-white antialiased"
+            style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
             onClick={() => setDetailProduct(null)}
           >
             <div
@@ -1670,16 +1681,18 @@ export function ShopProfilePage() {
                 </div>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 
-      {activeLightboxIdx !== null && (
+      {activeLightboxIdx !== null && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Galería de ${shop.name}`}
-          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex items-center justify-center select-none touch-pan-y"
+          className="fixed inset-0 z-[100] bg-black/95 backdrop-blur-sm flex items-center justify-center select-none touch-pan-y text-white antialiased"
+          style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
           onClick={handleLightboxBackdropClick}
           onTouchStart={handleLightboxTouchStart}
           onTouchMove={handleLightboxTouchMove}
@@ -1791,7 +1804,8 @@ export function ShopProfilePage() {
               ))}
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
