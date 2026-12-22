@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Eye, EyeOff, Scissors } from 'lucide-react';
-import { apiRequest, setAuthToken } from '../api.js';
+import { ArrowLeft, ChevronDown, Eye, EyeOff, KeyRound, Mail, Scissors, ShieldCheck } from 'lucide-react';
+import { ApiError, apiRequest, setAuthToken } from '../api.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 
 interface AuthResponse {
@@ -14,11 +14,31 @@ interface AuthResponse {
   };
 }
 
+interface OtpResponse {
+  ok: boolean;
+  message: string;
+  cooldownSeconds?: number;
+}
+
 const INPUT_CLASS =
   'w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:outline-none focus:border-white/25 transition';
 
 const SELECT_CLASS =
   'w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition cursor-pointer';
+
+const OTP_INPUT_CLASS =
+  'w-full px-4 py-3.5 rounded-xl bg-[#0B0B0D] border border-white/[0.12] text-center font-mono text-2xl font-bold tracking-[0.45em] text-[#FAFAFA] placeholder:text-[#9A9AA3]/40 focus:outline-none focus:border-white/35 transition';
+
+function normalizePhoneDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('52')) return digits.slice(2);
+  if (digits.length === 13 && digits.startsWith('521')) return digits.slice(3);
+  return digits.slice(-10);
+}
+
+function isValidEmailFormat(email: string): boolean {
+  return email.length > 0 && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const navigate = useNavigate();
@@ -41,13 +61,49 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [showPassword, setShowPassword] = useState(false);
   const [acceptedLegal, setAcceptedLegal] = useState(false);
 
+  const [registerStep, setRegisterStep] = useState<'form' | 'verify'>('form');
+  const [otpCode, setOtpCode] = useState('');
+  const [registerCooldown, setRegisterCooldown] = useState(0);
+  const [registerInfo, setRegisterInfo] = useState('');
+  const [resending, setResending] = useState(false);
+
+  const [loginView, setLoginView] = useState<'login' | 'forgot-request' | 'forgot-confirm'>('login');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
+  const [loginNotice, setLoginNotice] = useState('');
+  const [resetInfo, setResetInfo] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     setError('');
     setShowPassword(false);
+    setShowNewPassword(false);
+    setRegisterStep('form');
+    setOtpCode('');
+    setRegisterInfo('');
+    setRegisterCooldown(0);
+    setResending(false);
+    setLoginView('login');
+    setResetCode('');
+    setNewPassword('');
+    setResetInfo('');
+    setResetCooldown(0);
+    setLoginNotice('');
   }, [mode]);
+
+  useEffect(() => {
+    if (registerCooldown <= 0 && resetCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setRegisterCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+      setResetCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [registerCooldown > 0, resetCooldown > 0]);
 
   const neighborhoods =
     ZMG_ZONES.find((z) => z.municipality === municipality)?.neighborhoods || [];
@@ -56,6 +112,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     e.preventDefault();
     setLoading(true);
     setError('');
+    setLoginNotice('');
     try {
       const res = await apiRequest<AuthResponse>('/api/auth/login', {
         method: 'POST',
@@ -81,19 +138,80 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     }
   }
 
+  async function handleSendRegisterCode(isResend = false) {
+    const cleanEmail = email.trim().toLowerCase();
+    const normalizedPhone = normalizePhoneDigits(phone);
+
+    if (!isResend) {
+      if (!acceptedLegal) {
+        setError('Debes aceptar los Términos y Condiciones y el Aviso de Privacidad para continuar.');
+        return;
+      }
+      if (normalizedPhone.length !== 10) {
+        setError('Ingresa un número de WhatsApp válido a 10 dígitos.');
+        return;
+      }
+      if (!isValidEmailFormat(cleanEmail)) {
+        setError('Ingresa un correo electrónico válido.');
+        return;
+      }
+      if (password.length < 8) {
+        setError('La contraseña debe tener al menos 8 caracteres.');
+        return;
+      }
+    }
+
+    if (isResend) setResending(true);
+    else setLoading(true);
+    setError('');
+    setRegisterInfo('');
+
+    try {
+      const res = await apiRequest<OtpResponse>('/api/auth/owner/send-code', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          purpose: 'register',
+          phone: normalizedPhone
+        })
+      });
+      setEmail(cleanEmail);
+      setRegisterStep('verify');
+      setOtpCode('');
+      setRegisterCooldown(res.cooldownSeconds ?? 60);
+      setRegisterInfo('Enviamos un código de 6 dígitos a tu correo. Expira en 10 minutos.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
+        setEmail(cleanEmail);
+        setRegisterStep('verify');
+        setRegisterCooldown(err.retryAfterSeconds);
+        setRegisterInfo('Ya tienes un código reciente enviado a tu correo. Ingrésalo o espera para reenviar.');
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'No pudimos enviar el código de verificación.');
+      }
+    } finally {
+      if (isResend) setResending(false);
+      else setLoading(false);
+    }
+  }
+
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
-    if (!acceptedLegal) {
-      setError('Debes aceptar los Términos y Condiciones y el Aviso de Privacidad para continuar.');
+    await handleSendRegisterCode(false);
+  }
+
+  async function handleConfirmRegister(e: FormEvent) {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otpCode)) {
+      setError('Ingresa el código numérico de 6 dígitos enviado a tu correo.');
       return;
     }
-    if (password.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
-      return;
-    }
+
     setLoading(true);
     setError('');
     try {
+      const cleanEmail = email.trim().toLowerCase();
       const res = await apiRequest<AuthResponse>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -101,8 +219,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           shopName,
           category,
           phone,
-          email,
+          email: cleanEmail,
           password,
+          verificationCode: otpCode,
           municipality,
           neighborhood,
           addressLine,
@@ -123,13 +242,293 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       );
       navigate('/panel');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al registrar tu negocio.');
+      setError(err instanceof Error ? err.message : 'Error al confirmar el código y crear tu negocio.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSendResetCode(isResend = false) {
+    const cleanEmail = resetEmail.trim().toLowerCase();
+    if (!isValidEmailFormat(cleanEmail)) {
+      setError('Ingresa un correo electrónico válido.');
+      return;
+    }
+
+    if (isResend) setResending(true);
+    else setLoading(true);
+    setError('');
+    setResetInfo('');
+
+    try {
+      const res = await apiRequest<OtpResponse>('/api/auth/owner/send-code', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          purpose: 'reset_password'
+        })
+      });
+      setResetEmail(cleanEmail);
+      setLoginView('forgot-confirm');
+      setResetCode('');
+      setResetCooldown(res.cooldownSeconds ?? 60);
+      setResetInfo(
+        res.message ||
+          'Si el correo está registrado como cuenta de negocio, recibirás un código de 6 dígitos en unos momentos.'
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
+        setResetEmail(cleanEmail);
+        setLoginView('forgot-confirm');
+        setResetCooldown(err.retryAfterSeconds);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'No pudimos solicitar el código de recuperación.');
+      }
+    } finally {
+      if (isResend) setResending(false);
+      else setLoading(false);
+    }
+  }
+
+  async function handleResetPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(resetCode)) {
+      setError('Ingresa el código numérico de 6 dígitos.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const cleanEmail = resetEmail.trim().toLowerCase();
+      const res = await apiRequest<OtpResponse>('/api/auth/owner/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          code: resetCode,
+          newPassword
+        })
+      });
+      setLoginView('login');
+      setIdentifier(cleanEmail);
+      setPassword('');
+      setResetCode('');
+      setNewPassword('');
+      setResetInfo('');
+      setResetCooldown(0);
+      setLoginNotice(
+        res.message || 'Tu contraseña se actualizó correctamente. Ya puedes iniciar sesión.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No pudimos actualizar tu contraseña.');
     } finally {
       setLoading(false);
     }
   }
 
   if (mode === 'login') {
+    if (loginView === 'forgot-request') {
+      return (
+        <div className="max-w-md mx-auto space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSendResetCode(false);
+            }}
+            className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 sm:p-7 space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setLoginView('login');
+                setError('');
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Volver a iniciar sesión
+            </button>
+
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Mail className="w-5 h-5 text-[#9A9AA3]" />
+                <h1 className="font-display text-xl font-bold tracking-tight text-[#FAFAFA]">
+                  Recuperar contraseña
+                </h1>
+              </div>
+              <p className="text-xs text-[#9A9AA3]">
+                Te enviaremos un código de 6 dígitos al correo de tu cuenta de negocio. Expira en 10 minutos.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="reset-email"
+                className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+              >
+                Correo electrónico
+              </label>
+              <input
+                id="reset-email"
+                name="resetEmail"
+                type="email"
+                autoComplete="email"
+                required
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+                placeholder="tu@correo.com"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-200 font-medium">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
+            >
+              {loading ? 'Enviando código...' : 'Enviar código'}
+            </button>
+          </form>
+        </div>
+      );
+    }
+
+    if (loginView === 'forgot-confirm') {
+      return (
+        <div className="max-w-md mx-auto space-y-4">
+          <form
+            onSubmit={handleResetPassword}
+            className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 sm:p-7 space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setLoginView('forgot-request');
+                setError('');
+                setResetInfo('');
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Cambiar correo
+            </button>
+
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#9A9AA3]" />
+                <h1 className="font-display text-xl font-bold tracking-tight text-[#FAFAFA]">
+                  Crea tu nueva contraseña
+                </h1>
+              </div>
+              <p className="text-xs text-[#9A9AA3]">
+                Ingresa el código de 6 dígitos enviado a{' '}
+                <strong className="text-[#FAFAFA] font-medium">{resetEmail}</strong> y elige tu nueva contraseña.
+              </p>
+            </div>
+
+            {resetInfo && (
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3.5 py-2.5 text-xs text-[#D4D4D8]">
+                {resetInfo}
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="reset-code"
+                className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+              >
+                Código de 6 dígitos
+              </label>
+              <input
+                id="reset-code"
+                name="resetCode"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className={OTP_INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="reset-new-password"
+                className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+              >
+                Nueva contraseña (mín. 8 caracteres)
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-new-password"
+                  name="newPassword"
+                  type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className={`${INPUT_CLASS} pr-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                  aria-pressed={showNewPassword}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
+                >
+                  {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-200 font-medium">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || resetCode.length !== 6 || newPassword.length < 8}
+              className="w-full py-3 px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
+            >
+              {loading ? 'Actualizando...' : 'Actualizar contraseña'}
+            </button>
+
+            <button
+              type="button"
+              disabled={resending || resetCooldown > 0}
+              onClick={() => void handleSendResetCode(true)}
+              className="w-full py-2.5 px-4 rounded-full bg-[#0B0B0D] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-[#FAFAFA] transition disabled:opacity-50 cursor-pointer"
+            >
+              {resending
+                ? 'Reenviando...'
+                : resetCooldown > 0
+                  ? `Reenviar código (${resetCooldown}s)`
+                  : 'Reenviar código'}
+            </button>
+          </form>
+        </div>
+      );
+    }
+
     return (
       <div className="max-w-md mx-auto space-y-4">
         <form
@@ -144,6 +543,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               Administra tus solicitudes, horarios y servicios desde un solo lugar.
             </p>
           </div>
+
+          {loginNotice && (
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 text-xs text-emerald-200 font-medium">
+              {loginNotice}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
@@ -162,12 +567,19 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-medium text-[#9A9AA3]">Contraseña</label>
-              <a
-                href="mailto:soporte@kortea.adgg.uk?subject=Recuperar%20contrase%C3%B1a%20Kortea&body=Hola%2C%20necesito%20ayuda%20para%20recuperar%20el%20acceso%20a%20mi%20cuenta%20en%20Kortea."
-                className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 transition"
+              <button
+                type="button"
+                onClick={() => {
+                  const candidate = identifier.trim().toLowerCase();
+                  if (candidate.includes('@')) setResetEmail(candidate);
+                  setError('');
+                  setLoginNotice('');
+                  setLoginView('forgot-request');
+                }}
+                className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 transition cursor-pointer"
               >
                 ¿Olvidaste tu contraseña?
-              </a>
+              </button>
             </div>
             <div className="relative">
               <input
@@ -226,6 +638,101 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           </div>
         </form>
       </div>
+    );
+  }
+
+  if (registerStep === 'verify') {
+    return (
+      <form
+        onSubmit={handleConfirmRegister}
+        className="max-w-md mx-auto bg-[#141417] border border-white/[0.08] rounded-2xl p-6 sm:p-7 space-y-4"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setRegisterStep('form');
+            setError('');
+            setRegisterInfo('');
+          }}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Editar datos
+        </button>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-[#9A9AA3]" />
+            <h1 className="font-display text-xl font-bold tracking-tight text-[#FAFAFA]">
+              Verifica tu correo
+            </h1>
+          </div>
+          <p className="text-xs text-[#9A9AA3] leading-relaxed">
+            Ingresa el código de 6 dígitos que enviamos a{' '}
+            <strong className="text-[#FAFAFA] font-medium break-all">{email}</strong> para confirmar tu cuenta y crear{' '}
+            <strong className="text-[#FAFAFA] font-medium">{shopName}</strong>.
+          </p>
+        </div>
+
+        {registerInfo && (
+          <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3.5 py-2.5 text-xs text-[#D4D4D8]">
+            {registerInfo}
+          </div>
+        )}
+
+        <div>
+          <label
+            htmlFor="reg-otp-code"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
+            Código de verificación (6 dígitos)
+          </label>
+          <input
+            id="reg-otp-code"
+            name="verificationCode"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+            value={otpCode}
+            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="000000"
+            className={OTP_INPUT_CLASS}
+          />
+          <p className="mt-1.5 text-[11px] text-[#9A9AA3]">
+            Revisa también tu carpeta de spam o correo no deseado. Expira en 10 minutos.
+          </p>
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-200 font-medium">
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading || otpCode.length !== 6}
+          className="w-full py-3 px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
+        >
+          {loading ? 'Confirmando...' : 'Confirmar y crear negocio'}
+        </button>
+
+        <button
+          type="button"
+          disabled={resending || registerCooldown > 0}
+          onClick={() => void handleSendRegisterCode(true)}
+          className="w-full py-2.5 px-4 rounded-full bg-[#0B0B0D] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-[#FAFAFA] transition disabled:opacity-50 cursor-pointer"
+        >
+          {resending
+            ? 'Reenviando...'
+            : registerCooldown > 0
+              ? `Reenviar código (${registerCooldown}s)`
+              : 'Reenviar código'}
+        </button>
+      </form>
     );
   }
 

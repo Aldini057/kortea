@@ -39,6 +39,7 @@
     "TZ": "America/Mexico_City",
     "TELEGRAM_BOT_USERNAME": "kortea_bot",
     "VAPID_SUBJECT": "mailto:soporte@kortea.adgg.uk",
-    "VAPID_PUBLIC_KEY": "BKCyogWBWx7O0zMelsJ50RiDWQCQeOopuSvQMrBhYlpuK_gLS7QDXcjYMDq_3fCEYTqPzxZlCovhwKmKg11X2TE"
+    "VAPID_PUBLIC_KEY": "BKCyogWBWx7O0zMelsJ50RiDWQCQeOopuSvQMrBhYlpuK_gLS7QDXcjYMDq_3fCEYTqPzxZlCovhwKmKg11X2TE",
+    "RESEND_FROM": "Kortea <no-reply@mail.kortea.adgg.uk>"
   }
 }

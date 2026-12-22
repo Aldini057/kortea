@@ -12,7 +12,8 @@ async function isSchemaReadyFastPath(db: D1Database): Promise<boolean> {
          (SELECT gallery_urls FROM shops LIMIT 1) AS gallery_probe,
          (SELECT description FROM products LIMIT 1) AS desc_probe,
          (SELECT promotion_id FROM appointments LIMIT 1) AS promo_probe,
-         (SELECT id FROM push_subscriptions LIMIT 1) AS push_probe`
+         (SELECT id FROM push_subscriptions LIMIT 1) AS push_probe,
+         (SELECT id FROM owner_verification_codes LIMIT 1) AS owner_otp_probe`
     );
     return true;
   } catch {
@@ -259,6 +260,18 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       )`
     },
     {
+      sql: `CREATE TABLE IF NOT EXISTS owner_verification_codes (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        used_at TEXT,
+        created_at TEXT NOT NULL
+      )`
+    },
+    {
       sql: `CREATE INDEX IF NOT EXISTS idx_shops_search ON shops(is_published, municipality, neighborhood, category)`
     },
     {
@@ -299,6 +312,9 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     },
     {
       sql: `CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id)`
+    },
+    {
+      sql: `CREATE INDEX IF NOT EXISTS idx_owner_verification_codes_email_purpose_created ON owner_verification_codes(email, purpose, created_at)`
     }
   ];
 

@@ -5,8 +5,19 @@ import {
   hashPassword,
   requireOwnerAuth,
   signToken,
+  timingSafeEqualStrings,
   verifyPassword
 } from '../auth.js';
+import { sendOwnerOtpEmail, type OwnerOtpPurpose } from '../lib/email.js';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const SIX_DIGIT_REGEX = /^\d{6}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESET_GENERIC_MESSAGE =
+  'Si el correo está registrado como cuenta de negocio, recibirás un código de 6 dígitos en unos momentos.';
+const encoder = new TextEncoder();
 
 function slugify(text: string): string {
   return (
@@ -27,7 +38,344 @@ function normalizePhone(raw: string): string {
   return digits.slice(-10);
 }
 
+function isValidEmail(email: string): boolean {
+  return email.length > 0 && email.length <= 254 && EMAIL_REGEX.test(email);
+}
+
+function generateSixDigitOtp(): string {
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < 4_000_000_000) {
+      return String(buf[0] % 1_000_000).padStart(6, '0');
+    }
+  }
+}
+
+async function hashOtpCode(
+  email: string,
+  purpose: OwnerOtpPurpose,
+  code: string
+): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    encoder.encode(`${email}:${purpose}:${code}`)
+  );
+  const bytes = new Uint8Array(digest);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+async function verifyOwnerOtp(
+  db: D1Database,
+  params: { email: string; purpose: OwnerOtpPurpose; code: string }
+): Promise<{ ok: true } | { ok: false; status: 400 | 429; error: string }> {
+  if (!SIX_DIGIT_REGEX.test(params.code)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Ingresa un código numérico válido de 6 dígitos.'
+    };
+  }
+
+  const latestRes = await query<{
+    id: string;
+    code_hash: string;
+    expires_at: string;
+    attempts: number;
+    used_at: string | null;
+  }>(
+    db,
+    `SELECT id, code_hash, expires_at, attempts, used_at
+     FROM owner_verification_codes
+     WHERE email = ? AND purpose = ?
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [params.email, params.purpose]
+  );
+
+  const row = latestRes.rows[0];
+  if (!row) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Código inválido o expirado. Solicita un nuevo código.'
+    };
+  }
+
+  if (row.used_at !== null) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Este código ya fue utilizado. Solicita uno nuevo.'
+    };
+  }
+
+  const expiresMs = Date.parse(row.expires_at);
+  if (!Number.isFinite(expiresMs) || Date.now() > expiresMs) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'El código expiró (10 minutos). Solicita uno nuevo.'
+    };
+  }
+
+  if (row.attempts >= OTP_MAX_ATTEMPTS) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'Superaste el máximo de 5 intentos fallidos. Solicita un nuevo código.'
+    };
+  }
+
+  const candidateHash = await hashOtpCode(params.email, params.purpose, params.code);
+  const matches = await timingSafeEqualStrings(candidateHash, row.code_hash);
+  if (!matches) {
+    await query(
+      db,
+      `UPDATE owner_verification_codes
+       SET attempts = attempts + 1
+       WHERE id = ? AND used_at IS NULL`,
+      [row.id]
+    );
+    const remaining = OTP_MAX_ATTEMPTS - (row.attempts + 1);
+    if (remaining <= 0) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Superaste el máximo de 5 intentos fallidos. Solicita un nuevo código.'
+      };
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: `Código incorrecto. Te ${remaining === 1 ? 'queda 1 intento' : `quedan ${remaining} intentos`}.`
+    };
+  }
+
+  const consumed = await query(
+    db,
+    `UPDATE owner_verification_codes
+     SET used_at = ?
+     WHERE id = ? AND used_at IS NULL AND attempts < ?`,
+    [nowIso(), row.id, OTP_MAX_ATTEMPTS]
+  );
+
+  if (consumed.rowCount !== 1) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Este código ya fue utilizado o expiró. Solicita uno nuevo.'
+    };
+  }
+
+  return { ok: true };
+}
+
 export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
+  app.post('/api/auth/owner/send-code', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      email?: string;
+      purpose?: string;
+      phone?: string;
+    };
+
+    const email = (body.email || '').trim().toLowerCase();
+    const purposeRaw = (body.purpose || '').trim();
+
+    if (!isValidEmail(email)) {
+      return c.json({ error: 'Ingresa un correo electrónico válido.' }, 400);
+    }
+
+    if (purposeRaw !== 'register' && purposeRaw !== 'reset_password') {
+      return c.json({ error: 'Propósito de verificación inválido.' }, 400);
+    }
+
+    const purpose: OwnerOtpPurpose = purposeRaw;
+
+    if (purpose === 'register') {
+      const existingEmail = await query<{ id: string }>(
+        c.env.DB,
+        `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
+        [email]
+      );
+      if (existingEmail.rows.length > 0) {
+        return c.json({ error: 'Ya existe una cuenta registrada con ese correo.' }, 409);
+      }
+
+      if (body.phone?.trim()) {
+        const phone = normalizePhone(body.phone);
+        if (phone.length === 10) {
+          const existingPhone = await query<{ id: string }>(
+            c.env.DB,
+            `SELECT id FROM users WHERE phone = ? LIMIT 1`,
+            [phone]
+          );
+          if (existingPhone.rows.length > 0) {
+            return c.json(
+              { error: 'Ya existe una cuenta registrada con ese número de celular.' },
+              409
+            );
+          }
+        }
+      }
+    } else {
+      const ownerRes = await query<{ id: string }>(
+        c.env.DB,
+        `SELECT u.id
+         FROM users u
+         INNER JOIN shops s ON s.owner_id = u.id
+         WHERE LOWER(u.email) = ? AND u.role = 'OWNER'
+         LIMIT 1`,
+        [email]
+      );
+      if (ownerRes.rows.length === 0) {
+        return c.json({
+          ok: true,
+          message: RESET_GENERIC_MESSAGE,
+          cooldownSeconds: 60
+        });
+      }
+    }
+
+    const recentRes = await query<{ created_at: string }>(
+      c.env.DB,
+      `SELECT created_at
+       FROM owner_verification_codes
+       WHERE email = ? AND purpose = ?
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [email, purpose]
+    );
+    const lastCreatedAt = recentRes.rows[0]?.created_at;
+    if (lastCreatedAt) {
+      const elapsedMs = Date.now() - Date.parse(lastCreatedAt);
+      if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < OTP_COOLDOWN_MS) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsedMs) / 1000));
+        c.header('Retry-After', String(retryAfterSeconds));
+        return c.json(
+          {
+            error: `Espera ${retryAfterSeconds} segundos antes de solicitar un nuevo código.`,
+            retryAfterSeconds
+          },
+          429
+        );
+      }
+    }
+
+    if (!c.env.RESEND_API_KEY?.trim()) {
+      return c.json(
+        { error: 'El servicio de correo aún no está configurado en el servidor.' },
+        503
+      );
+    }
+
+    const code = generateSixDigitOtp();
+    const codeHash = await hashOtpCode(email, purpose, code);
+    const codeId = crypto.randomUUID();
+    const createdAt = nowIso();
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+
+    await query(
+      c.env.DB,
+      `INSERT INTO owner_verification_codes (id, email, code_hash, purpose, expires_at, attempts, used_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, NULL, ?)`,
+      [codeId, email, codeHash, purpose, expiresAt, createdAt]
+    );
+
+    const sendRes = await sendOwnerOtpEmail(c.env, {
+      to: email,
+      code,
+      purpose,
+      idempotencyKey: `otp-${purpose}-${codeId}`
+    });
+
+    if (!sendRes.ok) {
+      await query(c.env.DB, `DELETE FROM owner_verification_codes WHERE id = ?`, [codeId]);
+      return c.json(
+        { error: 'No pudimos enviar el código de verificación. Intenta de nuevo en unos momentos.' },
+        sendRes.status === 503 ? 503 : 502
+      );
+    }
+
+    await query(
+      c.env.DB,
+      `UPDATE owner_verification_codes
+       SET used_at = ?
+       WHERE email = ? AND purpose = ? AND used_at IS NULL AND id != ?`,
+      [createdAt, email, purpose, codeId]
+    );
+
+    return c.json({
+      ok: true,
+      message:
+        purpose === 'register'
+          ? 'Enviamos un código de 6 dígitos a tu correo.'
+          : RESET_GENERIC_MESSAGE,
+      cooldownSeconds: 60
+    });
+  });
+
+  app.post('/api/auth/owner/reset-password', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      email?: string;
+      code?: string;
+      newPassword?: string;
+    };
+
+    const email = (body.email || '').trim().toLowerCase();
+    const code = (body.code || '').trim();
+    const newPassword = body.newPassword || '';
+
+    if (!isValidEmail(email)) {
+      return c.json({ error: 'Ingresa un correo electrónico válido.' }, 400);
+    }
+    if (!SIX_DIGIT_REGEX.test(code)) {
+      return c.json({ error: 'Ingresa el código numérico de 6 dígitos.' }, 400);
+    }
+    if (newPassword.length < 8) {
+      return c.json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' }, 400);
+    }
+
+    const ownerRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT u.id
+       FROM users u
+       INNER JOIN shops s ON s.owner_id = u.id
+       WHERE LOWER(u.email) = ? AND u.role = 'OWNER'
+       LIMIT 1`,
+      [email]
+    );
+    const owner = ownerRes.rows[0];
+    if (!owner) {
+      return c.json({ error: 'Código inválido o expirado. Solicita un nuevo código.' }, 400);
+    }
+
+    const verification = await verifyOwnerOtp(c.env.DB, {
+      email,
+      purpose: 'reset_password',
+      code
+    });
+    if (!verification.ok) {
+      return c.json({ error: verification.error }, verification.status);
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    await query(
+      c.env.DB,
+      `UPDATE users SET password_hash = ? WHERE id = ? AND role = 'OWNER'`,
+      [passwordHash, owner.id]
+    );
+
+    return c.json({
+      ok: true,
+      message: 'Tu contraseña se actualizó correctamente. Ya puedes iniciar sesión.'
+    });
+  });
+
   app.post('/api/auth/register', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       fullName?: string;
@@ -36,6 +384,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       phone?: string;
       email?: string;
       password?: string;
+      verificationCode?: string;
       municipality?: string;
       neighborhood?: string;
       addressLine?: string;
@@ -45,8 +394,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const fullName = body.fullName?.trim();
     const shopName = body.shopName?.trim();
     const phone = normalizePhone(body.phone || '');
-    const email = body.email?.trim().toLowerCase();
+    const email = (body.email || '').trim().toLowerCase();
     const password = body.password || '';
+    const verificationCode = (body.verificationCode || '').trim();
     const municipality = body.municipality?.trim() || 'Guadalajara';
     const neighborhood = body.neighborhood?.trim() || 'Centro Histórico';
     const addressLine = body.addressLine?.trim() || `${neighborhood}, ${municipality}, Jal.`;
@@ -54,12 +404,25 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       ? body.category!
       : 'BARBERSHOP';
 
-    if (!fullName || !shopName || phone.length !== 10 || !email || password.length < 8) {
+    if (
+      !fullName ||
+      !shopName ||
+      phone.length !== 10 ||
+      !isValidEmail(email) ||
+      password.length < 8
+    ) {
       return c.json(
         {
           error:
             'Completa nombre del dueño, nombre del negocio, celular a 10 dígitos, correo y contraseña (mín. 8 caracteres).'
         },
+        400
+      );
+    }
+
+    if (!SIX_DIGIT_REGEX.test(verificationCode)) {
+      return c.json(
+        { error: 'Ingresa el código de verificación de 6 dígitos enviado a tu correo.' },
         400
       );
     }
@@ -74,6 +437,15 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         { error: 'Ya existe una cuenta registrada con ese correo o número de celular.' },
         409
       );
+    }
+
+    const verification = await verifyOwnerOtp(c.env.DB, {
+      email,
+      purpose: 'register',
+      code: verificationCode
+    });
+    if (!verification.ok) {
+      return c.json({ error: verification.error }, verification.status);
     }
 
     const baseSlug = slugify(shopName);

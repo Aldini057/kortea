@@ -163,12 +163,19 @@ export function saveClientInfo(name: string, phone: string): void {
 export class ApiError extends Error {
   status: number;
   isNetworkError: boolean;
+  retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, isNetworkError = false) {
+  constructor(
+    message: string,
+    status: number,
+    isNetworkError = false,
+    retryAfterSeconds?: number
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.isNetworkError = isNetworkError;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -219,9 +226,17 @@ export async function apiRequest<T>(
       true
     );
   }
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    retryAfterSeconds?: number;
+  };
   if (!res.ok) {
-    throw new ApiError(data.error || `Error HTTP ${res.status}`, res.status, false);
+    throw new ApiError(
+      data.error || `Error HTTP ${res.status}`,
+      res.status,
+      false,
+      typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : undefined
+    );
   }
   return data as T;
 }
