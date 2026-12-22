@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   apiRequest,
+  isNotFoundError,
   clientApiRequest,
   emitAppointmentChange,
   formatDateFriendly,
@@ -300,6 +301,8 @@ export function ShopProfilePage() {
   const [submitting, setSubmitting] = useState(false);
   const [confirmBookOpen, setConfirmBookOpen] = useState(false);
   const [error, setError] = useState('');
+  const [loadErrorType, setLoadErrorType] = useState<'none' | 'not_found' | 'server'>('none');
+  const [reloadTick, setReloadTick] = useState(0);
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -501,7 +504,9 @@ export function ShopProfilePage() {
     if (!slug) return;
     let cancelled = false;
     setLoading(true);
+    setShop(null);
     setError('');
+    setLoadErrorType('none');
     setSelectedServiceId('');
     setSelectedStaffId('');
     setSelectedDate('');
@@ -526,6 +531,7 @@ export function ShopProfilePage() {
       .then((res) => {
         if (cancelled) return;
         setShop(res.shop);
+        setLoadErrorType('none');
         setServices(res.services);
         setProducts(res.products || []);
         setPromotions(res.promotions || []);
@@ -544,7 +550,17 @@ export function ShopProfilePage() {
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'No pudimos abrir este perfil.');
+        if (isNotFoundError(err)) {
+          setLoadErrorType('not_found');
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Revisa el enlace o busca otra barbería en Guadalajara.'
+          );
+        } else {
+          setLoadErrorType('server');
+          setError('No pudimos cargar la información en este momento');
+        }
       })
       .finally(() => {
         if (cancelled) return;
@@ -553,7 +569,7 @@ export function ShopProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, reloadTick]);
 
   useEffect(() => {
     if (!slug || !selectedDate || !selectedServiceId) return;
@@ -983,21 +999,52 @@ export function ShopProfilePage() {
   }
 
   if (!shop) {
+    if (loadErrorType === 'not_found') {
+      return (
+        <div
+          className="max-w-md mx-auto mt-8 bg-[#141417] border border-white/[0.08] rounded-2xl p-8 text-center space-y-4 antialiased"
+          style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
+        >
+          <div className="font-bold text-lg tracking-tight text-white">Negocio no encontrado</div>
+          <p className="text-sm text-neutral-400">
+            {error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}
+          </p>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] text-sm font-semibold transition"
+          >
+            Ir al buscador
+          </Link>
+        </div>
+      );
+    }
+
     return (
       <div
         className="max-w-md mx-auto mt-8 bg-[#141417] border border-white/[0.08] rounded-2xl p-8 text-center space-y-4 antialiased"
         style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
       >
-        <div className="font-bold text-lg tracking-tight text-white">Negocio no encontrado</div>
+        <div className="font-bold text-lg tracking-tight text-white">
+          No pudimos cargar la información en este momento
+        </div>
         <p className="text-sm text-neutral-400">
-          {error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}
+          Ocurrió un problema temporal al conectar con el servidor. Intenta nuevamente.
         </p>
-        <Link
-          to="/"
-          className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] text-sm font-semibold transition"
-        >
-          Ir al buscador
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setReloadTick((n) => n + 1)}
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] text-sm font-semibold transition"
+          >
+            Reintentar
+          </button>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-sm font-semibold transition"
+          >
+            Ir al buscador
+          </Link>
+        </div>
       </div>
     );
   }

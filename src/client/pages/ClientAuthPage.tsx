@@ -93,7 +93,7 @@ export function ClientAuthPage() {
           type="button"
           disabled={loading}
           onClick={loginDemo}
-          className="w-full py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] text-xs font-bold transition"
+          className="w-full py-2.5 rounded-xl bg-white hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold transition disabled:opacity-60"
         >
           Entrar como Cliente Demo en 1 clic
         </button>

@@ -288,10 +288,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-shop-name"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             Nombre del negocio
           </label>
           <input
+            id="reg-shop-name"
+            name="shopName"
             type="text"
             required
             value={shopName}
@@ -301,9 +306,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Giro</label>
+          <label
+            htmlFor="reg-category"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
+            Giro
+          </label>
           <div className="relative">
             <select
+              id="reg-category"
+              name="category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               className={SELECT_CLASS}
@@ -322,10 +334,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-full-name"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             Tu nombre (Dueño)
           </label>
           <input
+            id="reg-full-name"
+            name="fullName"
             type="text"
             required
             value={fullName}
@@ -335,10 +352,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-phone"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             WhatsApp del negocio (10 dígitos)
           </label>
           <input
+            id="reg-phone"
+            name="phone"
             type="tel"
             required
             value={phone}
@@ -351,11 +373,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-municipality"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             Municipio (ZMG)
           </label>
           <div className="relative">
             <select
+              id="reg-municipality"
+              name="municipality"
               value={municipality}
               onChange={(e) => {
                 const m = e.target.value;
@@ -378,11 +405,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           </div>
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-neighborhood"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             Colonia / Zona
           </label>
           <div className="relative">
             <select
+              id="reg-neighborhood"
+              name="neighborhood"
               value={neighborhood}
               onChange={(e) => setNeighborhood(e.target.value)}
               className={SELECT_CLASS}
@@ -402,8 +434,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">Calle y número</label>
+        <label
+          htmlFor="reg-address"
+          className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+        >
+          Calle y número
+        </label>
         <input
+          id="reg-address"
+          name="addressLine"
           type="text"
           required
           value={addressLine}
@@ -415,10 +454,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-email"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             Correo electrónico
           </label>
           <input
+            id="reg-email"
+            name="email"
             type="email"
             required
             value={email}
@@ -428,11 +472,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-password"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             Contraseña (mín. 8)
           </label>
           <div className="relative">
             <input
+              id="reg-password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
               required
               minLength={8}
@@ -456,10 +505,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
       {!qrFromUrl && (
         <div>
-          <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+          <label
+            htmlFor="reg-qr-code"
+            className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+          >
             ¿Te dieron un código QR físico? Ingrésalo aquí (opcional)
           </label>
           <input
+            id="reg-qr-code"
+            name="qrCode"
             type="text"
             value={qrCode}
             onChange={(e) => setQrCode(e.target.value)}
@@ -469,8 +523,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         </div>
       )}
 
-      <label className="flex items-start gap-2.5 text-xs text-[#9A9AA3] leading-relaxed cursor-pointer select-none pt-1">
+      <label
+        htmlFor="reg-accepted-legal"
+        className="flex items-start gap-2.5 text-xs text-[#9A9AA3] leading-relaxed cursor-pointer select-none pt-1"
+      >
         <input
+          id="reg-accepted-legal"
+          name="acceptedLegal"
           type="checkbox"
           required
           checked={acceptedLegal}
@@ -510,7 +569,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         disabled={loading}
         className="w-full py-3 px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
       >
-        {loading ? 'Creando tu perfil...' : 'Crear mi Barbería en Kortea'}
+        {loading ? 'Creando tu perfil...' : 'Crear mi negocio en Kortea'}
       </button>
 
       <div className="text-center text-xs text-[#9A9AA3]">

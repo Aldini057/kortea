@@ -36,7 +36,14 @@ import {
   Wallet,
   X
 } from 'lucide-react';
-import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
+import {
+  apiRequest,
+  formatDateFriendly,
+  formatTime12,
+  getAuthToken,
+  isAuthError,
+  setAuthToken
+} from '../api.js';
 import { uploadCompressedImage } from '../imageCompress.js';
 import {
   getActivePushEndpoint,
@@ -568,8 +575,13 @@ export function OwnerPanelPage() {
     void getActivePushEndpoint().then((ep) => setPushSubscribed(Boolean(ep)));
   }, []);
 
-  async function loadAll(dateOverride?: string, periodOverride?: typeof cashPeriod) {
+  async function loadAll(
+    dateOverride?: string,
+    periodOverride?: typeof cashPeriod,
+    notifyHeader = false
+  ) {
     if (!getAuthToken()) {
+      setLoading(false);
       navigate('/acceso');
       return;
     }
@@ -637,14 +649,19 @@ export function OwnerPanelPage() {
       }
       setBlockedPhones(blkRes.blockedPhones);
       setError('');
+      if (notifyHeader) {
+        window.dispatchEvent(
+          new CustomEvent('kortea-shop-updated', { detail: { source: 'panel-retry' } })
+        );
+      }
     } catch (err) {
       const m = err instanceof Error ? err.message : 'Sesión inválida';
-      if (m.toLowerCase().includes('sesión')) {
+      if (isAuthError(err) || m.toLowerCase().includes('sesión')) {
         setAuthToken(null);
         navigate('/acceso');
         return;
       }
-      setError(m);
+      setError('No pudimos cargar la información en este momento');
     } finally {
       setLoading(false);
     }
@@ -1947,10 +1964,42 @@ export function OwnerPanelPage() {
     }
   }
 
-  if (loading || !overview) {
+  if (loading) {
     return (
       <div className="py-12 text-center text-sm text-[#A1A1AA]">
         Cargando panel de tu negocio...
+      </div>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <div className="max-w-md mx-auto mt-8 bg-[#141417] border border-white/[0.08] rounded-2xl p-8 text-center space-y-4">
+        <div className="font-display font-bold text-lg text-[#FAFAFA]">
+          No pudimos cargar la información en este momento
+        </div>
+        <p className="text-sm text-[#9A9AA3]">
+          {error || 'Ocurrió un problema temporal al cargar el panel de tu negocio.'}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setError('');
+              void loadAll(undefined, undefined, true);
+            }}
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold transition"
+          >
+            Reintentar
+          </button>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-sm font-semibold transition"
+          >
+            Ir al inicio
+          </Link>
+        </div>
       </div>
     );
   }

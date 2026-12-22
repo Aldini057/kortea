@@ -43,6 +43,7 @@ export async function registerKorteaServiceWorker(): Promise<ServiceWorkerRegist
       scope: '/',
       updateViaCache: 'none'
     });
+    void reg.update().catch(() => undefined);
     return reg;
   } catch {
     return null;

@@ -345,14 +345,20 @@ export function HomeSearchPage() {
       const res = await apiRequest<{ shops: ShopCard[] }>(`/api/public/shops?${params.toString()}`);
       if (requestId !== requestIdRef.current) return;
       setShops(res.shops);
-    } catch (err) {
+    } catch {
       if (requestId !== requestIdRef.current) return;
-      setError(err instanceof Error ? err.message : 'No se pudieron cargar las barberías.');
+      setError('No pudimos cargar la información en este momento');
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
       }
     }
+  }
+
+  function retryLoadShops() {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    void loadShops(requestId);
   }
 
   useEffect(() => {
@@ -704,13 +710,40 @@ export function HomeSearchPage() {
           </Link>
         </div>
 
-        {error && (
-          <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] text-sm text-red-300">
-            {error}
+        {!loading && error && shops.length > 0 && (
+          <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-[#FAFAFA]">
+              No pudimos cargar la información en este momento
+            </span>
+            <button
+              type="button"
+              onClick={retryLoadShops}
+              className="inline-flex items-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+            >
+              Reintentar
+            </button>
           </div>
         )}
 
-        {!loading && shops.length === 0 && (() => {
+        {!loading && error && shops.length === 0 && (
+          <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-4">
+            <div className="font-display text-base font-bold text-[#FAFAFA]">
+              No pudimos cargar la información en este momento
+            </div>
+            <p className="text-sm text-[#9A9AA3]">
+              Hubo un problema temporal al conectar con el servidor. Intenta nuevamente.
+            </p>
+            <button
+              type="button"
+              onClick={retryLoadShops}
+              className="inline-flex items-center px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && shops.length === 0 && (() => {
           const trimmedQuery = q.trim();
           const isTextOnlySearch = Boolean(trimmedQuery) && activeFiltersCount === 0;
           const isCombinedSearch = Boolean(trimmedQuery) && activeFiltersCount > 0;

@@ -2,18 +2,45 @@ import { batch, nowIso, query } from './db.js';
 import { hashPassword } from './auth.js';
 import { addDaysToDateStr, getGdlNow } from './slots.js';
 
-const initializedDbs = new WeakMap<D1Database, Promise<void>>();
+const initializedDbs = new WeakSet<D1Database>();
+
+async function isSchemaReadyFastPath(db: D1Database): Promise<boolean> {
+  try {
+    const res = await query<{
+      shops_count: number;
+      admin_count: number;
+      client_count: number;
+    }>(
+      db,
+      `SELECT
+         (SELECT COUNT(*) FROM shops) AS shops_count,
+         (SELECT COUNT(*) FROM users WHERE email = 'admin@kortea.mx') AS admin_count,
+         (SELECT COUNT(*) FROM users WHERE email = 'cliente@kortea.mx') AS client_count,
+         (SELECT can_collect FROM shop_staff LIMIT 1) AS can_collect_probe,
+         (SELECT logo_url FROM shops LIMIT 1) AS logo_probe,
+         (SELECT gallery_urls FROM shops LIMIT 1) AS gallery_probe,
+         (SELECT description FROM products LIMIT 1) AS desc_probe,
+         (SELECT promotion_id FROM appointments LIMIT 1) AS promo_probe`
+    );
+    const row = res.rows[0];
+    return (
+      Number(row?.shops_count ?? 0) > 0 &&
+      Number(row?.admin_count ?? 0) > 0 &&
+      Number(row?.client_count ?? 0) > 0
+    );
+  } catch {
+    return false;
+  }
+}
 
 export async function ensureInitialized(db: D1Database): Promise<void> {
-  let promise = initializedDbs.get(db);
-  if (!promise) {
-    promise = runMigrationsAndSeed(db).catch((err) => {
-      initializedDbs.delete(db);
-      throw err;
-    });
-    initializedDbs.set(db, promise);
+  if (initializedDbs.has(db)) return;
+  if (await isSchemaReadyFastPath(db)) {
+    initializedDbs.add(db);
+    return;
   }
-  return promise;
+  await runMigrationsAndSeed(db);
+  initializedDbs.add(db);
 }
 
 export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
@@ -294,7 +321,14 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
   const ensureColumn = async (table: string, column: string, ddl: string) => {
     const info = await query<{ name: string }>(db, `PRAGMA table_info(${table})`);
     if (!info.rows.some((r) => r.name === column)) {
-      await query(db, `ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      try {
+        await query(db, `ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/duplicate column name/i.test(msg)) {
+          throw err;
+        }
+      }
     }
   };
   await ensureColumn('shops', 'plan_expires_at', 'plan_expires_at TEXT');

@@ -23,6 +23,7 @@ import {
   getActiveSessionRole,
   getAuthToken,
   getClientToken,
+  isAuthError,
   setAuthToken,
   setClientToken,
   type SessionRole
@@ -280,7 +281,7 @@ function AppHeader({
           {sessionRole === 'visitor' && (
             <>
               <Link
-                to="/mis-citas"
+                to="/cliente"
                 aria-current={isClientAuthActive ? 'page' : undefined}
                 className={navLinkClass(isClientAuthActive)}
               >
@@ -311,7 +312,7 @@ function AppHeader({
             </Link>
           )}
 
-          {sessionRole === 'owner' && (
+          {sessionRole === 'owner' && ownerShop && (
             <>
               <Link
                 to="/panel"
@@ -330,7 +331,7 @@ function AppHeader({
                   onClick={() => setOwnerMenuOpen((v) => !v)}
                   className="h-9 sm:h-10 pl-1.5 pr-2.5 sm:pl-2 sm:pr-3 rounded-full bg-[#141417] border border-white/[0.12] hover:border-white/[0.25] text-[#FAFAFA] inline-flex items-center gap-1.5 transition relative shrink-0"
                 >
-                  {ownerShop?.logoUrl ? (
+                  {ownerShop.logoUrl ? (
                     <img
                       src={ownerShop.logoUrl}
                       alt={ownerShop.name}
@@ -338,11 +339,11 @@ function AppHeader({
                     />
                   ) : (
                     <span className="w-6 h-6 rounded-full bg-[#1C1C21] border border-white/[0.12] text-[10px] font-bold text-[#FAFAFA] inline-flex items-center justify-center shrink-0">
-                      {getShopInitials(ownerShop?.name || 'Kortea')}
+                      {getShopInitials(ownerShop.name)}
                     </span>
                   )}
                   <Menu className="w-4 h-4 text-[#FAFAFA] shrink-0" />
-                  {ownerShop?.isClosedRestOfToday && (
+                  {ownerShop.isClosedRestOfToday && (
                     <span
                       aria-hidden="true"
                       className="w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B0B0D] absolute -top-0.5 -right-0.5"
@@ -358,9 +359,9 @@ function AppHeader({
                     <div className="px-3 py-2.5 border-b border-white/[0.08] mb-1">
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <span className="text-sm font-bold text-[#FAFAFA] truncate">
-                          {ownerShop?.name || 'Mi barbería'}
+                          {ownerShop.name}
                         </span>
-                        {ownerShop?.isClosedRestOfToday && (
+                        {ownerShop.isClosedRestOfToday && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-950/70 border border-red-700/60 text-red-300 shrink-0">
                             Cerrado hoy
                           </span>
@@ -590,6 +591,7 @@ function AppShell() {
     getActiveSessionRole(pathname)
   );
   const [alerts, setAlerts] = useState<ClientAlert[]>([]);
+  const [clientVerified, setClientVerified] = useState(false);
   const [hasActiveAppointments, setHasActiveAppointments] = useState(false);
   const [ownerShop, setOwnerShop] = useState<OwnerShopSummary | null>(null);
   const [ownerToggleBusy, setOwnerToggleBusy] = useState(false);
@@ -604,6 +606,7 @@ function AppShell() {
   const fetchClientAlerts = useCallback(async () => {
     const tokenAtStart = getClientToken();
     if (!tokenAtStart) {
+      setClientVerified(false);
       setAlerts([]);
       setHasActiveAppointments(false);
       return;
@@ -615,13 +618,17 @@ function AppShell() {
         hasActivePendingAppointments?: boolean;
       }>('/api/client/me');
       if (getClientToken() !== tokenAtStart) return;
+      setClientVerified(true);
       setAlerts(res.alerts || []);
       setHasActiveAppointments(Boolean(res.hasActivePendingAppointments));
-    } catch {
+    } catch (err) {
       if (getClientToken() !== tokenAtStart) return;
-      setClientToken(null);
+      setClientVerified(false);
       setAlerts([]);
       setHasActiveAppointments(false);
+      if (isAuthError(err)) {
+        setClientToken(null);
+      }
     }
   }, []);
 
@@ -648,10 +655,9 @@ function AppShell() {
       });
     } catch (err) {
       if (getAuthToken() !== tokenAtStart) return;
-      const msg = err instanceof Error ? err.message.toLowerCase() : '';
-      if (msg.includes('sesión') || msg.includes('401')) {
+      setOwnerShop(null);
+      if (isAuthError(err)) {
         setAuthToken(null);
-        setOwnerShop(null);
       }
     }
   }, []);
@@ -726,6 +732,7 @@ function AppShell() {
 
   const handleOwnerLogout = useCallback(() => {
     clearAllSessions();
+    setClientVerified(false);
     setOwnerShop(null);
     if (pathnameRef.current === '/panel' || pathnameRef.current.startsWith('/panel/')) {
       navigate('/');
@@ -743,6 +750,7 @@ function AppShell() {
       if (nextRole === 'client') {
         void fetchClientAlerts();
       } else {
+        setClientVerified(false);
         setAlerts([]);
         setHasActiveAppointments(false);
       }
@@ -780,6 +788,7 @@ function AppShell() {
     if (sessionRole === 'client') {
       void fetchClientAlerts();
     } else {
+      setClientVerified(false);
       setAlerts([]);
       setHasActiveAppointments(false);
     }
@@ -826,14 +835,25 @@ function AppShell() {
     }
   }
 
-  const topAlert = sessionRole === 'client' ? alerts[0] || null : null;
+  const headerRole: SessionRole =
+    sessionRole === 'owner'
+      ? ownerShop
+        ? 'owner'
+        : 'visitor'
+      : sessionRole === 'client'
+        ? clientVerified
+          ? 'client'
+          : 'visitor'
+        : sessionRole;
+
+  const topAlert = headerRole === 'client' ? alerts[0] || null : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0B0B0D] text-[#FAFAFA]">
       {/* Header */}
       <AppHeader
-        sessionRole={sessionRole}
-        alertsCount={sessionRole === 'client' ? alerts.length : 0}
+        sessionRole={headerRole}
+        alertsCount={headerRole === 'client' ? alerts.length : 0}
         ownerShop={ownerShop}
         ownerToggleBusy={ownerToggleBusy}
         onToggleCloseToday={handleToggleCloseToday}

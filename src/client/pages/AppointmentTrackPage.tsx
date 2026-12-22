@@ -10,7 +10,13 @@ import {
   RefreshCw,
   CalendarPlus
 } from 'lucide-react';
-import { apiRequest, emitAppointmentChange, formatDateFriendly, formatTime12 } from '../api.js';
+import {
+  apiRequest,
+  emitAppointmentChange,
+  formatDateFriendly,
+  formatTime12,
+  isNotFoundError
+} from '../api.js';
 import { downloadAppointmentIcs } from '../ics.js';
 import { ConfirmModal } from '../../components/ConfirmModal.js';
 
@@ -107,27 +113,43 @@ export function AppointmentTrackPage() {
   const [copied, setCopied] = useState(false);
   const [cancelMode, setCancelMode] = useState<'cancel' | 'decline-counter' | null>(null);
   const [error, setError] = useState('');
+  const [loadErrorType, setLoadErrorType] = useState<'none' | 'not_found' | 'server'>('none');
 
-  async function fetchAppt() {
+  async function fetchAppt(showSpinner = false) {
     if (!id) return;
+    if (showSpinner) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const res = await apiRequest<{ appointment: AppointmentDetail }>(
         `/api/public/appointments/${encodeURIComponent(id)}`
       );
       setAppt(res.appointment);
+      setLoadErrorType('none');
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No encontramos esa cita.');
+      if (isNotFoundError(err)) {
+        setAppt(null);
+        setLoadErrorType('not_found');
+        setError(err instanceof Error ? err.message : 'No encontramos esa cita.');
+      } else {
+        setLoadErrorType('server');
+        setError('No pudimos cargar la información en este momento');
+      }
     } finally {
       setLoading(false);
     }
   }
 
-  const shouldPoll =
-    !appt || appt.status === 'PENDING' || appt.status === 'COUNTER_PROPOSED';
+  const shouldPoll = Boolean(
+    appt && (appt.status === 'PENDING' || appt.status === 'COUNTER_PROPOSED')
+  );
 
   useEffect(() => {
-    void fetchAppt();
+    setAppt(null);
+    setLoadErrorType('none');
+    void fetchAppt(true);
   }, [id]);
 
   useEffect(() => {
@@ -197,22 +219,50 @@ export function AppointmentTrackPage() {
   }
 
   if (!appt) {
+    if (loadErrorType === 'not_found') {
+      return (
+        <div className="max-w-md mx-auto bg-[#141417] border border-white/[0.08] rounded-2xl p-6 text-center space-y-4">
+          <div className="font-display font-bold text-lg text-[#FAFAFA]">Cita no encontrada</div>
+          <p className="text-sm text-[#9A9AA3]">{error}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <Link
+              to="/mis-citas"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold transition"
+            >
+              ← Volver a Mis Citas
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+            >
+              Buscar barbería
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="max-w-md mx-auto bg-[#141417] border border-white/[0.08] rounded-2xl p-6 text-center space-y-4">
-        <div className="font-display font-bold text-lg text-[#FAFAFA]">Cita no encontrada</div>
-        <p className="text-sm text-[#9A9AA3]">{error}</p>
+        <div className="font-display font-bold text-lg text-[#FAFAFA]">
+          No pudimos cargar la información en este momento
+        </div>
+        <p className="text-sm text-[#9A9AA3]">
+          Ocurrió un problema temporal al consultar tu cita. Intenta nuevamente.
+        </p>
         <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void fetchAppt(true)}
+            className="inline-flex items-center justify-center px-5 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
+          >
+            Reintentar
+          </button>
           <Link
             to="/mis-citas"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold transition"
           >
             ← Volver a Mis Citas
-          </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition"
-          >
-            Buscar barbería
           </Link>
         </div>
       </div>

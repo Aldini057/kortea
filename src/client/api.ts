@@ -102,6 +102,26 @@ export function saveClientInfo(name: string, phone: string): void {
   localStorage.setItem(CLIENT_INFO_KEY, JSON.stringify({ name, phone }));
 }
 
+export class ApiError extends Error {
+  status: number;
+  isNetworkError: boolean;
+
+  constructor(message: string, status: number, isNetworkError = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.isNetworkError = isNetworkError;
+  }
+}
+
+export function isNotFoundError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
+export function isAuthError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+
 export async function apiRequest<T>(
   url: string,
   options: RequestInit = {},
@@ -131,10 +151,19 @@ export async function apiRequest<T>(
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch {
+    throw new ApiError(
+      'No pudimos conectar con el servidor. Revisa tu conexión e intenta nuevamente.',
+      0,
+      true
+    );
+  }
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) {
-    throw new Error(data.error || `Error HTTP ${res.status}`);
+    throw new ApiError(data.error || `Error HTTP ${res.status}`, res.status, false);
   }
   return data as T;
 }

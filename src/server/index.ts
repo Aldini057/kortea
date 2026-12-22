@@ -12,8 +12,26 @@ import { registerMediaRoutes } from './routes/mediaRoutes.js';
 import { registerStaffRoutes } from './routes/staffRoutes.js';
 import { registerAdminRoutes } from './routes/adminRoutes.js';
 import { registerPushRoutes } from './routes/pushRoutes.js';
+import { HttpError } from './services/shopOps.js';
 
 const app = new Hono<{ Bindings: Env }>();
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) {
+    return c.json({ error: err.message }, err.statusCode as 400 | 401 | 403 | 404 | 409);
+  }
+  console.error(
+    '[kortea-api-error]',
+    c.req.method,
+    c.req.path,
+    err instanceof Error ? err.message : String(err),
+    err instanceof Error ? err.stack : ''
+  );
+  return c.json(
+    { error: 'Error interno del servidor. Intenta nuevamente en unos momentos.' },
+    500
+  );
+});
 
 app.use('*', cors());
 
