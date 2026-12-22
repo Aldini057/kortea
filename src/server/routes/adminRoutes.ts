@@ -59,7 +59,6 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     const nowGdl = getGdlNow();
     const todayGdl = nowGdl.date;
     const weekStartGdl = addDaysToDateStr(todayGdl, -6);
-    const active21DaysAgo = addDaysToDateStr(todayGdl, -21);
 
     const [
       shopsRes,
@@ -246,12 +245,8 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const totalShops = shops.length;
     const paidShops = basicCount + proCount;
-    const eligibleConversionShops = shops.filter(
-      (s) => s.createdAt.slice(0, 10) <= active21DaysAgo || s.effectivePlanTier !== 'FREE'
-    ).length;
-    const paidConversionPct = Number(
-      ((paidShops / Math.max(1, eligibleConversionShops || totalShops)) * 100).toFixed(1)
-    );
+    const paidConversionPct =
+      totalShops === 0 ? 0 : Number(((paidShops / totalShops) * 100).toFixed(1));
 
     const everPaidCount = paidLogsShopsRes.rows.length;
     const retentionPct =

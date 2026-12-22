@@ -54,11 +54,11 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       ? body.category!
       : 'BARBERSHOP';
 
-    if (!fullName || !shopName || phone.length !== 10 || !email || password.length < 6) {
+    if (!fullName || !shopName || phone.length !== 10 || !email || password.length < 8) {
       return c.json(
         {
           error:
-            'Completa nombre del dueño, nombre del negocio, celular a 10 dígitos, correo y contraseña (mín. 6 caracteres).'
+            'Completa nombre del dueño, nombre del negocio, celular a 10 dígitos, correo y contraseña (mín. 8 caracteres).'
         },
         400
       );

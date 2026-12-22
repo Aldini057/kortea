@@ -88,6 +88,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       setError('Debes aceptar los Términos y Condiciones y el Aviso de Privacidad para continuar.');
       return;
     }
+    if (password.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -425,16 +429,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         </div>
         <div>
           <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
-            Contraseña (mín. 6)
+            Contraseña (mín. 8)
           </label>
           <div className="relative">
             <input
               type={showPassword ? 'text' : 'password'}
               required
-              minLength={6}
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
+              placeholder="••••••••"
               className={`${INPUT_CLASS} pr-10`}
             />
             <button

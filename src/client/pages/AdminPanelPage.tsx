@@ -433,7 +433,7 @@ export function AdminPanelPage() {
             ${overview.kpis.weeklyVolumeMxn}
           </div>
           <div className="text-[11px] text-stone-500 mt-0.5">
-            {overview.kpis.weeklyTransactionsCount} mov. ({overview.kpis.weeklyCompletedApptsCount} citas)
+            {overview.kpis.weeklyTransactionsCount} mov. ({overview.kpis.weeklyCompletedApptsCount} {overview.kpis.weeklyCompletedApptsCount === 1 ? 'cita' : 'citas'})
           </div>
         </div>
         <div className="bg-white border border-stone-200 rounded-2xl p-3.5">

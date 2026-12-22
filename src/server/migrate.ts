@@ -461,6 +461,22 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     }
   ]);
 
+  const nowGdl = getGdlNow();
+  const yesterdayGdl = addDaysToDateStr(nowGdl.date, -1);
+
+  await query(
+    db,
+    `UPDATE appointments
+     SET appointment_date = COALESCE(
+       (SELECT cm.local_date FROM cash_movements cm WHERE cm.appointment_id = appointments.id AND cm.local_date < ? LIMIT 1),
+       ?
+     )
+     WHERE shop_id IN (SELECT id FROM shops WHERE slug IN ('barberia-imperial', 'studio-providencia'))
+       AND status = 'COMPLETED'
+       AND (appointment_date > ? OR (appointment_date = ? AND start_time > ?))`,
+    [nowGdl.date, yesterdayGdl, nowGdl.date, nowGdl.date, nowGdl.time]
+  );
+
   const existingShops = await query<{ count: number }>(
     db,
     `SELECT COUNT(*) AS count FROM shops`
@@ -469,7 +485,6 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     return;
   }
 
-  const nowGdl = getGdlNow();
   const tomorrowGdl = addDaysToDateStr(nowGdl.date, 1);
   const demoHash = await hashPassword('kortea123');
   const assignedAt = nowIso();

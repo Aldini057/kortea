@@ -160,6 +160,15 @@ function isShopClosedOnDate(
   return Boolean(sched?.is_closed);
 }
 
+function isPromoEligibleOnDate(pr: PromotionItem, dateStr: string): boolean {
+  if (pr.includedProductOutOfStock) return false;
+  if (dateStr && pr.validUntil && dateStr > pr.validUntil) return false;
+  if (dateStr && pr.validDays && pr.validDays.length > 0) {
+    if (!pr.validDays.includes(getDayOfWeekUtc(dateStr))) return false;
+  }
+  return true;
+}
+
 function normalizeLocationText(value: string): string {
   return value
     .normalize('NFD')
@@ -539,7 +548,6 @@ export function ShopProfilePage() {
   }, [slug, selectedDate, selectedServiceId, selectedStaffId]);
 
   const selectedService = services.find((s) => s.id === selectedServiceId);
-  const selectedPromo = promotions.find((pr) => pr.id === selectedPromoId) || null;
   const dateChips = todayGdl
     ? getUpcomingDates(todayGdl, 14).map((dc) => ({
         ...dc,
@@ -556,14 +564,96 @@ export function ShopProfilePage() {
     })
     .filter((x): x is { product: ProductItem; qty: number } => Boolean(x));
 
-  const basePriceMxn = selectedPromo
-    ? selectedPromo.promoPriceMxn
+  const matchingCartPromo =
+    promotions
+      .filter(
+        (pr) =>
+          pr.serviceId === selectedServiceId &&
+          Boolean(pr.includedProductId) &&
+          (productCart[pr.includedProductId!] || 0) >= 1 &&
+          isPromoEligibleOnDate(pr, selectedDate) &&
+          pr.regularPriceMxn > pr.promoPriceMxn
+      )
+      .sort(
+        (a, b) =>
+          b.regularPriceMxn - b.promoPriceMxn - (a.regularPriceMxn - a.promoPriceMxn)
+      )[0] || null;
+
+  const explicitPromo =
+    promotions.find(
+      (pr) =>
+        pr.id === selectedPromoId &&
+        pr.serviceId === selectedServiceId &&
+        isPromoEligibleOnDate(pr, selectedDate) &&
+        (!pr.includedProductId || (productCart[pr.includedProductId] || 0) >= 1)
+    ) || null;
+
+  const effectivePromo = explicitPromo || matchingCartPromo;
+
+  const suggestedPromo = !effectivePromo
+    ? promotions
+        .filter(
+          (pr) =>
+            pr.serviceId === selectedServiceId &&
+            isPromoEligibleOnDate(pr, selectedDate) &&
+            pr.regularPriceMxn > pr.promoPriceMxn
+        )
+        .sort(
+          (a, b) =>
+            b.regularPriceMxn - b.promoPriceMxn - (a.regularPriceMxn - a.promoPriceMxn)
+        )[0] || null
+    : null;
+
+  const billableCartItems = cartItems
+    .map((item) => {
+      if (effectivePromo?.includedProductId === item.product.id) {
+        const extraQty = item.qty - 1;
+        return extraQty > 0 ? { ...item, qty: extraQty } : null;
+      }
+      return item;
+    })
+    .filter((x): x is { product: ProductItem; qty: number } => Boolean(x));
+
+  const basePriceMxn = effectivePromo
+    ? effectivePromo.promoPriceMxn
     : selectedService?.priceMxn || 0;
-  const productsTotalMxn = cartItems.reduce(
+  const productsTotalMxn = billableCartItems.reduce(
     (sum, item) => sum + item.product.priceMxn * item.qty,
     0
   );
   const totalQuotedMxn = Number((basePriceMxn + productsTotalMxn).toFixed(2));
+  const regularBaseMxn = effectivePromo
+    ? effectivePromo.regularPriceMxn
+    : selectedService?.priceMxn || 0;
+  const regularTotalMxn = Number((regularBaseMxn + productsTotalMxn).toFixed(2));
+  const comboSavingsMxn = effectivePromo
+    ? Math.max(0, Number((regularBaseMxn - effectivePromo.promoPriceMxn).toFixed(2)))
+    : 0;
+  const extraProductsQty = billableCartItems.reduce((sum, item) => sum + item.qty, 0);
+
+  function applyPromotion(pr: PromotionItem) {
+    setSelectedPromoId(pr.id);
+    setSelectedServiceId(pr.serviceId);
+    if (pr.includedProductId) {
+      setProductCart((prev) => ({
+        ...prev,
+        [pr.includedProductId!]: Math.max(1, prev[pr.includedProductId!] || 0)
+      }));
+    }
+  }
+
+  function removePromotion(pr: PromotionItem) {
+    setSelectedPromoId('');
+    if (pr.includedProductId) {
+      setProductCart((prev) => {
+        const copy = { ...prev };
+        const nextQty = (copy[pr.includedProductId!] || 0) - 1;
+        if (nextQty <= 0) delete copy[pr.includedProductId!];
+        else copy[pr.includedProductId!] = nextQty;
+        return copy;
+      });
+    }
+  }
 
   function updateProductQty(product: ProductItem, delta: number) {
     setProductCart((prev) => {
@@ -573,6 +663,12 @@ export function ShopProfilePage() {
           ? Math.min(3, product.stockQty)
           : 3;
       const next = Math.max(0, Math.min(maxQty, current + delta));
+      if (next === 0 && selectedPromoId) {
+        const activePromoObj = promotions.find((pr) => pr.id === selectedPromoId);
+        if (activePromoObj?.includedProductId === product.id) {
+          setSelectedPromoId('');
+        }
+      }
       const copy = { ...prev };
       if (next === 0) delete copy[product.id];
       else copy[product.id] = next;
@@ -633,8 +729,8 @@ export function ShopProfilePage() {
           slug,
           serviceId: selectedServiceId,
           staffId: selectedStaffId,
-          promotionId: selectedPromoId || undefined,
-          products: cartItems.map((i) => ({ productId: i.product.id, qty: i.qty })),
+          promotionId: effectivePromo?.id || undefined,
+          products: billableCartItems.map((i) => ({ productId: i.product.id, qty: i.qty })),
           date: selectedDate,
           startTime: selectedTime,
           clientNotes: clientNotes.trim()
@@ -682,7 +778,6 @@ export function ShopProfilePage() {
 
   const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
   const activeHeroIdx = galleryPhotos.length > 0 ? heroSlideIdx % galleryPhotos.length : 0;
-  const totalProductsQty = cartItems.reduce((sum, item) => sum + item.qty, 0);
   const formattedLocation = formatShopLocation(shop);
   const galleryGridClass =
     galleryPhotos.length === 1
@@ -942,20 +1037,15 @@ export function ShopProfilePage() {
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {promotions.map((pr) => {
-                const active = pr.id === selectedPromoId;
+                const active = effectivePromo?.id === pr.id;
+                const eligibleOnDate = isPromoEligibleOnDate(pr, selectedDate);
+                const savings = Math.max(0, Number((pr.regularPriceMxn - pr.promoPriceMxn).toFixed(2)));
                 return (
                   <button
                     key={pr.id}
                     type="button"
-                    disabled={pr.includedProductOutOfStock}
-                    onClick={() => {
-                      if (active) {
-                        setSelectedPromoId('');
-                      } else {
-                        setSelectedPromoId(pr.id);
-                        setSelectedServiceId(pr.serviceId);
-                      }
-                    }}
+                    disabled={pr.includedProductOutOfStock || !eligibleOnDate}
+                    onClick={() => (active ? removePromotion(pr) : applyPromotion(pr))}
                     className={`p-4 rounded-2xl border text-left transition flex flex-col justify-between gap-3 ${
                       active
                         ? 'border-white bg-[#141417] text-white'
@@ -979,18 +1069,29 @@ export function ShopProfilePage() {
                       )}
                     </div>
 
-                    <div>
+                    <div className="flex items-center gap-2 flex-wrap">
                       {pr.includedProductOutOfStock ? (
                         <span className="text-[11px] font-medium text-red-300/80">
                           Combo agotado temporalmente
                         </span>
-                      ) : active ? (
-                        <span className="inline-flex items-center rounded-full bg-[#FFFFFF] text-[#0B0B0D] px-3 py-1 text-[11px] font-bold">
-                          ✓ Aplicado
-                        </span>
-                      ) : (
+                      ) : !eligibleOnDate ? (
                         <span className="text-[11px] font-medium text-neutral-400">
-                          Toca para aplicar combo
+                          No aplica el día elegido
+                        </span>
+                      ) : active ? (
+                        <>
+                          <span className="inline-flex items-center rounded-full bg-[#FFFFFF] text-[#0B0B0D] px-3 py-1 text-[11px] font-bold">
+                            ✓ Combo aplicado
+                          </span>
+                          {savings > 0 && (
+                            <span className="text-[11px] font-semibold text-emerald-400 tabular-nums">
+                              Ahorras ${savings} con combo
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-500/10 text-emerald-300 px-3 py-1 text-[11px] font-semibold tabular-nums">
+                          {savings > 0 ? `Aplicar combo · ahorra $${savings}` : 'Aplicar combo'}
                         </span>
                       )}
                     </div>
@@ -1014,8 +1115,8 @@ export function ShopProfilePage() {
 
           <div className="border-t border-white/[0.08]">
             {services.map((svc) => {
-              const active = svc.id === selectedServiceId && !selectedPromoId;
-              const activeByPromo = svc.id === selectedServiceId && Boolean(selectedPromoId);
+              const active = svc.id === selectedServiceId && !effectivePromo;
+              const activeByPromo = svc.id === selectedServiceId && Boolean(effectivePromo);
               return (
                 <button
                   key={svc.id}
@@ -1083,6 +1184,7 @@ export function ShopProfilePage() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {products.map((prod) => {
                 const qty = productCart[prod.id] || 0;
+                const includedInCombo = effectivePromo?.includedProductId === prod.id;
                 return (
                   <div
                     key={prod.id}
@@ -1132,8 +1234,15 @@ export function ShopProfilePage() {
                             </p>
                           )}
                         </div>
-                        <div className="text-sm font-bold text-white tabular-nums pt-0.5">
-                          ${prod.priceMxn} <span className="text-[11px] font-medium text-neutral-400">MXN</span>
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap pt-0.5">
+                          <div className="text-sm font-bold text-white tabular-nums">
+                            ${prod.priceMxn} <span className="text-[11px] font-medium text-neutral-400">MXN</span>
+                          </div>
+                          {includedInCombo && (
+                            <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
+                              Incluido en combo
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -1501,12 +1610,36 @@ export function ShopProfilePage() {
                     <span className="text-base sm:text-lg font-extrabold tracking-tight text-white tabular-nums">
                       ${totalQuotedMxn} MXN
                     </span>
+                    {effectivePromo && comboSavingsMxn > 0 && (
+                      <span className="text-xs line-through text-neutral-500 tabular-nums">
+                        ${regularTotalMxn}
+                      </span>
+                    )}
                     <span className="text-[11px] text-neutral-400">Pagas en el local</span>
                   </div>
-                  <div className="text-[11px] text-neutral-400 truncate">
-                    {selectedPromo ? selectedPromo.title : selectedService.name}
-                    {selectedTime ? ` · ${formatTime12(selectedTime)}` : ' · Elige un horario'}
-                    {totalProductsQty > 0 ? ` · +${totalProductsQty} prod.` : ''}
+                  <div className="text-[11px] text-neutral-400 flex items-center gap-2 flex-wrap">
+                    <span className="truncate">
+                      {effectivePromo ? effectivePromo.title : selectedService.name}
+                      {selectedTime ? ` · ${formatTime12(selectedTime)}` : ' · Elige un horario'}
+                      {extraProductsQty > 0 ? ` · +${extraProductsQty} prod. extra` : ''}
+                    </span>
+                    {effectivePromo && comboSavingsMxn > 0 ? (
+                      <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold shrink-0 tabular-nums">
+                        Ahorras ${comboSavingsMxn} con combo
+                      </span>
+                    ) : suggestedPromo ? (
+                      <button
+                        type="button"
+                        onClick={() => applyPromotion(suggestedPromo)}
+                        className="rounded-full border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 text-[10px] font-semibold shrink-0 transition cursor-pointer tabular-nums"
+                      >
+                        Aplicar combo · ahorra $
+                        {Math.max(
+                          0,
+                          Number((suggestedPromo.regularPriceMxn - suggestedPromo.promoPriceMxn).toFixed(2))
+                        )}
+                      </button>
+                    ) : null}
                   </div>
                 </>
               ) : (

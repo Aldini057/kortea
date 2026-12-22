@@ -75,6 +75,7 @@ export interface ScheduleRow {
 }
 
 export interface BusyApptRow {
+  staff_id?: string | null;
   appointment_date: string;
   start_time: string;
   end_time: string;
@@ -97,6 +98,8 @@ export function calculateAvailableSlots(params: {
   closedTodayOverride: string | null;
   schedule: ScheduleRow | undefined;
   appointments: BusyApptRow[];
+  staffId?: string | null;
+  staffIds?: string[];
   nowGdl?: GdlNow;
 }): SlotResult {
   const now = params.nowGdl ?? getGdlNow();
@@ -123,27 +126,50 @@ export function calculateAvailableSlots(params: {
     : null;
 
   const threeHoursAgoMs = Date.now() - 3 * 60 * 60 * 1000;
-  const busyRanges: Array<[number, number]> = [];
+  const busyRanges: Array<{ staffId: string | null; start: number; end: number }> = [];
 
   for (const appt of params.appointments) {
-    if (appt.status === 'CONFIRMED') {
+    const apptStaffId = appt.staff_id ?? null;
+    if (appt.status === 'CONFIRMED' || appt.status === 'COMPLETED') {
       if (appt.appointment_date === params.targetDate) {
-        busyRanges.push([parseTimeToMinutes(appt.start_time), parseTimeToMinutes(appt.end_time)]);
+        busyRanges.push({
+          staffId: apptStaffId,
+          start: parseTimeToMinutes(appt.start_time),
+          end: parseTimeToMinutes(appt.end_time)
+        });
       }
     } else if (appt.status === 'COUNTER_PROPOSED') {
       const effectiveDate = appt.proposed_date || appt.appointment_date;
       const effectiveStart = appt.proposed_start_time || appt.start_time;
       const effectiveEnd = appt.proposed_end_time || appt.end_time;
       if (effectiveDate === params.targetDate) {
-        busyRanges.push([parseTimeToMinutes(effectiveStart), parseTimeToMinutes(effectiveEnd)]);
+        busyRanges.push({
+          staffId: apptStaffId,
+          start: parseTimeToMinutes(effectiveStart),
+          end: parseTimeToMinutes(effectiveEnd)
+        });
       }
     } else if (appt.status === 'PENDING') {
       const createdMs = new Date(appt.created_at).getTime();
-      if (appt.appointment_date === params.targetDate && createdMs >= threeHoursAgoMs) {
-        busyRanges.push([parseTimeToMinutes(appt.start_time), parseTimeToMinutes(appt.end_time)]);
+      if (
+        appt.appointment_date === params.targetDate &&
+        !Number.isNaN(createdMs) &&
+        createdMs >= threeHoursAgoMs
+      ) {
+        busyRanges.push({
+          staffId: apptStaffId,
+          start: parseTimeToMinutes(appt.start_time),
+          end: parseTimeToMinutes(appt.end_time)
+        });
       }
     }
   }
+
+  const chairs = params.staffId
+    ? [params.staffId]
+    : params.staffIds && params.staffIds.length > 0
+      ? Array.from(new Set(params.staffIds))
+      : null;
 
   const step = Math.max(15, params.intervalMin || 30);
   const duration = Math.max(15, params.durationMin || 30);
@@ -163,15 +189,17 @@ export function calculateAvailableSlots(params: {
       }
     }
 
-    let overlaps = false;
-    for (const [bStart, bEnd] of busyRanges) {
-      if (start < bEnd && end > bStart) {
-        overlaps = true;
-        break;
-      }
-    }
+    const isAvailable =
+      chairs === null
+        ? !busyRanges.some((b) => start < b.end && end > b.start)
+        : chairs.some(
+            (chairId) =>
+              !busyRanges.some(
+                (b) => (b.staffId === null || b.staffId === chairId) && start < b.end && end > b.start
+              )
+          );
 
-    if (!overlaps) {
+    if (isAvailable) {
       const startTime = minutesToTime(start);
       const endTime = minutesToTime(end);
       slots.push({

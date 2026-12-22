@@ -188,9 +188,10 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const schedulesByShop = new Map<string, ScheduleRow>();
     const apptsByShop = new Map<string, Array<BusyApptRow & { staff_id: string }>>();
+    const staffIdsByShop = new Map<string, string[]>();
 
     if (shopIds.length > 0) {
-      const [schedRes, apptRes] = await Promise.all([
+      const [schedRes, apptRes, staffRes] = await Promise.all([
         query<RawScheduleRow & { shop_id: string }>(
           c.env.DB,
           `SELECT shop_id, day_of_week, open_time, close_time, break_start, break_end, is_closed
@@ -203,8 +204,15 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
           `SELECT shop_id, staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
            FROM appointments
            WHERE (appointment_date = ? OR proposed_date = ?)
-             AND status IN ('PENDING', 'CONFIRMED', 'COUNTER_PROPOSED')`,
+             AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`,
           [nowGdl.date, nowGdl.date]
+        ),
+        query<{ shop_id: string; id: string }>(
+          c.env.DB,
+          `SELECT shop_id, id
+           FROM shop_staff
+           WHERE is_active = 1
+           ORDER BY is_owner_chair DESC, created_at ASC, id ASC`
         )
       ]);
 
@@ -218,6 +226,12 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         list.push(row);
         apptsByShop.set(row.shop_id, list);
       }
+
+      for (const row of staffRes.rows) {
+        const list = staffIdsByShop.get(row.shop_id) || [];
+        list.push(row.id);
+        staffIdsByShop.set(row.shop_id, list);
+      }
     }
 
     const tierRank: Record<string, number> = { PRO: 1, BASIC: 2, FREE: 3 };
@@ -228,16 +242,19 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         const galleryUrls =
           planInfo.effectiveTier === 'FREE' ? [] : parseGalleryUrls(s.gallery_urls);
         const sched = schedulesByShop.get(s.id);
-        const staffAppts = (apptsByShop.get(s.id) || []).filter(
-          (a) => !s.first_staff_id || a.staff_id === s.first_staff_id
+        const cappedStaffIds = (staffIdsByShop.get(s.id) || []).slice(
+          0,
+          planInfo.capabilities.maxStaff
         );
+        const shopAppts = apptsByShop.get(s.id) || [];
         const calc = calculateAvailableSlots({
           targetDate: nowGdl.date,
           durationMin: s.first_service_duration_min || 30,
           intervalMin: s.slot_interval_min,
           closedTodayOverride: s.closed_today_override,
           schedule: sched,
-          appointments: staffAppts,
+          appointments: shopAppts,
+          staffIds: cappedStaffIds.length > 0 ? cappedStaffIds : s.first_staff_id ? [s.first_staff_id] : undefined,
           nowGdl
         });
 
@@ -558,11 +575,13 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const shopRes = await query<{
       id: string;
+      plan_tier: string;
+      plan_expires_at: string | null;
       slot_interval_min: number;
       closed_today_override: string | null;
     }>(
       c.env.DB,
-      `SELECT id, slot_interval_min, closed_today_override FROM shops WHERE slug = ?`,
+      `SELECT id, plan_tier, plan_expires_at, slot_interval_min, closed_today_override FROM shops WHERE slug = ?`,
       [slug]
     );
     const shop = shopRes.rows[0];
@@ -571,6 +590,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     await expireStalePendingAppointments(c.env.DB, shop.id);
+
+    const planInfo = resolveEffectivePlan(shop, nowGdl.date);
 
     let durationMin = 30;
     if (q.serviceId) {
@@ -592,18 +613,21 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       if (firstSvcRes.rows[0]) durationMin = firstSvcRes.rows[0].duration_min;
     }
 
-    let staffId = q.staffId;
-    if (!staffId) {
-      const stRes = await query<{ id: string }>(
-        c.env.DB,
-        `SELECT id FROM shop_staff
-         WHERE shop_id = ? AND is_active = 1
-         ORDER BY is_owner_chair DESC, created_at ASC, id ASC
-         LIMIT 1`,
-        [shop.id]
-      );
-      staffId = stRes.rows[0]?.id;
-    }
+    const stRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM shop_staff
+       WHERE shop_id = ? AND is_active = 1
+       ORDER BY is_owner_chair DESC, created_at ASC, id ASC`,
+      [shop.id]
+    );
+    const allowedStaffIds = stRes.rows
+      .slice(0, planInfo.capabilities.maxStaff)
+      .map((r) => r.id);
+    const requestedStaffId = q.staffId?.trim();
+    const explicitStaffId =
+      requestedStaffId && allowedStaffIds.includes(requestedStaffId)
+        ? requestedStaffId
+        : undefined;
 
     const dow = getDayOfWeekFromDateStr(targetDate);
     const schedRes = await query<RawScheduleRow>(
@@ -613,17 +637,25 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       [shop.id, dow]
     );
 
-    const apptsRes = staffId
+    const apptsRes = explicitStaffId
       ? await query<BusyApptRow>(
           c.env.DB,
-          `SELECT appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+          `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
            FROM appointments
            WHERE shop_id = ? AND staff_id = ?
              AND (appointment_date = ? OR proposed_date = ?)
-             AND status IN ('PENDING', 'CONFIRMED', 'COUNTER_PROPOSED')`,
-          [shop.id, staffId, targetDate, targetDate]
+             AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`,
+          [shop.id, explicitStaffId, targetDate, targetDate]
         )
-      : { rows: [] };
+      : await query<BusyApptRow>(
+          c.env.DB,
+          `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+           FROM appointments
+           WHERE shop_id = ?
+             AND (appointment_date = ? OR proposed_date = ?)
+             AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`,
+          [shop.id, targetDate, targetDate]
+        );
 
     const result = calculateAvailableSlots({
       targetDate,
@@ -632,12 +664,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       closedTodayOverride: shop.closed_today_override,
       schedule: normalizeScheduleRow(schedRes.rows[0]),
       appointments: apptsRes.rows,
+      staffId: explicitStaffId,
+      staffIds: explicitStaffId ? undefined : allowedStaffIds,
       nowGdl
     });
 
     return c.json({
       date: targetDate,
-      staffId,
+      staffId: explicitStaffId ?? allowedStaffIds[0],
       durationMin,
       slots: result.slots,
       closedReason: result.closedReason
@@ -730,7 +764,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     const service = svcRes.rows[0];
     if (!service) return c.json({ error: 'Servicio no disponible.' }, 404);
 
-    let staffId = body.staffId?.trim();
+    const requestedStaffId = body.staffId?.trim();
     const staffListRes = await query<{ id: string }>(
       c.env.DB,
       `SELECT id FROM shop_staff WHERE shop_id = ? AND is_active = 1 ORDER BY is_owner_chair DESC, created_at ASC`,
@@ -739,9 +773,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
     const allowedStaffIds = staffListRes.rows
       .slice(0, planInfo.capabilities.maxStaff)
       .map((s) => s.id);
-    if (!staffId || !allowedStaffIds.includes(staffId)) {
-      staffId = allowedStaffIds[0];
-    }
+    const hasExplicitStaff = Boolean(requestedStaffId && allowedStaffIds.includes(requestedStaffId));
+    let staffId = hasExplicitStaff ? requestedStaffId! : allowedStaffIds[0];
     if (!staffId) return c.json({ error: 'Sin personal disponible.' }, 400);
 
     // Anti-spam: max 3 active PENDING appointments per phone
@@ -760,9 +793,19 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       );
     }
 
-    // Validate optional promotion (PRO only)
+    // Build optional reserved products map before evaluating promotions (BASIC / PRO)
+    const productQtyMap = new Map<string, number>();
+    for (const item of body.products || []) {
+      const pid = item.productId?.trim();
+      if (!pid) continue;
+      const qty = Math.max(1, Math.min(10, Math.round(Number(item.qty) || 1)));
+      productQtyMap.set(pid, (productQtyMap.get(pid) || 0) + qty);
+    }
+
+    // Validate optional promotion or auto-match eligible combo (PRO only)
     let promotionId: string | null = null;
     let promotionTitle: string | null = null;
+    let promoIncludedProductId: string | null = null;
     let basePriceMxn = Number(service.price_mxn);
     const dow = getDayOfWeekFromDateStr(date);
 
@@ -813,16 +856,65 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       }
       promotionId = promo.id;
       promotionTitle = promo.title;
+      promoIncludedProductId = promo.included_product_id || null;
       basePriceMxn = Number(promo.promo_price_mxn);
-    }
+    } else if (planInfo.capabilities.allowPromotions && productQtyMap.size > 0) {
+      const autoPromoRes = await query<{
+        id: string;
+        title: string;
+        included_product_id: string;
+        promo_price_mxn: number;
+        valid_days: string | null;
+        included_product_price: number;
+        included_product_track: number;
+        included_product_stock: number;
+      }>(
+        c.env.DB,
+        `SELECT pr.id, pr.title, pr.included_product_id, pr.promo_price_mxn, pr.valid_days,
+                p.price_mxn AS included_product_price, p.track_inventory AS included_product_track,
+                p.stock_qty AS included_product_stock
+         FROM promotions pr
+         JOIN products p ON p.id = pr.included_product_id AND p.shop_id = pr.shop_id AND p.is_active = 1
+         WHERE pr.shop_id = ? AND pr.service_id = ? AND pr.is_active = 1
+           AND pr.included_product_id IS NOT NULL
+           AND (pr.valid_until IS NULL OR pr.valid_until >= ?)`,
+        [shop.id, service.id, date]
+      );
 
-    // Validate optional reserved products (BASIC / PRO)
-    const productQtyMap = new Map<string, number>();
-    for (const item of body.products || []) {
-      const pid = item.productId?.trim();
-      if (!pid) continue;
-      const qty = Math.max(1, Math.min(10, Math.round(Number(item.qty) || 1)));
-      productQtyMap.set(pid, (productQtyMap.get(pid) || 0) + qty);
+      let bestPromo: (typeof autoPromoRes.rows)[number] | null = null;
+      let bestSavings = 0;
+      for (const pr of autoPromoRes.rows) {
+        if (!productQtyMap.has(pr.included_product_id)) continue;
+        if (pr.valid_days) {
+          const allowedDays = JSON.parse(pr.valid_days) as number[];
+          if (Array.isArray(allowedDays) && allowedDays.length > 0 && !allowedDays.includes(dow)) {
+            continue;
+          }
+        }
+        const neededQty = productQtyMap.get(pr.included_product_id) || 0;
+        if (
+          Boolean(pr.included_product_track) &&
+          Number(pr.included_product_stock) < neededQty
+        ) {
+          continue;
+        }
+        const regularCombined = Number(service.price_mxn) + Number(pr.included_product_price);
+        const savings = regularCombined - Number(pr.promo_price_mxn);
+        if (savings > bestSavings) {
+          bestSavings = savings;
+          bestPromo = pr;
+        }
+      }
+
+      if (bestPromo) {
+        promotionId = bestPromo.id;
+        promotionTitle = bestPromo.title;
+        promoIncludedProductId = bestPromo.included_product_id;
+        basePriceMxn = Number(bestPromo.promo_price_mxn);
+        const remainingQty = (productQtyMap.get(bestPromo.included_product_id) || 1) - 1;
+        if (remainingQty <= 0) productQtyMap.delete(bestPromo.included_product_id);
+        else productQtyMap.set(bestPromo.included_product_id, remainingQty);
+      }
     }
 
     const reservedProducts: Array<{ id: string; name: string; qty: number; priceMxn: number }> = [];
@@ -847,10 +939,11 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         if (!prod) {
           return c.json({ error: 'Uno de los productos elegidos ya no está disponible.' }, 404);
         }
+        const requiredStock = qty + (productId === promoIncludedProductId ? 1 : 0);
         if (
           planInfo.effectiveTier === 'PRO' &&
           Boolean(prod.track_inventory) &&
-          Number(prod.stock_qty) < qty
+          Number(prod.stock_qty) < requiredStock
         ) {
           return c.json(
             {
@@ -879,27 +972,61 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
          FROM shop_schedules WHERE shop_id = ? AND day_of_week = ? LIMIT 1`,
         [shop.id, dow]
       ),
-      query<BusyApptRow>(
-        c.env.DB,
-        `SELECT appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
-         FROM appointments
-         WHERE shop_id = ? AND staff_id = ?
-           AND (appointment_date = ? OR proposed_date = ?)
-           AND status IN ('PENDING', 'CONFIRMED', 'COUNTER_PROPOSED')`,
-        [shop.id, staffId, date, date]
-      )
+      hasExplicitStaff
+        ? query<BusyApptRow>(
+            c.env.DB,
+            `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+             FROM appointments
+             WHERE shop_id = ? AND staff_id = ?
+               AND (appointment_date = ? OR proposed_date = ?)
+               AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`,
+            [shop.id, staffId, date, date]
+          )
+        : query<BusyApptRow>(
+            c.env.DB,
+            `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+             FROM appointments
+             WHERE shop_id = ?
+               AND (appointment_date = ? OR proposed_date = ?)
+               AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`,
+            [shop.id, date, date]
+          )
     ]);
 
-    const check = calculateAvailableSlots({
-      targetDate: date,
-      durationMin: service.duration_min,
-      intervalMin: shop.slot_interval_min,
-      closedTodayOverride: shop.closed_today_override,
-      schedule: normalizeScheduleRow(schedRes.rows[0]),
-      appointments: apptsRes.rows
-    });
+    const schedule = normalizeScheduleRow(schedRes.rows[0]);
+    let chosenSlot: { startTime: string; endTime: string; label: string } | undefined;
 
-    const chosenSlot = check.slots.find((s) => s.startTime === startTime);
+    if (hasExplicitStaff) {
+      const check = calculateAvailableSlots({
+        targetDate: date,
+        durationMin: service.duration_min,
+        intervalMin: shop.slot_interval_min,
+        closedTodayOverride: shop.closed_today_override,
+        schedule,
+        appointments: apptsRes.rows,
+        staffId
+      });
+      chosenSlot = check.slots.find((s) => s.startTime === startTime);
+    } else {
+      for (const candId of allowedStaffIds) {
+        const check = calculateAvailableSlots({
+          targetDate: date,
+          durationMin: service.duration_min,
+          intervalMin: shop.slot_interval_min,
+          closedTodayOverride: shop.closed_today_override,
+          schedule,
+          appointments: apptsRes.rows,
+          staffId: candId
+        });
+        const match = check.slots.find((s) => s.startTime === startTime);
+        if (match) {
+          staffId = candId;
+          chosenSlot = match;
+          break;
+        }
+      }
+    }
+
     if (!chosenSlot) {
       return c.json(
         {
