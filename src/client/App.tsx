@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
+import { ExternalLink, LogOut, Menu, Power, Settings } from 'lucide-react';
 import { HomeSearchPage } from './pages/HomeSearchPage.js';
 import { ShopProfilePage } from './pages/ShopProfilePage.js';
 import { AppointmentTrackPage } from './pages/AppointmentTrackPage.js';
@@ -12,11 +13,15 @@ import { AdminPanelPage } from './pages/AdminPanelPage.js';
 import { LegalPage } from './pages/LegalPage.js';
 import { registerKorteaServiceWorker } from './pwa.js';
 import {
+  apiRequest,
+  clearAllSessions,
   clientApiRequest,
   formatDateFriendly,
   formatTime12,
   getActiveSessionRole,
+  getAuthToken,
   getClientToken,
+  setAuthToken,
   setClientToken,
   type SessionRole
 } from './api.js';
@@ -30,6 +35,24 @@ interface ClientAlert {
   proposedStartTime: string | null;
   shopName: string;
   serviceName: string;
+}
+
+interface OwnerShopSummary {
+  id: string;
+  slug: string;
+  name: string;
+  isClosedRestOfToday: boolean;
+  logoUrl?: string | null;
+}
+
+function getShopInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w && w !== '&' && w.toLowerCase() !== 'de' && w.toLowerCase() !== 'la');
+  if (words.length === 0) return 'K';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
 function ClientAlertBanner({
@@ -111,22 +134,69 @@ function navLinkClass(active: boolean): string {
 
 function AppHeader({
   sessionRole,
-  alertsCount
+  alertsCount,
+  ownerShop,
+  ownerToggleBusy,
+  onToggleCloseToday,
+  onOwnerLogout
 }: {
   sessionRole: SessionRole;
   alertsCount: number;
+  ownerShop: OwnerShopSummary | null;
+  ownerToggleBusy: boolean;
+  onToggleCloseToday: () => Promise<void>;
+  onOwnerLogout: () => void;
 }) {
   const { pathname } = useLocation();
+  const [ownerMenuOpen, setOwnerMenuOpen] = useState(false);
+  const ownerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setOwnerMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (sessionRole !== 'owner') {
+      setOwnerMenuOpen(false);
+    }
+  }, [sessionRole]);
+
+  useEffect(() => {
+    if (!ownerMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent | TouchEvent) => {
+      const target = ev.target as Node | null;
+      if (ownerMenuRef.current && target && !ownerMenuRef.current.contains(target)) {
+        setOwnerMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setOwnerMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ownerMenuOpen]);
+
   const isExplorarActive = pathname === '/';
-  const isClientAuthActive = pathname === '/cliente';
+  const isClientAuthActive = pathname === '/cliente' || pathname === '/mis-citas';
   const isBusinessAuthActive = pathname === '/acceso' || pathname === '/registro';
   const isMisCitasActive = pathname === '/mis-citas' || pathname.startsWith('/c/');
-  const isPanelActive = pathname === '/panel' || pathname.startsWith('/panel/');
+  const isPanelActive =
+    pathname === '/panel' || pathname === '/panel/ajustes' || pathname.startsWith('/panel/');
   const isSillaActive = pathname === '/silla' || pathname.startsWith('/silla/');
   const isAdminActive = pathname === '/admin' || pathname.startsWith('/admin/');
 
   return (
-    <header className="sticky top-0 z-30 bg-[#0B0B0D]/85 backdrop-blur-md border-b border-white/[0.08] h-16">
+    <header
+      className={`sticky top-0 ${
+        ownerMenuOpen ? 'z-[70]' : 'z-30'
+      } bg-[#0B0B0D]/85 backdrop-blur-md border-b border-white/[0.08] h-16`}
+    >
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-2 sm:gap-4">
         <Link
           to="/"
@@ -140,7 +210,7 @@ function AppHeader({
           </span>
         </Link>
 
-        <nav className="flex items-center gap-2 sm:gap-5 shrink-0">
+        <nav className="flex items-center gap-1.5 sm:gap-5 shrink-0">
           <Link
             to="/"
             aria-current={isExplorarActive ? 'page' : undefined}
@@ -152,7 +222,7 @@ function AppHeader({
           {sessionRole === 'visitor' && (
             <>
               <Link
-                to="/cliente"
+                to="/mis-citas"
                 aria-current={isClientAuthActive ? 'page' : undefined}
                 className={navLinkClass(isClientAuthActive)}
               >
@@ -161,7 +231,7 @@ function AppHeader({
               <Link
                 to="/acceso"
                 aria-current={isBusinessAuthActive ? 'page' : undefined}
-                className="inline-flex items-center justify-center whitespace-nowrap px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-semibold tracking-tight transition shrink-0"
+                className="inline-flex items-center justify-center whitespace-nowrap px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-semibold tracking-tight transition shrink-0"
               >
                 Soy barbería
               </Link>
@@ -184,13 +254,141 @@ function AppHeader({
           )}
 
           {sessionRole === 'owner' && (
-            <Link
-              to="/panel"
-              aria-current={isPanelActive ? 'page' : undefined}
-              className={navLinkClass(isPanelActive)}
-            >
-              Mi Panel
-            </Link>
+            <>
+              <Link
+                to="/panel"
+                aria-current={isPanelActive ? 'page' : undefined}
+                className={navLinkClass(isPanelActive)}
+              >
+                Mi Panel
+              </Link>
+
+              <div ref={ownerMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-label="Menú de la barbería"
+                  aria-expanded={ownerMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setOwnerMenuOpen((v) => !v)}
+                  className="h-9 sm:h-10 pl-1.5 pr-2.5 sm:pl-2 sm:pr-3 rounded-full bg-[#141417] border border-white/[0.12] hover:border-white/[0.25] text-[#FAFAFA] inline-flex items-center gap-1.5 transition relative shrink-0"
+                >
+                  {ownerShop?.logoUrl ? (
+                    <img
+                      src={ownerShop.logoUrl}
+                      alt={ownerShop.name}
+                      className="w-6 h-6 rounded-full object-cover border border-white/[0.12] shrink-0"
+                    />
+                  ) : (
+                    <span className="w-6 h-6 rounded-full bg-[#1C1C21] border border-white/[0.12] text-[10px] font-bold text-[#FAFAFA] inline-flex items-center justify-center shrink-0">
+                      {getShopInitials(ownerShop?.name || 'Kortea')}
+                    </span>
+                  )}
+                  <Menu className="w-4 h-4 text-[#FAFAFA] shrink-0" />
+                  {ownerShop?.isClosedRestOfToday && (
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B0B0D] absolute -top-0.5 -right-0.5"
+                    />
+                  )}
+                </button>
+
+                {ownerMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-64 z-[70] rounded-2xl bg-[#141417] border border-white/[0.12] shadow-2xl p-1.5"
+                  >
+                    <div className="px-3 py-2.5 border-b border-white/[0.08] mb-1">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-sm font-bold text-[#FAFAFA] truncate">
+                          {ownerShop?.name || 'Mi barbería'}
+                        </span>
+                        {ownerShop?.isClosedRestOfToday && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-950/70 border border-red-700/60 text-red-300 shrink-0">
+                            Cerrado hoy
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {ownerShop?.slug ? (
+                      <a
+                        href={`/${ownerShop.slug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        role="menuitem"
+                        onClick={() => setOwnerMenuOpen(false)}
+                        className="min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium text-[#FAFAFA] hover:bg-white/[0.06] transition"
+                      >
+                        <ExternalLink className="w-4 h-4 text-[#9A9AA3] shrink-0" />
+                        <span>Ver mi página</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled
+                        className="min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium text-[#9A9AA3]/60 cursor-not-allowed"
+                      >
+                        <ExternalLink className="w-4 h-4 shrink-0" />
+                        <span>Ver mi página</span>
+                      </button>
+                    )}
+
+                    <Link
+                      to="/panel/ajustes"
+                      role="menuitem"
+                      onClick={() => setOwnerMenuOpen(false)}
+                      className={`min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium transition ${
+                        pathname === '/panel/ajustes'
+                          ? 'bg-[#1C1C21] text-[#FFFFFF] font-semibold'
+                          : 'text-[#FAFAFA] hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <Settings className="w-4 h-4 text-[#9A9AA3] shrink-0" />
+                      <span>Ajustes</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={ownerToggleBusy || !ownerShop}
+                      onClick={() => {
+                        void onToggleCloseToday().finally(() => setOwnerMenuOpen(false));
+                      }}
+                      className={`min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm text-left transition disabled:opacity-50 ${
+                        ownerShop?.isClosedRestOfToday
+                          ? 'bg-red-950/60 text-red-200 hover:bg-red-950 font-semibold'
+                          : 'text-[#FAFAFA] font-medium hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <Power className="w-4 h-4 shrink-0" />
+                      <span>
+                        {ownerToggleBusy
+                          ? 'Actualizando...'
+                          : ownerShop?.isClosedRestOfToday
+                            ? 'Reabrir hoy'
+                            : 'Cerrar por hoy'}
+                      </span>
+                    </button>
+
+                    <div className="my-1.5 border-t border-white/[0.08]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOwnerMenuOpen(false);
+                        onOwnerLogout();
+                      }}
+                      className="min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm font-medium text-left text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition"
+                    >
+                      <LogOut className="w-4 h-4 shrink-0" />
+                      <span>Cerrar sesión</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
           {sessionRole === 'staff' && (
@@ -219,6 +417,7 @@ function AppHeader({
 }
 
 function AppShell() {
+  const navigate = useNavigate();
   const { pathname } = useLocation();
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
@@ -228,6 +427,8 @@ function AppShell() {
   );
   const [alerts, setAlerts] = useState<ClientAlert[]>([]);
   const [hasActiveAppointments, setHasActiveAppointments] = useState(false);
+  const [ownerShop, setOwnerShop] = useState<OwnerShopSummary | null>(null);
+  const [ownerToggleBusy, setOwnerToggleBusy] = useState(false);
 
   useEffect(() => {
     const isProd = (import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD;
@@ -260,6 +461,69 @@ function AppShell() {
     }
   }, []);
 
+  const fetchOwnerShop = useCallback(async () => {
+    const tokenAtStart = getAuthToken();
+    if (!tokenAtStart) {
+      setOwnerShop(null);
+      return;
+    }
+
+    try {
+      const res = await apiRequest<{ shop: OwnerShopSummary }>(
+        '/api/panel/overview',
+        {},
+        'owner'
+      );
+      if (getAuthToken() !== tokenAtStart) return;
+      setOwnerShop({
+        id: res.shop.id,
+        slug: res.shop.slug,
+        name: res.shop.name,
+        isClosedRestOfToday: Boolean(res.shop.isClosedRestOfToday),
+        logoUrl: res.shop.logoUrl || null
+      });
+    } catch (err) {
+      if (getAuthToken() !== tokenAtStart) return;
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('sesión') || msg.includes('401')) {
+        setAuthToken(null);
+        setOwnerShop(null);
+      }
+    }
+  }, []);
+
+  const handleToggleCloseToday = useCallback(async () => {
+    if (!getAuthToken()) return;
+    setOwnerToggleBusy(true);
+    try {
+      const res = await apiRequest<{ isClosedRestOfToday: boolean }>(
+        '/api/panel/toggle-close-today',
+        { method: 'POST' },
+        'owner'
+      );
+      setOwnerShop((prev) =>
+        prev ? { ...prev, isClosedRestOfToday: res.isClosedRestOfToday } : prev
+      );
+      window.dispatchEvent(
+        new CustomEvent('kortea-shop-updated', {
+          detail: { isClosedRestOfToday: res.isClosedRestOfToday, source: 'header' }
+        })
+      );
+    } catch {
+      // ignore cleanly
+    } finally {
+      setOwnerToggleBusy(false);
+    }
+  }, []);
+
+  const handleOwnerLogout = useCallback(() => {
+    clearAllSessions();
+    setOwnerShop(null);
+    if (pathnameRef.current === '/panel' || pathnameRef.current.startsWith('/panel/')) {
+      navigate('/');
+    }
+  }, [navigate]);
+
   useEffect(() => {
     setSessionRole(getActiveSessionRole(pathname));
   }, [pathname]);
@@ -274,22 +538,35 @@ function AppShell() {
         setAlerts([]);
         setHasActiveAppointments(false);
       }
+      if (nextRole === 'owner') {
+        void fetchOwnerShop();
+      } else {
+        setOwnerShop(null);
+      }
     };
     const onAppointmentSync = () => {
       if (getActiveSessionRole(pathnameRef.current) === 'client') {
         void fetchClientAlerts();
       }
     };
+    const onShopUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source !== 'header' && getActiveSessionRole(pathnameRef.current) === 'owner') {
+        void fetchOwnerShop();
+      }
+    };
 
     window.addEventListener('kortea-auth-change', onAuthSync);
     window.addEventListener('storage', onAuthSync);
     window.addEventListener('kortea-appointment-change', onAppointmentSync);
+    window.addEventListener('kortea-shop-updated', onShopUpdated);
     return () => {
       window.removeEventListener('kortea-auth-change', onAuthSync);
       window.removeEventListener('storage', onAuthSync);
       window.removeEventListener('kortea-appointment-change', onAppointmentSync);
+      window.removeEventListener('kortea-shop-updated', onShopUpdated);
     };
-  }, [fetchClientAlerts]);
+  }, [fetchClientAlerts, fetchOwnerShop]);
 
   useEffect(() => {
     if (sessionRole === 'client') {
@@ -298,7 +575,12 @@ function AppShell() {
       setAlerts([]);
       setHasActiveAppointments(false);
     }
-  }, [sessionRole, fetchClientAlerts]);
+    if (sessionRole === 'owner') {
+      void fetchOwnerShop();
+    } else {
+      setOwnerShop(null);
+    }
+  }, [sessionRole, fetchClientAlerts, fetchOwnerShop]);
 
   useEffect(() => {
     if (sessionRole !== 'client' || !hasActiveAppointments) {
@@ -344,6 +626,10 @@ function AppShell() {
       <AppHeader
         sessionRole={sessionRole}
         alertsCount={sessionRole === 'client' ? alerts.length : 0}
+        ownerShop={ownerShop}
+        ownerToggleBusy={ownerToggleBusy}
+        onToggleCloseToday={handleToggleCloseToday}
+        onOwnerLogout={handleOwnerLogout}
       />
 
       {/* Live Notification Banner for Logged-in Client (hidden on /panel) */}
@@ -358,6 +644,7 @@ function AppShell() {
           <Route path="/acceso" element={<AuthPage mode="login" />} />
           <Route path="/registro" element={<AuthPage mode="register" />} />
           <Route path="/panel" element={<OwnerPanelPage />} />
+          <Route path="/panel/ajustes" element={<OwnerPanelPage />} />
           <Route path="/silla" element={<StaffChairPage />} />
           <Route path="/admin" element={<AdminPanelPage />} />
           <Route path="/c/:id" element={<AppointmentTrackPage />} />

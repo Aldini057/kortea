@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowLeft,
   Bell,
   BellOff,
   Calendar,
@@ -12,26 +13,21 @@ import {
   Crosshair,
   Crown,
   Download,
-  ExternalLink,
   Eye,
   EyeOff,
   FileText,
   Lock,
-  LogOut,
   MapPin,
   Megaphone,
   MessageCircle,
   Minus,
-  MoreVertical,
   Pencil,
   Plus,
-  Power,
   Printer,
   QrCode,
   RotateCcw,
   Scissors,
   Send,
-  Settings,
   ShoppingBag,
   Sparkles,
   Trash2,
@@ -40,7 +36,7 @@ import {
   Wallet,
   X
 } from 'lucide-react';
-import { apiRequest, clearAllSessions, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
+import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
 import { uploadCompressedImage } from '../imageCompress.js';
 import {
   getActivePushEndpoint,
@@ -338,19 +334,29 @@ function formatCashDateMx(dateStr: string): string {
 
 export function OwnerPanelPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isSettingsRoute = location.pathname === '/panel/ajustes';
   const agendaDateInputRef = useRef<HTMLInputElement | null>(null);
-  const [tab, setTab] = useState<'AGENDA' | 'CASH' | 'STORE' | 'SETTINGS'>('AGENDA');
+  const [tab, setTab] = useState<'AGENDA' | 'CASH' | 'STORE'>('AGENDA');
   const [settingsTab, setSettingsTab] = useState<'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR'>(
     'SERVICES'
   );
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [cashSummaryOpen, setCashSummaryOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
 
   function openSettings(sub: 'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR') {
     setSettingsTab(sub);
-    setTab('SETTINGS');
+    navigate('/panel/ajustes', { state: { settingsTab: sub } });
   }
+
+  useEffect(() => {
+    const navState = location.state as {
+      settingsTab?: 'SERVICES' | 'TEAM' | 'SCHEDULES' | 'QR';
+    } | null;
+    if (isSettingsRoute && navState?.settingsTab) {
+      setSettingsTab(navState.settingsTab);
+    }
+  }, [isSettingsRoute, location.state]);
   const [selectedDate, setSelectedDate] = useState('');
   const [cashPeriod, setCashPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
 
@@ -579,6 +585,26 @@ export function OwnerPanelPage() {
     void loadAll();
   }, []);
 
+  const loadAllRef = useRef(loadAll);
+  loadAllRef.current = loadAll;
+
+  useEffect(() => {
+    const onShopUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ isClosedRestOfToday?: boolean; source?: string }>).detail;
+      if (detail?.source === 'panel') return;
+      if (typeof detail?.isClosedRestOfToday === 'boolean') {
+        setMsg(
+          detail.isClosedRestOfToday
+            ? 'Agenda cerrada por el resto de hoy. Mañana abre normal.'
+            : 'Reabriste tu agenda para hoy.'
+        );
+      }
+      void loadAllRef.current();
+    };
+    window.addEventListener('kortea-shop-updated', onShopUpdated);
+    return () => window.removeEventListener('kortea-shop-updated', onShopUpdated);
+  }, []);
+
   useEffect(() => {
     const targetUrl = overview?.qr.qrTargetUrl;
     if (!targetUrl) {
@@ -662,24 +688,6 @@ export function OwnerPanelPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al cobrar la cita.');
-    }
-  }
-
-  async function toggleCloseToday() {
-    try {
-      const res = await apiRequest<{ isClosedRestOfToday: boolean }>(
-        '/api/panel/toggle-close-today',
-        { method: 'POST' },
-        true
-      );
-      setMsg(
-        res.isClosedRestOfToday
-          ? 'Agenda cerrada por el resto de hoy. Mañana abre normal.'
-          : 'Reabriste tu agenda para hoy.'
-      );
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cambiar el estado.');
     }
   }
 
@@ -1391,6 +1399,9 @@ export function OwnerPanelPage() {
       );
       setMsg('Perfil y preferencias actualizadas.');
       await loadAll();
+      window.dispatchEvent(
+        new CustomEvent('kortea-shop-updated', { detail: { source: 'panel' } })
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo actualizar.');
     }
@@ -1625,11 +1636,6 @@ export function OwnerPanelPage() {
     }
   }
 
-  function logout() {
-    clearAllSessions();
-    navigate('/');
-  }
-
   if (loading || !overview) {
     return (
       <div className="py-12 text-center text-sm text-[#A1A1AA]">
@@ -1639,6 +1645,8 @@ export function OwnerPanelPage() {
   }
 
   const caps = overview.shop.capabilities;
+  const activeOpTab: 'AGENDA' | 'CASH' | 'STORE' =
+    tab === 'CASH' || tab === 'STORE' ? tab : 'AGENDA';
   const activeProducts = products.filter((p) => p.isActive);
   const activePromotions = promotions.filter(
     (pr) => pr.isActive && (!pr.validUntil || pr.validUntil >= overview.todayGdl)
@@ -1648,86 +1656,6 @@ export function OwnerPanelPage() {
 
   return (
     <div className="space-y-5">
-      {/* Clean Owner Header + Compact Action Menu */}
-      <div className="bg-[#141417] border border-white/[0.08] rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#FAFAFA] truncate">
-              {overview.shop.name}
-            </h1>
-            {overview.shop.isClosedRestOfToday && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-950/70 border border-red-700/60 text-red-300 shrink-0">
-                Cerrado hoy
-              </span>
-            )}
-          </div>
-          <Link
-            to={`/${overview.shop.slug}`}
-            className="inline-flex items-center gap-1 mt-0.5 text-xs font-medium text-[#9A9AA3] hover:text-[#FFFFFF] transition"
-          >
-            Ver página <ExternalLink className="w-3 h-3" />
-          </Link>
-        </div>
-
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            aria-label="Opciones del negocio"
-            aria-expanded={headerMenuOpen}
-            onClick={() => setHeaderMenuOpen((v) => !v)}
-            className="min-w-[44px] min-h-[44px] rounded-full bg-[#0B0B0D] border border-white/[0.12] hover:border-white/[0.25] text-[#FAFAFA] inline-flex items-center justify-center relative transition"
-          >
-            <MoreVertical className="w-5 h-5" />
-            {overview.shop.isClosedRestOfToday && (
-              <span
-                aria-hidden="true"
-                className="w-2 h-2 rounded-full bg-red-500 absolute top-2 right-2"
-              />
-            )}
-          </button>
-
-          {headerMenuOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-30"
-                onClick={() => setHeaderMenuOpen(false)}
-              />
-              <div className="absolute right-0 mt-2 w-60 z-40 rounded-2xl bg-[#141417] border border-white/[0.12] shadow-2xl p-1.5 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    void toggleCloseToday();
-                  }}
-                  className={`min-h-[48px] w-full px-3.5 rounded-xl flex items-center gap-2.5 text-sm font-semibold text-left transition ${
-                    overview.shop.isClosedRestOfToday
-                      ? 'bg-red-950/60 text-red-200 hover:bg-red-950'
-                      : 'text-[#FAFAFA] hover:bg-white/[0.06]'
-                  }`}
-                >
-                  <Power className="w-4 h-4 shrink-0" />
-                  <span>
-                    {overview.shop.isClosedRestOfToday
-                      ? 'Reabrir agenda hoy'
-                      : 'Cerrar resto de hoy'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    logout();
-                  }}
-                  className="min-h-[48px] w-full px-3.5 rounded-xl flex items-center gap-2.5 text-sm font-semibold text-left text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition"
-                >
-                  <LogOut className="w-4 h-4 shrink-0" />
-                  <span>Salir</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
 
       {/* Billing Grace / Expiry Notice */}
       {(overview.shop.inGracePeriod || overview.shop.isExpiredDowngrade) && (
@@ -1822,58 +1750,72 @@ export function OwnerPanelPage() {
         </div>
       )}
 
-      {/* Main Navigation — 4 Primary Tabs */}
-      <nav
-        aria-label="Navegación principal del panel"
-        className="grid grid-cols-4 gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-[#141417] border border-white/[0.08]"
-      >
-        {(
-          [
-            {
-              id: 'AGENDA' as const,
-              label: 'Agenda',
-              icon: Calendar,
-              badge:
-                overview.pendingAppointments.length > 0
-                  ? overview.pendingAppointments.length
-                  : null
-            },
-            { id: 'CASH' as const, label: 'Caja', icon: Wallet, badge: null },
-            { id: 'STORE' as const, label: 'Tienda', icon: ShoppingBag, badge: null },
-            { id: 'SETTINGS' as const, label: 'Ajustes', icon: Settings, badge: null }
-          ] as const
-        ).map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`min-h-[48px] px-2 sm:px-4 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-xs sm:text-sm font-semibold transition relative ${
-                active
-                  ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
-                  : 'text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.04]'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{t.label}</span>
-              {t.badge !== null && (
-                <span
-                  className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center sm:static absolute top-1 right-1.5 ${
-                    active ? 'bg-[#0B0B0D] text-[#FFFFFF]' : 'bg-[#FFFFFF] text-[#0B0B0D]'
-                  }`}
-                >
-                  {t.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Main Navigation — 3 Primary Tabs on /panel, compact back header on /panel/ajustes */}
+      {isSettingsRoute ? (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-1">
+          <Link
+            to="/panel"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition w-fit"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Volver a Mi Panel</span>
+          </Link>
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#FAFAFA] truncate">
+            Ajustes
+          </h1>
+        </div>
+      ) : (
+        <nav
+          aria-label="Navegación principal del panel"
+          className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-[#141417] border border-white/[0.08]"
+        >
+          {(
+            [
+              {
+                id: 'AGENDA' as const,
+                label: 'Agenda',
+                icon: Calendar,
+                badge:
+                  overview.pendingAppointments.length > 0
+                    ? overview.pendingAppointments.length
+                    : null
+              },
+              { id: 'CASH' as const, label: 'Caja', icon: Wallet, badge: null },
+              { id: 'STORE' as const, label: 'Tienda', icon: ShoppingBag, badge: null }
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = activeOpTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`min-h-[48px] px-2 sm:px-4 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-xs sm:text-sm font-semibold transition relative ${
+                  active
+                    ? 'bg-[#FFFFFF] text-[#0B0B0D] font-bold shadow-sm'
+                    : 'text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.04]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{t.label}</span>
+                {t.badge !== null && (
+                  <span
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center sm:static absolute top-1 right-1.5 ${
+                      active ? 'bg-[#0B0B0D] text-[#FFFFFF]' : 'bg-[#FFFFFF] text-[#0B0B0D]'
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* TAB 1: AGENDA & APPROVALS */}
-      {tab === 'AGENDA' && (
+      {!isSettingsRoute && activeOpTab === 'AGENDA' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="min-w-0">
@@ -2457,7 +2399,7 @@ export function OwnerPanelPage() {
       )}
 
       {/* TAB 2: CASH REGISTER — Inverted "Cobro Rápido" on top + collapsible "Resumen y cierre" */}
-      {tab === 'CASH' && cashSummary && (
+      {!isSettingsRoute && activeOpTab === 'CASH' && cashSummary && (
         <div className="space-y-4">
           {/* BLOCK 1 (TOP): Cobro Rápido in 2 taps */}
           <form
@@ -3257,7 +3199,7 @@ export function OwnerPanelPage() {
       )}
 
       {/* TAB 3: MI TIENDA (Productos + Stock + Promociones) */}
-      {tab === 'STORE' && (
+      {!isSettingsRoute && activeOpTab === 'STORE' && (
         <div className="space-y-5">
           {caps.maxProducts <= 0 ? (
             <div className="bg-[#141417] border border-white/[0.08] rounded-2xl p-6 text-center space-y-3">
@@ -3736,7 +3678,7 @@ export function OwnerPanelPage() {
       )}
 
       {/* TAB 4: AJUSTES (Sub-tabs: Servicios, Equipo y Plan, Horarios, Perfil y QR) */}
-      {tab === 'SETTINGS' && (
+      {isSettingsRoute && (
         <div className="space-y-4">
           <div
             role="tablist"
