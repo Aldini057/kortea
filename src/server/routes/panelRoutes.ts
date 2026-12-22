@@ -35,6 +35,15 @@ function normalizePhone10(raw: string): string {
 
 const VALID_GALLERY_URL_RE = /^\/(?:api\/media|demo)\/[a-zA-Z0-9_./-]+$/;
 
+function sanitizeLogoUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('..') || trimmed.length > 240 || !VALID_GALLERY_URL_RE.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 function parseGalleryUrls(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
@@ -88,6 +97,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       loyalty_enabled: number;
       loyalty_reward_text: string | null;
       gallery_urls: string | null;
+      logo_url: string | null;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const shop = shopRes.rows[0];
@@ -362,7 +372,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         longitude:
           shop.longitude !== null && shop.longitude !== undefined ? Number(shop.longitude) : null,
         dailyGoalMxn: Number(shop.daily_goal_mxn || 1500),
-        galleryUrls: parseGalleryUrls(shop.gallery_urls)
+        galleryUrls: parseGalleryUrls(shop.gallery_urls),
+        logoUrl: sanitizeLogoUrl(shop.logo_url)
       },
       adBanner,
       qr: {
@@ -601,6 +612,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       longitude: number | null;
       daily_goal_mxn: number | null;
       gallery_urls: string | null;
+      logo_url: string | null;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const current = currentRes.rows[0];
@@ -627,7 +639,27 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       longitude?: number | null;
       dailyGoalMxn?: number;
       galleryUrls?: unknown;
+      logoUrl?: string | null;
     };
+
+    let nextLogoUrl = sanitizeLogoUrl(current.logo_url);
+    if (body.logoUrl !== undefined) {
+      if (body.logoUrl === null || (typeof body.logoUrl === 'string' && body.logoUrl.trim() === '')) {
+        nextLogoUrl = null;
+      } else if (
+        typeof body.logoUrl !== 'string' ||
+        body.logoUrl.trim().includes('..') ||
+        body.logoUrl.trim().length > 240 ||
+        !VALID_GALLERY_URL_RE.test(body.logoUrl.trim())
+      ) {
+        return c.json(
+          { error: 'La URL del logo no es válida (/api/media/... o /demo/...).' },
+          400
+        );
+      } else {
+        nextLogoUrl = body.logoUrl.trim();
+      }
+    }
 
     let nextGalleryUrls = parseGalleryUrls(current.gallery_urls);
     if (body.galleryUrls !== undefined) {
@@ -746,7 +778,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            address_line = ?, maps_url = ?, phone_whatsapp = ?, description = ?,
            slot_interval_min = ?, loyalty_enabled = ?,
            loyalty_target_visits = ?, loyalty_reward_text = ?,
-           latitude = ?, longitude = ?, daily_goal_mxn = ?, gallery_urls = ?
+           latitude = ?, longitude = ?, daily_goal_mxn = ?, gallery_urls = ?, logo_url = ?
        WHERE id = ?`,
       [
         name,
@@ -765,6 +797,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         nextLng,
         dailyGoalMxn,
         JSON.stringify(nextGalleryUrls),
+        nextLogoUrl,
         auth.shopId
       ]
     );
@@ -774,7 +807,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       latitude: nextLat,
       longitude: nextLng,
       dailyGoalMxn,
-      galleryUrls: nextGalleryUrls
+      galleryUrls: nextGalleryUrls,
+      logoUrl: nextLogoUrl
     });
   });
 

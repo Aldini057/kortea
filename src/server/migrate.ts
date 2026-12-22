@@ -57,6 +57,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         loyalty_enabled INTEGER NOT NULL DEFAULT 0,
         loyalty_reward_text TEXT NOT NULL DEFAULT '10° corte gratis',
         gallery_urls TEXT NOT NULL DEFAULT '[]',
+        logo_url TEXT,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -319,6 +320,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     'gallery_urls',
     "gallery_urls TEXT NOT NULL DEFAULT '[]'"
   );
+  await ensureColumn('shops', 'logo_url', 'logo_url TEXT');
 
   // Pre-seed QR codes 001..020
   const qrStatements: Array<{ sql: string; params: unknown[] }> = [];
@@ -432,6 +434,16 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
        AND (gallery_urls IS NULL OR gallery_urls = '' OR gallery_urls = '[]')`
   );
 
+  // Ensure demo shops have static square .webp logos
+  await batch(db, [
+    {
+      sql: `UPDATE shops SET logo_url = '/demo/logo-imperial.webp' WHERE slug = 'barberia-imperial' AND (logo_url IS NULL OR logo_url = '')`
+    },
+    {
+      sql: `UPDATE shops SET logo_url = '/demo/logo-providencia.webp' WHERE slug = 'studio-providencia' AND (logo_url IS NULL OR logo_url = '')`
+    }
+  ]);
+
   const existingShops = await query<{ count: number }>(
     db,
     `SELECT COUNT(*) AS count FROM shops`
@@ -469,8 +481,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       params: [owner1Id, 'Carlos Mendoza', '3314001122', 'demo@kortea.mx', demoHash]
     },
     {
-      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min, gallery_urls)
-            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, 20.6748, -103.3694, 1500, ?, ?, 30, ?)`,
+      sql: `INSERT OR IGNORE INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min, gallery_urls, logo_url)
+            VALUES (?, ?, ?, ?, 'BARBERSHOP', 'PRO', '2027-12-31', 1, ?, ?, ?, ?, 20.6748, -103.3694, 1500, ?, ?, 30, ?, '/demo/logo-imperial.webp')`,
       params: [
         shop1Id,
         owner1Id,
@@ -549,8 +561,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
       params: [owner2Id, 'Valeria Navarro', '3319882233', 'estetica@kortea.mx', demoHash]
     },
     {
-      sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min)
-            VALUES (?, ?, ?, ?, 'SALON', 'FREE', 0, ?, ?, ?, ?, 20.7024, -103.3768, 1800, ?, ?, 30)`,
+      sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, is_verified, municipality, neighborhood, address_line, maps_url, latitude, longitude, daily_goal_mxn, phone_whatsapp, description, slot_interval_min, logo_url)
+            VALUES (?, ?, ?, ?, 'SALON', 'FREE', 0, ?, ?, ?, ?, 20.7024, -103.3768, 1800, ?, ?, 30, '/demo/logo-providencia.webp')`,
       params: [
         shop2Id,
         owner2Id,

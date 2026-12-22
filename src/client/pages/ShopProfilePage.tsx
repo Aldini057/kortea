@@ -44,6 +44,7 @@ interface ShopDetail {
   isClosedRestOfToday: boolean;
   closedTodayOverride?: string | null;
   galleryUrls?: string[];
+  logoUrl?: string | null;
 }
 
 interface ServiceItem {
@@ -125,6 +126,16 @@ const PRODUCT_CAT_LABELS: Record<string, string> = {
   SKINCARE: 'Facial',
   OTHER: 'Otro'
 };
+
+function getShopInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w && w !== '&' && w.toLowerCase() !== 'de' && w.toLowerCase() !== 'la');
+  if (words.length === 0) return 'K';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
 
 function getDayOfWeekUtc(dateStr: string): number {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -390,7 +401,7 @@ export function ShopProfilePage() {
 
   if (loading) {
     return (
-      <div className="py-12 text-center text-sm text-stone-500">
+      <div className="py-12 text-center text-sm text-[#c3baad]">
         Cargando horarios disponibles...
       </div>
     );
@@ -398,14 +409,14 @@ export function ShopProfilePage() {
 
   if (!shop) {
     return (
-      <div className="max-w-md mx-auto bg-white border border-stone-200 rounded-2xl p-6 text-center space-y-3">
-        <div className="font-bold text-lg text-stone-900">Negocio no encontrado</div>
-        <p className="text-sm text-stone-500">
+      <div className="max-w-md mx-auto bg-[#1B1916] border border-[#504d46] rounded-2xl p-6 text-center space-y-3">
+        <div className="font-bold text-lg text-[#F5F2ED]">Negocio no encontrado</div>
+        <p className="text-sm text-[#c3baad]">
           {error || 'Revisa el enlace o busca otra barbería en Guadalajara.'}
         </p>
         <Link
           to="/"
-          className="inline-block px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold"
+          className="inline-block px-4 py-2 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-sm font-semibold transition"
         >
           Ir al buscador
         </Link>
@@ -419,64 +430,83 @@ export function ShopProfilePage() {
     <div className="max-w-3xl mx-auto space-y-5" data-shop-theme={shop.category}>
       <Link
         to="/"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED]"
       >
         <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
       </Link>
 
       {/* Shop Header */}
       <div
-        className="rounded-2xl p-5 sm:p-6 shadow-md space-y-3 border border-stone-800/40"
+        className="rounded-2xl p-5 sm:p-6 shadow-md space-y-3 border border-[#504d46]"
         style={{
           backgroundColor: 'var(--kortea-hero-bg)',
-          color: '#FAF8F5'
+          color: '#F5F2ED'
         }}
       >
         <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full"
-                style={{
-                  backgroundColor: 'var(--kortea-accent-soft)',
-                  color: 'var(--kortea-accent-ink)'
-                }}
+          <div className="flex items-start gap-3.5 min-w-0">
+            {shop.logoUrl ? (
+              <img
+                src={shop.logoUrl}
+                alt={`Logo de ${shop.name}`}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 border border-[#504d46]/60 bg-[#121310]"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl shrink-0 border border-[#504d46]/60 bg-[#484036] text-[#F5F2ED] font-display font-extrabold text-lg sm:text-xl flex items-center justify-center tracking-wide"
               >
-                {CATEGORY_LABELS[shop.category] || 'Barbería'}
-              </span>
-              {shop.isVerified && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
-                </span>
-              )}
-              {shop.planTier === 'PRO' && (
+                {getShopInitials(shop.name)}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span
-                  className="text-[11px] font-bold px-2 py-0.5 rounded-full text-white"
-                  style={{ backgroundColor: 'var(--kortea-accent)' }}
+                  className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full"
+                  style={{
+                    backgroundColor: 'var(--kortea-accent-soft)',
+                    color: 'var(--kortea-accent-ink)'
+                  }}
                 >
-                  PRO
+                  {CATEGORY_LABELS[shop.category] || 'Barbería'}
                 </span>
-              )}
+                {shop.isVerified && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 px-2 py-0.5 rounded-full">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
+                  </span>
+                )}
+                {shop.planTier === 'PRO' && (
+                  <span
+                    className="text-[11px] font-bold px-2 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'var(--kortea-accent)',
+                      color: 'var(--kortea-cta-text)'
+                    }}
+                  >
+                    PRO
+                  </span>
+                )}
+              </div>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F5F2ED] mt-2">
+                {shop.name}
+              </h1>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#FAF8F5] mt-2">
-              {shop.name}
-            </h1>
           </div>
 
           <span
             className={`text-xs font-semibold px-3 py-1 rounded-full border ${
               shop.isClosedRestOfToday
-                ? 'bg-red-500/20 text-red-200 border-red-400/30'
-                : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
+                ? 'bg-red-950/70 text-red-300 border-red-700/60'
+                : 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
             }`}
           >
             {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : '● Recibiendo solicitudes'}
           </span>
         </div>
 
-        {shop.description && <p className="text-sm text-stone-300">{shop.description}</p>}
+        {shop.description && <p className="text-sm text-[#c3baad]">{shop.description}</p>}
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-300 pt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#c3baad] pt-1">
           <span className="inline-flex items-center gap-1">
             <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--kortea-accent)' }} />
             {shop.addressLine} ({shop.neighborhood})
@@ -486,8 +516,7 @@ export function ShopProfilePage() {
               href={shop.mapsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold hover:underline"
-              style={{ color: isSalon ? '#F3A68E' : '#FBBF24' }}
+              className="inline-flex items-center gap-1 font-semibold text-[#c3baad] hover:text-[#F5F2ED] hover:underline"
             >
               Abrir mapa <ExternalLink className="w-3 h-3" />
             </a>
@@ -497,13 +526,13 @@ export function ShopProfilePage() {
 
       {/* Work Gallery (BASIC / PRO only) */}
       {shop.planTier !== 'FREE' && shop.galleryUrls && shop.galleryUrls.length > 0 && (
-        <section className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
+        <section className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-stone-900 flex items-center gap-2">
+            <h2 className="font-display text-sm font-bold text-[#F5F2ED] flex items-center gap-2">
               <Images className="w-4 h-4" style={{ color: 'var(--kortea-accent)' }} /> Galería de
               trabajos
             </h2>
-            <span className="text-[11px] text-stone-500">
+            <span className="text-[11px] text-[#c3baad]">
               {shop.galleryUrls.length} foto{shop.galleryUrls.length === 1 ? '' : 's'}
             </span>
           </div>
@@ -513,7 +542,7 @@ export function ShopProfilePage() {
                 key={url}
                 type="button"
                 onClick={() => setLightboxImg(url)}
-                className="shrink-0 w-32 h-32 sm:w-36 sm:h-36 rounded-xl overflow-hidden border border-stone-200 hover:border-stone-500 transition bg-stone-100"
+                className="shrink-0 w-32 h-32 sm:w-36 sm:h-36 rounded-xl overflow-hidden border border-[#504d46] hover:border-[#c3baad] transition bg-[#121310]"
               >
                 <img
                   src={url}
@@ -533,7 +562,7 @@ export function ShopProfilePage() {
           href={adBanner.clickUrl}
           target="_blank"
           rel="noreferrer"
-          className="block rounded-2xl bg-stone-100 border border-stone-200 hover:border-stone-400 p-4 transition"
+          className="block rounded-2xl bg-[#1B1916] border border-[#504d46] hover:border-[#c3baad] p-4 transition"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -541,26 +570,26 @@ export function ShopProfilePage() {
                 <img
                   src={adBanner.imageUrl}
                   alt={adBanner.sponsorName}
-                  className="w-16 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
+                  className="w-16 h-12 rounded-lg object-cover border border-[#504d46] shrink-0"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#484036] text-[#F5F2ED] flex items-center justify-center shrink-0">
                   <Megaphone className="w-4 h-4" />
                 </div>
               )}
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#c3baad]">
                   Patrocinado en GDL • {adBanner.sponsorName}
                 </div>
-                <div className="text-xs sm:text-sm font-bold text-stone-900 truncate">
+                <div className="text-xs sm:text-sm font-bold text-[#F5F2ED] truncate">
                   {adBanner.headline}
                 </div>
                 {adBanner.subtext && (
-                  <div className="text-[11px] text-stone-600 truncate">{adBanner.subtext}</div>
+                  <div className="text-[11px] text-[#c3baad] truncate">{adBanner.subtext}</div>
                 )}
               </div>
             </div>
-            <span className="px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-semibold shrink-0">
+            <span className="px-3 py-1.5 rounded-xl bg-[#694a37] text-[#F5F2ED] text-xs font-semibold shrink-0">
               {adBanner.ctaLabel} →
             </span>
           </div>
@@ -570,13 +599,13 @@ export function ShopProfilePage() {
       {/* Booking Form */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6"
+        className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 sm:p-6 shadow-sm space-y-6"
       >
         {/* Optional PRO Combos / Promotions */}
         {promotions.length > 0 && (
           <div className="space-y-2.5">
-            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-600" /> Promociones y Combos
+            <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#c3baad]" /> Promociones y Combos
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {promotions.map((pr) => {
@@ -596,25 +625,33 @@ export function ShopProfilePage() {
                     }}
                     className={`p-3.5 rounded-xl border text-left transition ${
                       active
-                        ? 'border-amber-600 bg-amber-50 text-stone-900 shadow-sm'
-                        : 'border-amber-200 bg-amber-50/40 hover:border-amber-500'
+                        ? 'border-[#c3baad] bg-[#484036] text-[#F5F2ED] shadow-sm'
+                        : 'border-[#504d46] bg-[#121310] text-[#F5F2ED] hover:border-[#c3baad]/70'
                     } disabled:opacity-50`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-sm text-stone-900">{pr.title}</span>
+                      <span className="font-bold text-sm text-[#F5F2ED]">{pr.title}</span>
                       <div className="text-right shrink-0">
-                        <div className="text-[11px] line-through text-stone-400">
+                        <div className="text-[11px] line-through text-[#c3baad]/60">
                           ${pr.regularPriceMxn}
                         </div>
-                        <div className="font-extrabold text-sm text-emerald-700">
+                        <div className="font-extrabold text-sm text-emerald-300">
                           ${pr.promoPriceMxn}
                         </div>
                       </div>
                     </div>
                     {pr.description && (
-                      <p className="text-xs text-stone-600 mt-1">{pr.description}</p>
+                      <p className="text-xs text-[#c3baad] mt-1">{pr.description}</p>
                     )}
-                    <div className="text-[11px] text-amber-900 font-semibold mt-1.5">
+                    <div
+                      className={`text-[11px] font-semibold mt-1.5 ${
+                        pr.includedProductOutOfStock
+                          ? 'text-red-300'
+                          : active
+                            ? 'text-emerald-300'
+                            : 'text-amber-300'
+                      }`}
+                    >
                       {pr.includedProductOutOfStock
                         ? 'Combo agotado temporalmente'
                         : active
@@ -630,7 +667,7 @@ export function ShopProfilePage() {
 
         {/* Step 1: Service */}
         <div className="space-y-2.5">
-          <h2 className="font-display text-sm font-bold text-stone-900 flex items-center gap-2">
+          <h2 className="font-display text-sm font-bold text-[#F5F2ED] flex items-center gap-2">
             <Scissors className="w-4 h-4" style={{ color: 'var(--kortea-accent)' }} /> 1. Elige el
             servicio
           </h2>
@@ -649,22 +686,24 @@ export function ShopProfilePage() {
                   style={
                     active
                       ? {
-                          backgroundColor: 'var(--kortea-hero-bg)',
-                          borderColor: 'var(--kortea-hero-bg)'
+                          backgroundColor: 'var(--kortea-accent)',
+                          borderColor: 'var(--kortea-accent)',
+                          color: 'var(--kortea-cta-text)'
                         }
                       : activeByPromo
                         ? {
-                            backgroundColor: 'var(--kortea-accent-soft)',
-                            borderColor: 'var(--kortea-accent)'
+                            backgroundColor: 'var(--kortea-elevated)',
+                            borderColor: 'var(--kortea-accent)',
+                            color: '#F5F2ED'
                           }
                         : undefined
                   }
                   className={`p-3.5 rounded-xl border text-left transition ${
                     active
-                      ? 'text-white shadow-sm'
+                      ? 'shadow-sm'
                       : activeByPromo
-                        ? 'text-stone-900'
-                        : 'border-stone-200 hover:border-stone-400 bg-white'
+                        ? ''
+                        : 'border-[#504d46] hover:border-[#c3baad] bg-[#121310] text-[#F5F2ED]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -672,11 +711,7 @@ export function ShopProfilePage() {
                     <span
                       className="font-bold text-sm"
                       style={{
-                        color: active
-                          ? isSalon
-                            ? '#F3A68E'
-                            : '#FBBF24'
-                          : '#141210'
+                        color: active ? 'var(--kortea-cta-text)' : '#c3baad'
                       }}
                     >
                       ${svc.priceMxn}
@@ -684,14 +719,14 @@ export function ShopProfilePage() {
                   </div>
                   {svc.description && (
                     <p
-                      className={`text-xs mt-1 ${active ? 'text-stone-300' : 'text-stone-500'}`}
+                      className={`text-xs mt-1 ${active ? 'opacity-85' : 'text-[#c3baad]'}`}
                     >
                       {svc.description}
                     </p>
                   )}
                   <div
                     className={`text-xs mt-2 flex items-center gap-1 ${
-                      active ? 'text-stone-300' : 'text-stone-500'
+                      active ? 'opacity-85' : 'text-[#c3baad]'
                     }`}
                   >
                     <Clock className="w-3 h-3" /> {svc.durationMin} min
@@ -704,13 +739,13 @@ export function ShopProfilePage() {
 
         {/* Optional Product Showcase (BASIC / PRO) */}
         {products.length > 0 && (
-          <div className="space-y-2.5 pt-2 border-t border-stone-100">
+          <div className="space-y-2.5 pt-2 border-t border-[#504d46]/60">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-amber-600" /> Aparta productos para tu cita
+              <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-[#c3baad]" /> Aparta productos para tu cita
                 (Opcional)
               </h2>
-              <span className="text-[11px] text-stone-500">Pagas en el local</span>
+              <span className="text-[11px] text-[#c3baad]">Pagas en el local</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -721,8 +756,8 @@ export function ShopProfilePage() {
                     key={prod.id}
                     className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
                       qty > 0
-                        ? 'border-amber-500 bg-amber-50/50'
-                        : 'border-stone-200 bg-white'
+                        ? 'border-[#c3baad] bg-[#484036]/60'
+                        : 'border-[#504d46] bg-[#121310]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -730,23 +765,23 @@ export function ShopProfilePage() {
                         <img
                           src={prod.imageUrl}
                           alt={prod.name}
-                          className="w-12 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
+                          className="w-12 h-12 rounded-lg object-cover border border-[#504d46] shrink-0"
                         />
                       ) : (
-                        <div className="w-12 h-12 rounded-lg bg-stone-100 text-stone-500 flex items-center justify-center shrink-0">
+                        <div className="w-12 h-12 rounded-lg bg-[#484036] text-[#c3baad] flex items-center justify-center shrink-0">
                           <ShoppingBag className="w-4 h-4" />
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-stone-900 line-clamp-2 leading-snug">{prod.name}</div>
-                        <div className="text-[11px] text-stone-500">
+                        <div className="font-bold text-xs text-[#F5F2ED] line-clamp-2 leading-snug">{prod.name}</div>
+                        <div className="text-[11px] text-[#c3baad]">
                           {PRODUCT_CAT_LABELS[prod.category] || prod.category} •{' '}
-                          <strong className="text-stone-800">${prod.priceMxn} MXN</strong>
+                          <strong className="text-[#c3baad]">${prod.priceMxn} MXN</strong>
                         </div>
                         {prod.outOfStock ? (
-                          <div className="text-[10px] font-bold text-red-600 mt-0.5">Agotado</div>
+                          <div className="text-[10px] font-bold text-red-300 mt-0.5">Agotado</div>
                         ) : prod.trackInventory && prod.stockQty !== null ? (
-                          <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                          <div className="text-[10px] text-emerald-300 font-medium mt-0.5">
                             {prod.stockQty} disp.
                           </div>
                         ) : null}
@@ -755,23 +790,23 @@ export function ShopProfilePage() {
 
                     <div className="flex items-center gap-1 shrink-0">
                       {prod.outOfStock ? (
-                        <span className="text-[11px] px-2 py-1 rounded-lg bg-stone-100 text-stone-400 font-semibold">
+                        <span className="text-[11px] px-2 py-1 rounded-lg bg-[#1B1916] text-[#c3baad]/60 border border-[#504d46] font-semibold">
                           Agotado
                         </span>
                       ) : qty === 0 ? (
                         <button
                           type="button"
                           onClick={() => updateProductQty(prod, 1)}
-                          className="px-2.5 py-1.5 rounded-lg border border-stone-300 hover:border-stone-900 text-xs font-semibold text-stone-800"
+                          className="px-2.5 py-1.5 rounded-lg border border-[#504d46] hover:border-[#c3baad] bg-[#1B1916] text-xs font-semibold text-[#F5F2ED] transition"
                         >
                           + Apartar
                         </button>
                       ) : (
-                        <div className="inline-flex items-center gap-1.5 bg-white border border-amber-400 rounded-lg px-1.5 py-1 text-xs font-bold">
+                        <div className="inline-flex items-center gap-1.5 bg-[#121310] border border-[#504d46] text-[#F5F2ED] rounded-lg px-1.5 py-1 text-xs font-bold">
                           <button
                             type="button"
                             onClick={() => updateProductQty(prod, -1)}
-                            className="w-5 h-5 rounded bg-stone-100 hover:bg-stone-200"
+                            className="w-5 h-5 rounded bg-[#484036] hover:bg-[#504d46] text-[#F5F2ED]"
                           >
                             -
                           </button>
@@ -779,7 +814,7 @@ export function ShopProfilePage() {
                           <button
                             type="button"
                             onClick={() => updateProductQty(prod, 1)}
-                            className="w-5 h-5 rounded bg-stone-900 text-white"
+                            className="w-5 h-5 rounded bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED]"
                           >
                             +
                           </button>
@@ -796,37 +831,49 @@ export function ShopProfilePage() {
         {/* Staff selector if > 1 */}
         {staff.length > 1 && (
           <div className="space-y-2">
-            <h2 className="text-sm font-bold text-stone-900">Con quién te atiendes</h2>
+            <h2 className="text-sm font-bold text-[#F5F2ED]">Con quién te atiendes</h2>
             <div className="flex flex-wrap gap-2">
-              {staff.map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setSelectedStaffId(st.id)}
-                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
-                    selectedStaffId === st.id
-                      ? 'border-stone-900 bg-stone-900 text-white'
-                      : 'border-stone-200 text-stone-700 hover:border-stone-400'
-                  }`}
-                >
-                  {st.displayName}
-                </button>
-              ))}
+              {staff.map((st) => {
+                const active = selectedStaffId === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSelectedStaffId(st.id)}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--kortea-accent)',
+                            borderColor: 'var(--kortea-accent)',
+                            color: 'var(--kortea-cta-text)'
+                          }
+                        : undefined
+                    }
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
+                      active
+                        ? 'font-bold shadow-sm'
+                        : 'border-[#504d46] bg-[#121310] text-[#F5F2ED] hover:border-[#c3baad]'
+                    }`}
+                  >
+                    {st.displayName}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
         {/* Step 2: Date */}
         <div className="space-y-2.5">
-          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-amber-600" /> 2. Elige el día
+          <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#c3baad]" /> 2. Elige el día
           </h2>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               aria-label="Ver días anteriores"
               onClick={() => scrollDateCarousel(-1)}
-              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-stone-200 bg-white hover:border-stone-400 text-stone-600 items-center justify-center transition"
+              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[#c3baad] hover:text-[#F5F2ED] items-center justify-center transition"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -845,25 +892,26 @@ export function ShopProfilePage() {
                     style={
                       active
                         ? {
-                            backgroundColor: 'var(--kortea-hero-bg)',
-                            borderColor: 'var(--kortea-hero-bg)'
+                            backgroundColor: 'var(--kortea-accent)',
+                            borderColor: 'var(--kortea-accent)',
+                            color: 'var(--kortea-cta-text)'
                           }
                         : undefined
                     }
                     className={`shrink-0 snap-start px-3.5 py-2 rounded-xl border text-center min-w-[78px] transition ${
                       dc.isClosed
-                        ? 'opacity-40 cursor-not-allowed border-stone-200 bg-stone-50 text-stone-400'
+                        ? 'opacity-40 cursor-not-allowed border-[#504d46]/60 bg-[#121310] text-[#c3baad]/60'
                         : active
-                          ? 'text-white'
-                          : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
+                          ? 'shadow-sm'
+                          : 'border-[#504d46] bg-[#121310] text-[#F5F2ED] hover:border-[#c3baad]'
                     }`}
                   >
                     <div className="text-xs font-bold">{dc.label}</div>
-                    <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-stone-500'}`}>
+                    <div className={`text-[11px] ${active ? 'opacity-85' : 'text-[#c3baad]'}`}>
                       {dc.sub}
                     </div>
                     {dc.isClosed && (
-                      <div className="text-[10px] font-semibold text-stone-500 mt-0.5">Cerrado</div>
+                      <div className="text-[10px] font-semibold text-[#c3baad]/60 mt-0.5">Cerrado</div>
                     )}
                   </button>
                 );
@@ -873,7 +921,7 @@ export function ShopProfilePage() {
               type="button"
               aria-label="Ver días siguientes"
               onClick={() => scrollDateCarousel(1)}
-              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-stone-200 bg-white hover:border-stone-400 text-stone-600 items-center justify-center transition"
+              className="hidden md:flex shrink-0 w-8 h-8 rounded-lg border border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[#c3baad] hover:text-[#F5F2ED] items-center justify-center transition"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -882,13 +930,13 @@ export function ShopProfilePage() {
 
         {/* Step 3: Time Slots */}
         <div className="space-y-2.5">
-          <h2 className="font-display text-sm font-bold text-stone-900">
+          <h2 className="font-display text-sm font-bold text-[#F5F2ED]">
             3. Horarios disponibles
           </h2>
           {slotsLoading ? (
-            <div className="text-xs text-stone-500 py-3">Calculando espacios libres...</div>
+            <div className="text-xs text-[#c3baad] py-3">Calculando espacios libres...</div>
           ) : slots.length === 0 ? (
-            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-600">
+            <div className="p-4 rounded-xl bg-[#121310] border border-[#504d46] text-xs text-[#c3baad]">
               {closedReason === 'CLOSED_TODAY_OVERRIDE'
                 ? 'El barbero cerró agenda por el resto del día de hoy. Prueba seleccionando mañana.'
                 : closedReason === 'SCHEDULE_CLOSED'
@@ -909,14 +957,14 @@ export function ShopProfilePage() {
                         ? {
                             backgroundColor: 'var(--kortea-accent)',
                             borderColor: 'var(--kortea-accent)',
-                            color: isSalon ? '#FFFFFF' : '#141210'
+                            color: 'var(--kortea-cta-text)'
                           }
                         : undefined
                     }
                     className={`py-2.5 px-2 rounded-xl border text-xs font-semibold transition ${
                       active
                         ? 'shadow-sm font-bold'
-                        : 'border-stone-200 hover:border-stone-900 text-stone-800'
+                        : 'border-[#504d46] bg-[#121310] hover:border-[#c3baad] text-[#F5F2ED]'
                     }`}
                   >
                     {sl.label}
@@ -928,17 +976,17 @@ export function ShopProfilePage() {
         </div>
 
         {/* Step 4: Client Account Session */}
-        <div className="space-y-3 pt-3 border-t border-stone-100">
+        <div className="space-y-3 pt-3 border-t border-[#504d46]/60">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="text-sm font-bold text-stone-900">
+            <h2 className="text-sm font-bold text-[#F5F2ED]">
               4. Tu cuenta de cliente (para recibir confirmaciones y sumar visitas)
             </h2>
           </div>
 
           {clientMe ? (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 text-emerald-900">
-                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-700/60 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-emerald-200">
+                <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
                 <span>
                   Agendando como <strong>{clientMe.fullName}</strong> ({clientMe.phone})
                 </span>
@@ -949,22 +997,22 @@ export function ShopProfilePage() {
                   setClientToken(null);
                   setClientMe(null);
                 }}
-                className="font-semibold text-emerald-800 underline shrink-0"
+                className="font-semibold text-emerald-300 underline shrink-0"
               >
                 Cambiar cuenta
               </button>
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+            <div className="p-4 rounded-xl bg-[#121310] border border-[#504d46] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-lg bg-stone-200/70 p-0.5">
+                <div className="inline-flex rounded-lg bg-[#1B1916] border border-[#504d46] p-0.5">
                   <button
                     type="button"
                     onClick={() => setAuthTab('register')}
                     className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
                       authTab === 'register'
-                        ? 'bg-white text-stone-900 shadow-sm'
-                        : 'text-stone-600'
+                        ? 'bg-[#484036] text-[#F5F2ED] shadow-sm'
+                        : 'text-[#c3baad]'
                     }`}
                   >
                     Soy nuevo (Cuenta rápida)
@@ -973,7 +1021,9 @@ export function ShopProfilePage() {
                     type="button"
                     onClick={() => setAuthTab('login')}
                     className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
-                      authTab === 'login' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600'
+                      authTab === 'login'
+                        ? 'bg-[#484036] text-[#F5F2ED] shadow-sm'
+                        : 'text-[#c3baad]'
                     }`}
                   >
                     Ya tengo cuenta
@@ -983,7 +1033,7 @@ export function ShopProfilePage() {
                 <button
                   type="button"
                   onClick={loginDemoClientInline}
-                  className="text-xs font-bold text-amber-700 hover:underline"
+                  className="text-xs font-bold text-[#c3baad] hover:text-[#F5F2ED] underline"
                 >
                   Usar Cliente Demo (Diego) en 1 clic
                 </button>
@@ -992,7 +1042,7 @@ export function ShopProfilePage() {
               {authTab === 'register' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
                       Tu nombre
                     </label>
                     <input
@@ -1001,11 +1051,11 @@ export function ShopProfilePage() {
                       value={clientName}
                       onChange={(e) => setClientName(e.target.value)}
                       placeholder="Ej. Carlos Pérez"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#1B1916] text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad] text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
                       Celular (10 dígitos)
                     </label>
                     <input
@@ -1014,11 +1064,11 @@ export function ShopProfilePage() {
                       value={clientPhone}
                       onChange={(e) => setClientPhone(e.target.value)}
                       placeholder="33 1234 5678"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#1B1916] text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad] text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
                       Crea una contraseña (mín. 6)
                     </label>
                     <input
@@ -1028,11 +1078,11 @@ export function ShopProfilePage() {
                       value={clientPassword}
                       onChange={(e) => setClientPassword(e.target.value)}
                       placeholder="••••••"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#1B1916] text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad] text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
                       Correo (opcional)
                     </label>
                     <input
@@ -1040,14 +1090,14 @@ export function ShopProfilePage() {
                       value={clientEmail}
                       onChange={(e) => setClientEmail(e.target.value)}
                       placeholder="tu@correo.com"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#1B1916] text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad] text-sm"
                     />
                   </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
                       Celular o Correo
                     </label>
                     <input
@@ -1056,11 +1106,11 @@ export function ShopProfilePage() {
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
                       placeholder="3318429910 o cliente@kortea.mx"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#1B1916] text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad] text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">
+                    <label className="block text-xs font-medium text-[#c3baad] mb-1">
                       Contraseña
                     </label>
                     <input
@@ -1069,7 +1119,7 @@ export function ShopProfilePage() {
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm"
+                      className="w-full px-3 py-2 rounded-xl border border-[#504d46] bg-[#1B1916] text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad] text-sm"
                     />
                   </div>
                 </div>
@@ -1078,7 +1128,7 @@ export function ShopProfilePage() {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">
+            <label className="block text-xs font-medium text-[#c3baad] mb-1">
               {isSalon ? 'Nota opcional para tu estilista' : 'Nota opcional para el barbero'}
             </label>
             <input
@@ -1090,31 +1140,28 @@ export function ShopProfilePage() {
                   ? 'Ej. Corte en capas, peinado o llego 5 min antes'
                   : 'Ej. Fade medio con navaja, o llego 5 min antes'
               }
-              className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-stone-900"
+              className="w-full px-3 py-2.5 rounded-xl border border-[#504d46] bg-[#121310] text-[#F5F2ED] placeholder:text-[#c3baad]/60 text-sm focus:outline-none focus:border-[#c3baad]"
             />
           </div>
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+          <div className="p-3 rounded-xl bg-red-950/60 border border-red-700/60 text-xs text-red-300 font-medium">
             {error}
           </div>
         )}
 
-        <div className="sticky bottom-2 z-20 sm:static bg-white/95 backdrop-blur-md border border-stone-200 sm:border-0 sm:border-t sm:border-stone-100 rounded-2xl sm:rounded-none p-3.5 sm:p-0 sm:pt-3 shadow-lg sm:shadow-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="text-xs text-stone-600 space-y-0.5">
+        <div className="sticky bottom-2 z-20 sm:static bg-[#1B1916]/95 backdrop-blur-md border border-[#504d46] sm:border-0 sm:border-t sm:border-[#504d46]/60 rounded-2xl sm:rounded-none p-3.5 sm:p-0 sm:pt-3 shadow-lg sm:shadow-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs text-[#c3baad] space-y-0.5">
             {selectedService ? (
               <>
                 <div>
                   Pagas directo en el local:{' '}
-                  <strong className="text-stone-900 text-sm">${totalQuotedMxn} MXN</strong>
+                  <strong className="text-[#F5F2ED] text-sm">${totalQuotedMxn} MXN</strong>
                   {selectedTime && <> • {formatTime12(selectedTime)}</>}
                 </div>
                 {(selectedPromo || cartItems.length > 0) && (
-                  <div
-                    className="text-[11px] font-medium"
-                    style={{ color: 'var(--kortea-accent-ink)' }}
-                  >
+                  <div className="text-[11px] font-medium text-[#c3baad]">
                     {selectedPromo
                       ? `${selectedPromo.title} ($${selectedPromo.promoPriceMxn})`
                       : `${selectedService.name} ($${selectedService.priceMxn})`}
@@ -1131,10 +1178,13 @@ export function ShopProfilePage() {
           <button
             type="submit"
             disabled={submitting || !selectedTime}
-            className="px-5 py-3 rounded-xl text-white text-sm font-semibold transition disabled:bg-stone-300"
+            className="px-5 py-3 rounded-xl text-sm font-semibold transition disabled:bg-[#484036]/50 disabled:text-[#c3baad]/60"
             style={
               !submitting && selectedTime
-                ? { backgroundColor: 'var(--kortea-hero-bg)' }
+                ? {
+                    backgroundColor: 'var(--kortea-accent)',
+                    color: 'var(--kortea-cta-text)'
+                  }
                 : undefined
             }
           >
@@ -1148,12 +1198,12 @@ export function ShopProfilePage() {
       </form>
 
       {/* Weekly Hours Summary */}
-      <div className="bg-white border border-stone-200 rounded-2xl p-5 text-xs space-y-2">
-        <h3 className="font-bold text-stone-900">Horario habitual</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-stone-600">
+      <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 text-xs space-y-2">
+        <h3 className="font-bold text-[#F5F2ED]">Horario habitual</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-[#c3baad]">
           {schedules.map((sc) => (
-            <div key={sc.day_of_week} className="flex items-center justify-between gap-4 py-1 border-b border-stone-100">
-              <span className="font-medium text-stone-800">{DAY_NAMES_ES[sc.day_of_week]}</span>
+            <div key={sc.day_of_week} className="flex items-center justify-between gap-4 py-1 border-b border-[#504d46]/40">
+              <span className="font-medium text-[#F5F2ED]">{DAY_NAMES_ES[sc.day_of_week]}</span>
               <span className="shrink-0">
                 {sc.is_closed
                   ? 'Cerrado'

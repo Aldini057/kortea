@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ArrowRight,
   Crosshair,
+  SlidersHorizontal,
   X
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
@@ -27,10 +28,21 @@ interface ShopCard {
   latitude?: number | null;
   longitude?: number | null;
   distanceKm?: number | null;
+  logoUrl?: string | null;
   minPriceMxn: number;
   slotsToday: number;
   closedReason: string;
   todayHours: string | null;
+}
+
+function getShopInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w && w !== '&' && w.toLowerCase() !== 'de' && w.toLowerCase() !== 'la');
+  if (words.length === 0) return 'K';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
 export function HomeSearchPage() {
@@ -42,6 +54,7 @@ export function HomeSearchPage() {
   const [openSunday, setOpenSunday] = useState(false);
   const [hasStore, setHasStore] = useState(false);
   const [hasPromos, setHasPromos] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoMessage, setGeoMessage] = useState('');
@@ -52,6 +65,26 @@ export function HomeSearchPage() {
   const availableNeighborhoods = municipality
     ? ZMG_ZONES.find((z) => z.municipality === municipality)?.neighborhoods || []
     : ZMG_ZONES.flatMap((z) => z.neighborhoods);
+
+  const activeFiltersCount = [
+    Boolean(municipality),
+    Boolean(neighborhood),
+    category !== 'ALL',
+    openToday,
+    openSunday,
+    hasStore,
+    hasPromos
+  ].filter(Boolean).length;
+
+  function clearFilters() {
+    setMunicipality('');
+    setNeighborhood('');
+    setCategory('ALL');
+    setOpenToday(false);
+    setOpenSunday(false);
+    setHasStore(false);
+    setHasPromos(false);
+  }
 
   async function loadShops() {
     setLoading(true);
@@ -117,160 +150,207 @@ export function HomeSearchPage() {
 
   return (
     <div className="space-y-6">
-      {/* Hero & Search Bar */}
-      <section className="rounded-2xl bg-[#141210] text-[#FAF8F5] p-5 sm:p-7 shadow-md border border-stone-800 space-y-4">
+      {/* Hero & Minimalist Search Bar */}
+      <section className="rounded-2xl bg-[#1B1916] text-[#F5F2ED] p-5 sm:p-7 shadow-md border border-[#504d46] space-y-4">
         <div className="space-y-1.5 max-w-2xl">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full border border-amber-500/30">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-[#484036] text-[#c3baad] px-2.5 py-1 rounded-full border border-[#504d46]">
             <MapPin className="w-3.5 h-3.5" /> Zona Metropolitana de Guadalajara
           </span>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#F5F2ED]">
             Encuentra tu barbería o estética y aparta horario en segundos
           </h1>
-          <p className="text-sm text-stone-300">
+          <p className="text-sm text-[#c3baad]">
             Sin descargar aplicaciones ni esperar horas en WhatsApp. Elige día, manda tu solicitud y
             el barbero o estilista te confirma directo.
           </p>
         </div>
 
-        {/* Search Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
-          <div className="sm:col-span-5 relative">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        {/* Single Clean Row: Search Input + Filtros + Cerca de mí */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+          <div className="flex-1 min-w-0 relative">
+            <Search className="w-4 h-4 text-[#c3baad] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Nombre o colonia (ej. Chapultepec)"
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#1F1C18] border border-stone-700 text-sm text-white placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#121310] border border-[#504d46] text-sm text-[#F5F2ED] placeholder:text-[#c3baad]/60 focus:outline-none focus:border-[#c3baad]"
             />
           </div>
 
-          <div className="sm:col-span-3">
-            <select
-              value={municipality}
-              onChange={(e) => {
-                setMunicipality(e.target.value);
-                setNeighborhood('');
-              }}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#1F1C18] border border-stone-700 text-sm text-white focus:outline-none focus:border-amber-400"
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition ${
+                filtersOpen || activeFiltersCount > 0
+                  ? 'bg-[#484036] border-[#c3baad] text-[#F5F2ED]'
+                  : 'bg-[#121310] border-[#504d46] text-[#F5F2ED] hover:border-[#c3baad]'
+              }`}
             >
-              <option value="">Todo Guadalajara (ZMG)</option>
-              {ZMG_ZONES.map((z) => (
-                <option key={z.municipality} value={z.municipality}>
-                  {z.municipality}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sm:col-span-4">
-            <select
-              value={neighborhood}
-              onChange={(e) => setNeighborhood(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#1F1C18] border border-stone-700 text-sm text-white focus:outline-none focus:border-amber-400"
-            >
-              <option value="">Todas las colonias</option>
-              {availableNeighborhoods.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Category Pills, Near Me GPS & Open Today Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { id: 'ALL', label: 'Todo' },
-              { id: 'BARBERSHOP', label: 'Barberías' },
-              { id: 'SALON', label: 'Estéticas' },
-              { id: 'UNISEX', label: 'Unisex' }
-            ].map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setCategory(pill.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  category === pill.id
-                    ? pill.id === 'SALON'
-                      ? 'bg-[#C26D53] text-white font-semibold'
-                      : 'bg-amber-500 text-stone-950 font-semibold'
-                    : 'bg-[#1F1C18] text-stone-300 border border-stone-700 hover:bg-stone-800'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
+              <SlidersHorizontal className="w-4 h-4 text-[#c3baad]" />
+              <span>Filtros</span>
+              {activeFiltersCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#694a37] text-[#F5F2ED] text-[11px] font-bold">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
               disabled={geoLoading}
               onClick={handleNearMeClick}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition border ${
                 userCoords
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
-                  : 'bg-[#1F1C18] text-amber-300 border-amber-500/40 hover:bg-stone-800'
+                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60 hover:bg-emerald-900/60'
+                  : 'bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] border-[#694a37]'
               }`}
             >
-              <Crosshair className="w-3.5 h-3.5" />
-              {geoLoading
-                ? 'Ubicando...'
-                : userCoords
-                  ? 'Cerca de mí (Activo)'
-                  : 'Cerca de mí'}
+              <Crosshair className="w-4 h-4" />
+              <span>
+                {geoLoading
+                  ? 'Ubicando...'
+                  : userCoords
+                    ? 'Cerca de mí (Activo)'
+                    : 'Cerca de mí'}
+              </span>
             </button>
           </div>
-
-          <label className="inline-flex items-center gap-2 text-xs text-stone-200 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={openToday}
-              onChange={(e) => setOpenToday(e.target.checked)}
-              className="rounded accent-amber-500 w-4 h-4"
-            />
-            Solo con lugares libres hoy
-          </label>
         </div>
 
-        {/* Extra PRD Filter Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          {[
-            {
-              key: 'openSunday',
-              label: 'Abierto en domingo',
-              active: openSunday,
-              toggle: () => setOpenSunday((v) => !v)
-            },
-            {
-              key: 'hasStore',
-              label: 'Con tienda',
-              active: hasStore,
-              toggle: () => setHasStore((v) => !v)
-            },
-            {
-              key: 'hasPromos',
-              label: 'Con promociones',
-              active: hasPromos,
-              toggle: () => setHasPromos((v) => !v)
-            }
-          ].map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              onClick={chip.toggle}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
-                chip.active
-                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/60'
-                  : 'bg-[#1F1C18] text-stone-300 border-stone-700 hover:border-stone-500'
-              }`}
-            >
-              {chip.active ? '✓ ' : ''}
-              {chip.label}
-            </button>
-          ))}
-        </div>
+        {/* Collapsible Filters Panel */}
+        {filtersOpen && (
+          <div className="rounded-xl bg-[#121310] border border-[#504d46] p-4 space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#c3baad] mb-1">
+                  Municipio
+                </label>
+                <select
+                  value={municipality}
+                  onChange={(e) => {
+                    setMunicipality(e.target.value);
+                    setNeighborhood('');
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1B1916] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+                >
+                  <option value="">Todo Guadalajara (ZMG)</option>
+                  {ZMG_ZONES.map((z) => (
+                    <option key={z.municipality} value={z.municipality}>
+                      {z.municipality}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#c3baad] mb-1">
+                  Colonia
+                </label>
+                <select
+                  value={neighborhood}
+                  onChange={(e) => setNeighborhood(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1B1916] border border-[#504d46] text-sm text-[#F5F2ED] focus:outline-none focus:border-[#c3baad]"
+                >
+                  <option value="">Todas las colonias</option>
+                  {availableNeighborhoods.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#c3baad]">
+                Giro
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'ALL', label: 'Todo' },
+                  { id: 'BARBERSHOP', label: 'Barberías' },
+                  { id: 'SALON', label: 'Estéticas' },
+                  { id: 'UNISEX', label: 'Unisex' }
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setCategory(pill.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                      category === pill.id
+                        ? pill.id === 'SALON'
+                          ? 'bg-[#c3baad] text-[#121310] border-[#c3baad]'
+                          : 'bg-[#694a37] text-[#F5F2ED] border-[#694a37]'
+                        : 'bg-[#1B1916] text-[#c3baad] border-[#504d46] hover:text-[#F5F2ED] hover:border-[#c3baad]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#504d46]/60">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-2 text-xs text-[#F5F2ED] cursor-pointer select-none mr-1">
+                  <input
+                    type="checkbox"
+                    checked={openToday}
+                    onChange={(e) => setOpenToday(e.target.checked)}
+                    className="rounded accent-[#694a37] w-4 h-4"
+                  />
+                  Solo con lugares libres hoy
+                </label>
+
+                {[
+                  {
+                    key: 'openSunday',
+                    label: 'Abierto en domingo',
+                    active: openSunday,
+                    toggle: () => setOpenSunday((v) => !v)
+                  },
+                  {
+                    key: 'hasStore',
+                    label: 'Con tienda',
+                    active: hasStore,
+                    toggle: () => setHasStore((v) => !v)
+                  },
+                  {
+                    key: 'hasPromos',
+                    label: 'Con promociones',
+                    active: hasPromos,
+                    toggle: () => setHasPromos((v) => !v)
+                  }
+                ].map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={chip.toggle}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                      chip.active
+                        ? 'bg-[#694a37] text-[#F5F2ED] border-[#7D5A44]'
+                        : 'bg-[#1B1916] text-[#c3baad] border-[#504d46] hover:text-[#F5F2ED] hover:border-[#c3baad]'
+                    }`}
+                  >
+                    {chip.active ? '✓ ' : ''}
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED] underline"
+              >
+                Limpiar filtros
+              </button>
+            </div>
+          </div>
+        )}
 
         {geoMessage && <div className="text-xs text-amber-300">{geoMessage}</div>}
       </section>
@@ -279,7 +359,7 @@ export function HomeSearchPage() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display text-base font-bold text-[#141210]">
+            <h2 className="font-display text-base font-bold text-[#F5F2ED]">
               {loading
                 ? 'Buscando locales...'
                 : `${shops.length} negocio${shops.length === 1 ? '' : 's'} disponible${shops.length === 1 ? '' : 's'}`}
@@ -288,30 +368,30 @@ export function HomeSearchPage() {
               <button
                 type="button"
                 onClick={() => setUserCoords(null)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full hover:bg-emerald-100"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-700/60 px-2.5 py-0.5 rounded-full hover:bg-emerald-900/60"
               >
                 Ordenado por cercanía a tu ubicación <X className="w-3 h-3" />
               </button>
             )}
           </div>
-          <Link to="/registro" className="text-xs font-semibold text-amber-700 hover:underline">
+          <Link to="/registro" className="text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED] hover:underline">
             ¿Tienes barbería o estética? Regístrala gratis →
           </Link>
         </div>
 
         {error && (
-          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+          <div className="p-4 rounded-xl bg-red-950/60 border border-red-700/60 text-sm text-red-300">
             {error}
           </div>
         )}
 
         {!loading && shops.length === 0 && (
-          <div className="p-8 rounded-2xl bg-white border border-stone-200 text-center space-y-2">
-            <Scissors className="w-8 h-8 text-stone-400 mx-auto" />
-            <div className="font-semibold text-stone-800">
+          <div className="p-8 rounded-2xl bg-[#1B1916] border border-[#504d46] text-center space-y-2">
+            <Scissors className="w-8 h-8 text-[#c3baad] mx-auto" />
+            <div className="font-semibold text-[#F5F2ED]">
               No encontramos locales con esos filtros
             </div>
-            <p className="text-sm text-stone-500">
+            <p className="text-sm text-[#c3baad]">
               Prueba cambiando la colonia o quitando el filtro de lugares hoy.
             </p>
           </div>
@@ -326,70 +406,84 @@ export function HomeSearchPage() {
               <Link
                 key={shop.id}
                 to={`/${shop.slug}`}
-                className="group block rounded-2xl bg-white border border-stone-200 hover:border-[#141210] p-4 sm:p-5 transition shadow-sm"
+                className="group block rounded-2xl bg-[#1B1916] border border-[#504d46] hover:border-[#c3baad] p-4 sm:p-5 transition shadow-sm"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                          isSalon
-                            ? 'bg-[#FBF0EC] text-[#9A4732] border-[#E7C2B5]'
-                            : 'bg-amber-50 text-amber-900 border-amber-200'
-                        }`}
-                      >
-                        {CATEGORY_LABELS[shop.category] || 'Barbería'}
-                      </span>
-                      {shop.isVerified && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                          <CheckCircle2 className="w-3 h-3" /> Verificado
-                        </span>
-                      )}
-                      {distanceLabel && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#141210] text-amber-300 px-2 py-0.5 rounded-full">
-                          <MapPin className="w-2.5 h-2.5" /> {distanceLabel}
-                        </span>
-                      )}
-                    </div>
-                    <h3
-                      className={`font-display font-bold text-base text-[#141210] transition ${
-                        isSalon ? 'group-hover:text-[#C26D53]' : 'group-hover:text-amber-700'
-                      }`}
+                <div className="flex items-start gap-3.5">
+                  {shop.logoUrl ? (
+                    <img
+                      src={shop.logoUrl}
+                      alt={`Logo de ${shop.name}`}
+                      loading="lazy"
+                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-[#504d46]/60 bg-[#121310]"
+                    />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl shrink-0 border border-[#504d46]/60 bg-[#484036] text-[#F5F2ED] flex items-center justify-center font-display font-extrabold text-xl sm:text-2xl tracking-tight"
                     >
-                      {shop.name}
-                    </h3>
-                    <div className="text-xs text-stone-500">
-                      {shop.neighborhood}, {shop.municipality}
+                      {getShopInitials(shop.name)}
                     </div>
-                    <div className="text-xs text-stone-500 truncate">{shop.addressLine}</div>
-                  </div>
+                  )}
 
-                  <div className="text-right shrink-0">
-                    <div className="text-xs text-stone-500">Desde</div>
-                    <div className="font-display font-bold text-base text-[#141210]">
-                      ${shop.minPriceMxn}
+                  <div className="flex-1 min-w-0 flex items-start justify-between gap-2.5">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                            isSalon
+                              ? 'bg-[#484036] text-[#c3baad] border-[#504d46]'
+                              : 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                          }`}
+                        >
+                          {CATEGORY_LABELS[shop.category] || 'Barbería'}
+                        </span>
+                        {shop.isVerified && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-700/60 px-2 py-0.5 rounded-full">
+                            <CheckCircle2 className="w-3 h-3" /> Verificado
+                          </span>
+                        )}
+                        {distanceLabel && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#484036] text-[#F5F2ED] border border-[#504d46] px-2 py-0.5 rounded-full">
+                            <MapPin className="w-2.5 h-2.5 text-[#c3baad]" /> {distanceLabel}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-display font-bold text-base text-[#F5F2ED] group-hover:text-[#c3baad] transition leading-snug">
+                        {shop.name}
+                      </h3>
+                      <div className="text-xs text-[#c3baad]">
+                        {shop.neighborhood}, {shop.municipality}
+                      </div>
+                      <div className="text-xs text-[#c3baad]/80 truncate">{shop.addressLine}</div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="text-[11px] text-[#c3baad]">Desde</div>
+                      <div className="font-display font-bold text-base text-[#c3baad]">
+                        ${shop.minPriceMxn}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between gap-2 text-xs">
+                <div className="mt-4 pt-3 border-t border-[#504d46]/60 flex items-center justify-between gap-2 text-xs">
                   {shop.slotsToday > 0 ? (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                       {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} libre
                       {shop.slotsToday === 1 ? '' : 's'} hoy
                     </span>
                   ) : shop.closedReason === 'CLOSED_TODAY_OVERRIDE' ? (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-red-600">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-red-400">
                       <Clock className="w-3.5 h-3.5" /> Cerrado por hoy (agenda mañana)
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-stone-500">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[#c3baad]">
                       <Clock className="w-3.5 h-3.5" /> Sin lugares hoy • Ver próximos días
                     </span>
                   )}
 
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#141210] group-hover:translate-x-0.5 transition">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#F5F2ED] group-hover:text-[#c3baad] group-hover:translate-x-0.5 transition">
                     Ver horarios <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 </div>

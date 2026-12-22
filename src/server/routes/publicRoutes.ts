@@ -36,6 +36,15 @@ function normalizeScheduleRow(row: RawScheduleRow | undefined): ScheduleRow | un
 
 const VALID_GALLERY_URL_RE = /^\/(?:api\/media|demo)\/[a-zA-Z0-9_./-]+$/;
 
+function sanitizeLogoUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('..') || trimmed.length > 240 || !VALID_GALLERY_URL_RE.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 function parseGalleryUrls(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
@@ -136,7 +145,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       SELECT
         s.id, s.slug, s.name, s.category, s.plan_tier, s.plan_expires_at, s.is_verified,
         s.municipality, s.neighborhood, s.address_line, s.latitude, s.longitude, s.slot_interval_min,
-        s.closed_today_override, s.created_at,
+        s.closed_today_override, s.logo_url, s.created_at,
         (SELECT MIN(price_mxn) FROM services sv WHERE sv.shop_id = s.id AND sv.is_active = 1) AS min_price_mxn,
         (SELECT duration_min FROM services sv
          WHERE sv.shop_id = s.id AND sv.is_active = 1
@@ -167,6 +176,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       longitude: number | null;
       slot_interval_min: number;
       closed_today_override: string | null;
+      logo_url: string | null;
       created_at: string;
       min_price_mxn: number | null;
       first_service_duration_min: number | null;
@@ -248,6 +258,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
           latitude: lat,
           longitude: lng,
           distanceKm,
+          logoUrl: sanitizeLogoUrl(s.logo_url),
           minPriceMxn:
             s.min_price_mxn !== null && s.min_price_mxn !== undefined ? Number(s.min_price_mxn) : 150,
           slotsToday: calc.slots.length,
@@ -301,11 +312,12 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       latitude: number | null;
       longitude: number | null;
       gallery_urls: string | null;
+      logo_url: string | null;
     }>(
       c.env.DB,
       `SELECT id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality,
               neighborhood, address_line, maps_url, phone_whatsapp, description,
-              slot_interval_min, closed_today_override, latitude, longitude, gallery_urls
+              slot_interval_min, closed_today_override, latitude, longitude, gallery_urls, logo_url
        FROM shops
        WHERE slug = ? AND is_published = 1
        LIMIT 1`,
@@ -477,6 +489,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         isClosedRestOfToday: shop.closed_today_override === nowGdl.date,
         closedTodayOverride: shop.closed_today_override,
         galleryUrls,
+        logoUrl: sanitizeLogoUrl(shop.logo_url),
         latitude:
           shop.latitude !== null && shop.latitude !== undefined ? Number(shop.latitude) : null,
         longitude:

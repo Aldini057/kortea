@@ -192,7 +192,7 @@ export function ClientDashboardPage() {
   }
 
   if (loading) {
-    return <div className="py-12 text-center text-sm text-stone-500">Cargando tus citas y visitas...</div>;
+    return <div className="py-12 text-center text-sm text-[#c3baad]">Cargando tus citas y visitas...</div>;
   }
 
   const unreadAlerts = appointments.filter((a) => a.hasUnreadUpdate);
@@ -221,14 +221,14 @@ export function ClientDashboardPage() {
   return (
     <div className="space-y-6">
       {/* Header Card */}
-      <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-sm space-y-3">
+      <div className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-5 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <span className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[#c3baad]">
               Cuenta de Cliente Kortea
             </span>
-            <h1 className="font-display text-xl font-bold text-[#141210]">{client?.fullName}</h1>
-            <div className="text-xs text-stone-500">
+            <h1 className="font-display text-xl font-bold text-[#F5F2ED]">{client?.fullName}</h1>
+            <div className="text-xs text-[#c3baad]">
               Celular: {client?.phone || 'Sin teléfono'}
               {client?.email ? ` • ${client.email}` : ''}
             </div>
@@ -241,8 +241,8 @@ export function ClientDashboardPage() {
                 onClick={() => void handleToggleClientPush()}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
                   pushSubscribed
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    ? 'border-emerald-700/60 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60'
+                    : 'border-amber-700/60 bg-amber-950/60 text-amber-300 hover:bg-amber-900/60'
                 }`}
               >
                 {pushSubscribed ? (
@@ -258,28 +258,28 @@ export function ClientDashboardPage() {
             )}
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#141210] text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-semibold transition"
             >
-              <Scissors className="w-3.5 h-3.5 text-amber-400" /> Agendar nuevo corte
+              <Scissors className="w-3.5 h-3.5 text-[#F5F2ED]" /> Agendar nuevo corte
             </Link>
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium text-stone-600 hover:text-stone-900"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#504d46] bg-[#121310] text-xs font-medium text-[#c3baad] hover:text-[#F5F2ED] hover:border-[#c3baad] transition"
             >
               <LogOut className="w-3.5 h-3.5" /> Salir
             </button>
           </div>
         </div>
         {pushMsg && (
-          <div className="text-xs text-stone-700 bg-stone-50 border border-stone-200 px-3 py-2 rounded-xl">
+          <div className="text-xs text-[#F5F2ED] bg-[#121310] border border-[#504d46] px-3 py-2 rounded-xl">
             {pushMsg}
           </div>
         )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+        <div className="p-3 rounded-xl bg-red-950/60 border border-red-700/60 text-xs font-semibold text-red-300">
           {error}
         </div>
       )}
@@ -288,15 +288,15 @@ export function ClientDashboardPage() {
       {unreadAlerts.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-              <Bell className="w-4 h-4 text-amber-600" />
+            <h2 className="text-sm font-bold text-[#F5F2ED] flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#c3baad]" />
               Avisos nuevos de tus barberías ({unreadAlerts.length})
             </h2>
             {unreadAlerts.some((a) => a.status !== 'COUNTER_PROPOSED') && (
               <button
                 type="button"
                 onClick={() => acknowledgeUpdate()}
-                className="text-xs font-semibold text-stone-600 hover:text-stone-900 underline"
+                className="text-xs font-semibold text-[#c3baad] hover:text-[#F5F2ED] underline"
               >
                 Marcar confirmaciones como vistas
               </button>
@@ -309,26 +309,26 @@ export function ClientDashboardPage() {
                 key={a.id}
                 className={`p-4 rounded-2xl border space-y-2.5 ${
                   a.status === 'CONFIRMED'
-                    ? 'bg-emerald-50 border-emerald-200'
+                    ? 'bg-emerald-950/60 border-emerald-700/60'
                     : a.status === 'COUNTER_PROPOSED'
-                      ? 'bg-blue-50 border-blue-200'
-                      : 'bg-red-50 border-red-200'
+                      ? 'bg-sky-950/60 border-sky-700/60'
+                      : 'bg-red-950/60 border-red-700/60'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-xs space-y-1">
-                    <div className="font-bold text-sm text-stone-900">
+                    <div className="font-bold text-sm text-[#F5F2ED]">
                       {a.status === 'CONFIRMED' && `✓ ${a.shopName} confirmó tu cita`}
                       {a.status === 'COUNTER_PROPOSED' &&
                         `⚡ ${a.shopName} sugiere cambiar tu hora`}
                       {a.status === 'REJECTED' && `✕ ${a.shopName} no pudo confirmar este horario`}
                     </div>
-                    <div className="text-stone-700">
+                    <div className="text-[#c3baad]">
                       {a.serviceName} •{' '}
                       {a.status === 'COUNTER_PROPOSED' ? (
                         <>
                           Nuevo horario propuesto:{' '}
-                          <strong>
+                          <strong className="text-[#F5F2ED]">
                             {formatDateFriendly(a.proposedDate || '')}{' '}
                             {formatTime12(a.proposedStartTime || '')}
                           </strong>
@@ -340,7 +340,7 @@ export function ClientDashboardPage() {
                       )}
                     </div>
                     {a.status === 'REJECTED' && a.rejectionReason && (
-                      <div className="text-red-800">Motivo: {a.rejectionReason}</div>
+                      <div className="text-red-300">Motivo: {a.rejectionReason}</div>
                     )}
                   </div>
 
@@ -348,7 +348,7 @@ export function ClientDashboardPage() {
                     <button
                       type="button"
                       onClick={() => acknowledgeUpdate(a.id)}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-xs font-semibold text-stone-700 shrink-0"
+                      className="px-3 py-1.5 rounded-lg bg-[#484036] border border-[#504d46] text-xs font-semibold text-[#F5F2ED] hover:bg-[#694a37] shrink-0 transition"
                     >
                       Entendido
                     </button>
@@ -361,7 +361,7 @@ export function ClientDashboardPage() {
                       type="button"
                       disabled={busyId === a.id}
                       onClick={() => respondCounter(a.id, true)}
-                      className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold"
+                      className="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-[#F5F2ED] text-xs font-bold transition"
                     >
                       Aceptar {formatTime12(a.proposedStartTime || '')} en 1 toque
                     </button>
@@ -369,7 +369,7 @@ export function ClientDashboardPage() {
                       type="button"
                       disabled={busyId === a.id}
                       onClick={() => respondCounter(a.id, false)}
-                      className="px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-blue-900 text-xs font-semibold"
+                      className="px-3.5 py-2 rounded-xl bg-[#121310] border border-sky-700/60 text-sky-300 text-xs font-semibold hover:bg-[#484036] transition"
                     >
                       No me queda, cancelar
                     </button>
@@ -384,13 +384,13 @@ export function ClientDashboardPage() {
       {/* Loyalty / Visits Tracker per Shop */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
-            <Award className="w-4 h-4 text-amber-600" /> Mis Visitas por Barbería (Tarjeta de Lealtad)
+          <h2 className="text-base font-bold text-[#F5F2ED] flex items-center gap-2">
+            <Award className="w-4 h-4 text-[#c3baad]" /> Mis Visitas por Barbería (Tarjeta de Lealtad)
           </h2>
         </div>
 
         {loyalty.length === 0 ? (
-          <div className="p-5 rounded-2xl bg-white border border-stone-200 text-xs text-stone-500">
+          <div className="p-5 rounded-2xl bg-[#1B1916] border border-[#504d46] text-xs text-[#c3baad]">
             Aquí aparecerán tus tarjetas de sellos únicamente en las barberías que tengan activada una promoción de visitas frecuentes.
           </div>
         ) : (
@@ -398,15 +398,15 @@ export function ClientDashboardPage() {
             {loyalty.map((l) => {
               const stamps = Array.from({ length: l.targetVisits }, (_, idx) => idx < l.progressInCycle);
               return (
-                <div key={l.shopId} className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3 shadow-sm">
+                <div key={l.shopId} className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 space-y-3 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <Link to={`/${l.shopSlug}`} className="font-bold text-sm text-stone-900 hover:underline">
+                      <Link to={`/${l.shopSlug}`} className="font-bold text-sm text-[#F5F2ED] hover:text-[#c3baad] hover:underline">
                         {l.shopName}
                       </Link>
-                      <div className="text-xs text-stone-500">{l.neighborhood}</div>
+                      <div className="text-xs text-[#c3baad]">{l.neighborhood}</div>
                     </div>
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-950/60 text-amber-300 border border-amber-700/60">
                       {l.completedVisits} corte{l.completedVisits === 1 ? '' : 's'}
                     </span>
                   </div>
@@ -417,8 +417,8 @@ export function ClientDashboardPage() {
                         key={idx}
                         className={`w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-bold border ${
                           filled
-                            ? 'bg-stone-900 text-amber-400 border-stone-900'
-                            : 'bg-stone-50 text-stone-400 border-stone-200'
+                            ? 'bg-[#694a37] text-[#F5F2ED] border-[#7D5A44]'
+                            : 'bg-[#121310] text-[#c3baad] border-[#504d46]'
                         }`}
                       >
                         {filled ? '✓' : idx + 1}
@@ -426,12 +426,12 @@ export function ClientDashboardPage() {
                     ))}
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-stone-600 flex-wrap gap-1">
+                  <div className="flex items-center justify-between text-xs text-[#c3baad] flex-wrap gap-1">
                     <span>
-                      Progreso: <strong>{l.progressInCycle} / {l.targetVisits}</strong> • Premio: <strong className="text-stone-900">{l.rewardText}</strong>
+                      Progreso: <strong className="text-[#F5F2ED]">{l.progressInCycle} / {l.targetVisits}</strong> • Premio: <strong className="text-[#F5F2ED]">{l.rewardText}</strong>
                     </span>
                     {l.rewardsEarned > 0 && (
-                      <span className="font-bold text-emerald-700">
+                      <span className="font-bold text-emerald-400">
                         ★ {l.rewardsEarned} premio{l.rewardsEarned === 1 ? '' : 's'} desbloqueado{l.rewardsEarned === 1 ? '' : 's'}
                       </span>
                     )}
@@ -445,44 +445,44 @@ export function ClientDashboardPage() {
 
       {/* Appointments History */}
       <section className="space-y-3">
-        <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-amber-600" /> Mis Citas ({appointments.length})
+        <h2 className="text-base font-bold text-[#F5F2ED] flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-[#c3baad]" /> Mis Citas ({appointments.length})
         </h2>
 
         {appointments.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-white border border-stone-200 text-center space-y-2">
-            <p className="text-sm text-stone-600">Aún no tienes citas registradas con esta cuenta.</p>
-            <Link to="/" className="inline-block px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-semibold">
+          <div className="p-6 rounded-2xl bg-[#1B1916] border border-[#504d46] text-center space-y-2">
+            <p className="text-sm text-[#c3baad]">Aún no tienes citas registradas con esta cuenta.</p>
+            <Link to="/" className="inline-block px-4 py-2 rounded-xl bg-[#694a37] hover:bg-[#7D5A44] text-[#F5F2ED] text-xs font-semibold transition">
               Explorar barberías en Guadalajara
             </Link>
           </div>
         ) : (
           <div className="space-y-3">
             {appointments.map((a) => (
-              <div key={a.id} className="bg-white border border-stone-200 rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
+              <div key={a.id} className="bg-[#1B1916] border border-[#504d46] rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
-                    <Link to={`/${a.shopSlug}`} className="font-bold text-sm text-stone-900 hover:underline">
+                    <Link to={`/${a.shopSlug}`} className="font-bold text-sm text-[#F5F2ED] hover:text-[#c3baad] hover:underline">
                       {a.shopName}
                     </Link>
-                    <div className="text-stone-500 flex items-center gap-1 mt-0.5">
+                    <div className="text-[#c3baad] flex items-center gap-1 mt-0.5">
                       <MapPin className="w-3 h-3" /> {a.shopNeighborhood} • {a.staffName}
                     </div>
                   </div>
 
                   <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold border ${
                       a.status === 'CONFIRMED'
-                        ? 'bg-emerald-50 text-emerald-700'
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
                         : a.status === 'PENDING'
-                          ? 'bg-amber-50 text-amber-700'
+                          ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
                           : a.status === 'COUNTER_PROPOSED'
-                            ? 'bg-blue-50 text-blue-700'
+                            ? 'bg-sky-950/60 text-sky-300 border-sky-700/60'
                             : a.status === 'COMPLETED'
-                              ? 'bg-stone-900 text-amber-300'
+                              ? 'bg-[#484036] text-[#F5F2ED] border-[#504d46]'
                               : a.status === 'EXPIRED'
-                                ? 'bg-stone-100 text-stone-600 border border-stone-200'
-                                : 'bg-red-50 text-red-700'
+                                ? 'bg-[#121310] text-[#c3baad] border-[#504d46]'
+                                : 'bg-red-950/60 text-red-300 border-red-700/60'
                     }`}
                   >
                     {(a.status === 'PENDING' || a.status === 'EXPIRED') && (
@@ -508,11 +508,11 @@ export function ClientDashboardPage() {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                  <div>
-                    <span className="font-semibold text-stone-900">{a.serviceName}</span> •{' '}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#504d46]/60">
+                  <div className="text-[#c3baad]">
+                    <span className="font-semibold text-[#F5F2ED]">{a.serviceName}</span> •{' '}
                     <span>{formatDateFriendly(a.date)} {formatTime12(a.startTime)}</span> •{' '}
-                    <strong>${a.quotedTotalMxn} MXN</strong>
+                    <strong className="text-[#c3baad]">${a.quotedTotalMxn} MXN</strong>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -533,14 +533,14 @@ export function ClientDashboardPage() {
                             notes: a.clientNotes
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 font-semibold transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60 font-semibold transition"
                       >
                         <CalendarPlus className="w-3 h-3" /> Agregar a mi calendario
                       </button>
                     )}
                     <Link
                       to={`/c/${a.id}`}
-                      className="inline-flex items-center gap-1 font-semibold text-stone-700 hover:text-stone-900 underline"
+                      className="inline-flex items-center gap-1 font-semibold text-[#F5F2ED] hover:text-[#c3baad] underline"
                     >
                       Ver detalle <ExternalLink className="w-3 h-3" />
                     </Link>
@@ -549,7 +549,7 @@ export function ClientDashboardPage() {
                         type="button"
                         disabled={busyId === a.id}
                         onClick={() => cancelAppt(a.id)}
-                        className="text-red-600 font-semibold hover:underline"
+                        className="text-red-400 font-semibold hover:underline"
                       >
                         Cancelar
                       </button>
