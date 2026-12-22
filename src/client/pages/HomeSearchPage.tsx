@@ -3,13 +3,10 @@ import { Link } from 'react-router-dom';
 import {
   Search,
   MapPin,
-  Scissors,
-  Clock,
-  CheckCircle2,
-  ArrowRight,
   Crosshair,
   SlidersHorizontal,
-  X
+  X,
+  ArrowUpRight
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { formatDistanceKm } from '../../shared/geo.js';
@@ -29,6 +26,7 @@ interface ShopCard {
   longitude?: number | null;
   distanceKm?: number | null;
   logoUrl?: string | null;
+  galleryUrls?: string[] | null;
   minPriceMxn: number;
   slotsToday: number;
   closedReason: string;
@@ -61,6 +59,7 @@ export function HomeSearchPage() {
   const [shops, setShops] = useState<ShopCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [heroSrc, setHeroSrc] = useState<string | null>('/demo/galeria-2.webp');
 
   const availableNeighborhoods = municipality
     ? ZMG_ZONES.find((z) => z.municipality === municipality)?.neighborhoods || []
@@ -148,84 +147,117 @@ export function HomeSearchPage() {
     );
   }
 
+  function handleHeroImageError() {
+    setHeroSrc((prev) => {
+      if (prev === '/demo/galeria-2.webp') return '/demo/galeria-1.webp';
+      return null;
+    });
+  }
+
   return (
-    <div className="space-y-6">
-      {/* Hero & Minimalist Search Bar */}
-      <section className="rounded-2xl bg-[#141418] text-[#FFFFFF] p-5 sm:p-7 shadow-md border border-[#2C2C35] space-y-4">
-        <div className="space-y-1.5 max-w-2xl">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-[#1E1E24] text-[#A1A1AA] px-2.5 py-1 rounded-full border border-[#2C2C35]">
-            <MapPin className="w-3.5 h-3.5" /> Zona Metropolitana de Guadalajara
-          </span>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
-            Encuentra tu barbería o estética y aparta horario en segundos
-          </h1>
-          <p className="text-sm text-[#A1A1AA]">
-            Sin descargar aplicaciones ni esperar horas en WhatsApp. Elige día, manda tu solicitud y
-            el barbero o estilista te confirma directo.
-          </p>
-        </div>
-
-        {/* Single Clean Row: Search Input + Filtros + Cerca de mí */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-          <div className="flex-1 min-w-0 relative">
-            <Search className="w-4 h-4 text-[#A1A1AA] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Nombre o colonia (ej. Chapultepec)"
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#0A0A0C] border border-[#2C2C35] text-sm text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#A1A1AA]"
+    <div className="space-y-10 sm:space-y-12">
+      {/* Photographic Editorial Hero */}
+      <section className="space-y-4">
+        <div className="rounded-3xl overflow-hidden relative bg-[#141417] border border-white/[0.08] min-h-[380px] sm:min-h-[440px] flex flex-col justify-end">
+          {heroSrc && (
+            <img
+              src={heroSrc}
+              alt="Barbería editorial en Guadalajara"
+              onError={handleHeroImageError}
+              className="absolute inset-0 w-full h-full object-cover object-center"
             />
-          </div>
+          )}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#0B0B0D]/90 via-[#0B0B0D]/55 to-[#0B0B0D]/25"
+          />
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
-              aria-expanded={filtersOpen}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition ${
-                filtersOpen || activeFiltersCount > 0
-                  ? 'bg-[#1E1E24] border-[#A1A1AA] text-[#FFFFFF]'
-                  : 'bg-[#0A0A0C] border-[#2C2C35] text-[#FFFFFF] hover:border-[#A1A1AA]'
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4 text-[#A1A1AA]" />
-              <span>Filtros</span>
-              {activeFiltersCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#DC2626] text-[#FFFFFF] text-[11px] font-bold">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </button>
+          <div className="relative z-10 p-6 sm:p-10 lg:p-12 space-y-6">
+            <div className="space-y-3 max-w-3xl">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#D4D4D8]/80">
+                Zona Metropolitana de Guadalajara
+              </p>
+              <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.25rem] font-extrabold tracking-tight uppercase leading-[1.03] text-[#FAFAFA] max-w-3xl">
+                TU CORTE EN GUADALAJARA. SIN FILAS.
+              </h1>
+              <p className="text-sm sm:text-base text-[#D4D4D8] max-w-xl">
+                Reserva directo en las mejores barberías y estéticas de la ZMG, sin esperar en WhatsApp.
+              </p>
+            </div>
 
-            <button
-              type="button"
-              disabled={geoLoading}
-              onClick={handleNearMeClick}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition border ${
-                userCoords
-                  ? 'bg-[#2563EB] hover:bg-[#3B82F6] text-[#FFFFFF] border-[#2563EB]'
-                  : 'bg-[#DC2626] hover:bg-[#EF4444] text-[#FFFFFF] border-[#DC2626]'
-              }`}
-            >
-              <Crosshair className="w-4 h-4" />
-              <span>
-                {geoLoading
-                  ? 'Ubicando...'
-                  : userCoords
-                    ? 'Cerca de mí (Activo)'
-                    : 'Cerca de mí'}
-              </span>
-            </button>
+            {/* Single Floating Matte Dark Bar */}
+            <div className="bg-[#141417]/90 backdrop-blur-md border border-white/15 rounded-3xl sm:rounded-full p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shadow-2xl max-w-3xl">
+              <div className="flex-1 min-w-0 relative flex items-center">
+                <Search className="w-4 h-4 text-[#9A9AA3] absolute left-4 pointer-events-none" />
+                <input
+                  type="text"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Busca barbería, estética o colonia..."
+                  className="w-full pl-11 pr-9 py-2.5 bg-transparent text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none"
+                />
+                {q && (
+                  <button
+                    type="button"
+                    onClick={() => setQ('')}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-3 p-1 text-[#9A9AA3] hover:text-[#FAFAFA] transition"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium transition ${
+                    filtersOpen || activeFiltersCount > 0
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white/10 text-white hover:bg-white/15'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>Filtros</span>
+                  {activeFiltersCount > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFFFFF] text-[#0B0B0D] text-[10px] font-bold">
+                      {activeFiltersCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={geoLoading}
+                  onClick={handleNearMeClick}
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60"
+                >
+                  {userCoords ? (
+                    <span className="w-2 h-2 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                  ) : (
+                    <Crosshair className="w-4 h-4" />
+                  )}
+                  <span>
+                    {geoLoading
+                      ? 'Ubicando...'
+                      : userCoords
+                        ? 'Cerca de mí'
+                        : 'Cerca de mí'}
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Collapsible Filters Panel */}
+        {/* Collapsible Clean Filters Panel */}
         {filtersOpen && (
-          <div className="rounded-xl bg-[#0A0A0C] border border-[#2C2C35] p-4 space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-[#141417] border border-white/[0.08] p-5 sm:p-6 space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA] mb-1">
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2">
                   Municipio
                 </label>
                 <select
@@ -234,7 +266,7 @@ export function HomeSearchPage() {
                     setMunicipality(e.target.value);
                     setNeighborhood('');
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-[#141418] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition"
                 >
                   <option value="">Todo Guadalajara (ZMG)</option>
                   {ZMG_ZONES.map((z) => (
@@ -246,13 +278,13 @@ export function HomeSearchPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA] mb-1">
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2">
                   Colonia
                 </label>
                 <select
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#141418] border border-[#2C2C35] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#A1A1AA]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition"
                 >
                   <option value="">Todas las colonias</option>
                   {availableNeighborhoods.map((n) => (
@@ -264,11 +296,11 @@ export function HomeSearchPage() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA]">
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3]">
                 Giro
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {[
                   { id: 'ALL', label: 'Todo' },
                   { id: 'BARBERSHOP', label: 'Barberías' },
@@ -279,12 +311,10 @@ export function HomeSearchPage() {
                     key={pill.id}
                     type="button"
                     onClick={() => setCategory(pill.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition border ${
                       category === pill.id
-                        ? pill.id === 'SALON'
-                          ? 'bg-[#A1A1AA] text-[#0A0A0C] border-[#A1A1AA]'
-                          : 'bg-[#DC2626] text-[#FFFFFF] border-[#DC2626]'
-                        : 'bg-[#141418] text-[#A1A1AA] border-[#2C2C35] hover:text-[#FFFFFF] hover:border-[#A1A1AA]'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                        : 'bg-white/[0.04] text-[#9A9AA3] border-white/[0.08] hover:text-[#FAFAFA] hover:bg-white/[0.08]'
                     }`}
                   >
                     {pill.label}
@@ -293,14 +323,14 @@ export function HomeSearchPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#2C2C35]/60">
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-[#FFFFFF] cursor-pointer select-none mr-1">
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-white/[0.08]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-2 text-xs text-[#FAFAFA] cursor-pointer select-none mr-1">
                   <input
                     type="checkbox"
                     checked={openToday}
                     onChange={(e) => setOpenToday(e.target.checked)}
-                    className="rounded accent-[#DC2626] w-4 h-4"
+                    className="rounded accent-[#FFFFFF] w-4 h-4 bg-[#0B0B0D] border-white/20"
                   />
                   Solo con lugares libres hoy
                 </label>
@@ -329,10 +359,10 @@ export function HomeSearchPage() {
                     key={chip.key}
                     type="button"
                     onClick={chip.toggle}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                    className={`px-3 py-1 rounded-full text-xs font-medium border transition ${
                       chip.active
-                        ? 'bg-[#DC2626] text-[#FFFFFF] border-[#EF4444]'
-                        : 'bg-[#141418] text-[#A1A1AA] border-[#2C2C35] hover:text-[#FFFFFF] hover:border-[#A1A1AA]'
+                        ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                        : 'bg-white/[0.04] text-[#9A9AA3] border-white/[0.08] hover:text-[#FAFAFA] hover:bg-white/[0.08]'
                     }`}
                   >
                     {chip.active ? '✓ ' : ''}
@@ -344,7 +374,7 @@ export function HomeSearchPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="text-xs font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] underline"
+                className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] underline underline-offset-4 transition"
               >
                 Limpiar filtros
               </button>
@@ -352,14 +382,18 @@ export function HomeSearchPage() {
           </div>
         )}
 
-        {geoMessage && <div className="text-xs text-amber-300">{geoMessage}</div>}
+        {geoMessage && (
+          <div className="rounded-xl bg-[#141417] border border-white/[0.08] px-4 py-2.5 text-xs text-[#D4D4D8]">
+            {geoMessage}
+          </div>
+        )}
       </section>
 
-      {/* Results List */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display text-base font-bold text-[#FFFFFF]">
+      {/* Editorial Catalog Grid */}
+      <section className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h2 className="font-display text-lg font-bold tracking-tight text-[#FAFAFA]">
               {loading
                 ? 'Buscando locales...'
                 : `${shops.length} negocio${shops.length === 1 ? '' : 's'} disponible${shops.length === 1 ? '' : 's'}`}
@@ -368,129 +402,176 @@ export function HomeSearchPage() {
               <button
                 type="button"
                 onClick={() => setUserCoords(null)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-700/60 px-2.5 py-0.5 rounded-full hover:bg-emerald-900/60"
+                className="inline-flex items-center gap-1.5 text-xs font-medium bg-white/10 text-[#FAFAFA] px-3 py-1 rounded-full hover:bg-white/15 transition"
               >
-                Ordenado por cercanía a tu ubicación <X className="w-3 h-3" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                Ordenado por cercanía <X className="w-3 h-3" />
               </button>
             )}
           </div>
-          <Link to="/registro" className="text-xs font-semibold text-[#A1A1AA] hover:text-[#FFFFFF] hover:underline">
-            ¿Tienes barbería o estética? Regístrala gratis →
+          <Link
+            to="/registro"
+            className="text-xs font-medium text-[#9A9AA3] hover:text-[#FAFAFA] transition"
+          >
+            ¿Tienes barbería o estética? Regístrala →
           </Link>
         </div>
 
         {error && (
-          <div className="p-4 rounded-xl bg-red-950/60 border border-red-700/60 text-sm text-red-300">
+          <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] text-sm text-red-300">
             {error}
           </div>
         )}
 
         {!loading && shops.length === 0 && (
-          <div className="p-8 rounded-2xl bg-[#141418] border border-[#2C2C35] text-center space-y-2">
-            <Scissors className="w-8 h-8 text-[#A1A1AA] mx-auto" />
-            <div className="font-semibold text-[#FFFFFF]">
+          <div className="p-10 rounded-2xl bg-[#141417] border border-white/[0.08] text-center space-y-3">
+            <div className="font-display text-base font-bold text-[#FAFAFA]">
               No encontramos locales con esos filtros
             </div>
-            <p className="text-sm text-[#A1A1AA]">
+            <p className="text-sm text-[#9A9AA3]">
               Prueba cambiando la colonia o quitando el filtro de lugares hoy.
             </p>
+            {(activeFiltersCount > 0 || q.trim()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQ('');
+                  clearFilters();
+                }}
+                className="inline-flex items-center px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition"
+              >
+                Limpiar filtros
+              </button>
+            )}
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {shops.map((shop) => {
-            const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
-            const distanceLabel =
-              typeof shop.distanceKm === 'number' ? formatDistanceKm(shop.distanceKm) : null;
-            return (
-              <Link
-                key={shop.id}
-                to={`/${shop.slug}`}
-                className="group block rounded-2xl bg-[#141418] border border-[#2C2C35] hover:border-[#A1A1AA] p-4 sm:p-5 transition shadow-sm"
-              >
-                <div className="flex items-start gap-3.5">
-                  {shop.logoUrl ? (
-                    <img
-                      src={shop.logoUrl}
-                      alt={`Logo de ${shop.name}`}
-                      loading="lazy"
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-[#2C2C35]/60 bg-[#0A0A0C]"
-                    />
-                  ) : (
+        {loading && shops.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="space-y-3.5 animate-pulse">
+                <div className="aspect-[16/10] w-full rounded-2xl bg-[#141417] border border-white/[0.06]" />
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-2 flex-1">
+                    <div className="h-5 w-2/3 rounded bg-[#1C1C21]" />
+                    <div className="h-4 w-1/2 rounded bg-[#141417]" />
+                  </div>
+                  <div className="h-4 w-16 rounded bg-[#1C1C21]" />
+                </div>
+                <div className="h-3.5 w-1/3 rounded bg-[#141417]" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {shops.map((shop) => {
+              const coverUrl =
+                Array.isArray(shop.galleryUrls) && shop.galleryUrls.length > 0 && shop.galleryUrls[0]
+                  ? shop.galleryUrls[0]
+                  : null;
+              const distanceLabel =
+                typeof shop.distanceKm === 'number' ? formatDistanceKm(shop.distanceKm) : null;
+
+              return (
+                <Link
+                  key={shop.id}
+                  to={`/${shop.slug}`}
+                  className="group block focus:outline-none"
+                >
+                  <div className="relative aspect-[16/10] w-full rounded-2xl bg-[#141417] overflow-hidden border border-white/[0.06]">
+                    {coverUrl ? (
+                      <img
+                        src={coverUrl}
+                        alt={shop.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-500 ease-out"
+                      />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className="w-full h-full bg-gradient-to-br from-[#1C1C21] via-[#141417] to-[#0B0B0D] group-hover:scale-105 transition duration-500 ease-out flex items-center justify-center"
+                      >
+                        <span className="font-display font-extrabold text-5xl tracking-tighter text-white/[0.06] select-none">
+                          {getShopInitials(shop.name)}
+                        </span>
+                      </div>
+                    )}
+
                     <div
                       aria-hidden="true"
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl shrink-0 border border-[#2C2C35]/60 bg-[#1E1E24] text-[#FFFFFF] flex items-center justify-center font-display font-extrabold text-xl sm:text-2xl tracking-tight"
-                    >
-                      {getShopInitials(shop.name)}
-                    </div>
-                  )}
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0B0D]/70 via-transparent to-transparent"
+                    />
 
-                  <div className="flex-1 min-w-0 flex items-start justify-between gap-2.5">
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                            isSalon
-                              ? 'bg-[#1E1E24] text-[#A1A1AA] border-[#2C2C35]'
-                              : 'bg-[#2563EB]/20 text-blue-300 border-[#2563EB]/50'
-                          }`}
-                        >
-                          {CATEGORY_LABELS[shop.category] || 'Barbería'}
+                    {distanceLabel && (
+                      <span className="absolute top-3 right-3 inline-flex items-center gap-1 bg-[#0B0B0D]/75 backdrop-blur-md border border-white/10 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA]">
+                        <MapPin className="w-3 h-3 text-[#9A9AA3]" />
+                        {distanceLabel}
+                      </span>
+                    )}
+
+                    <div className="absolute bottom-3 left-3 w-12 h-12 rounded-xl bg-[#0B0B0D]/90 border border-white/15 shadow-lg overflow-hidden flex items-center justify-center backdrop-blur-sm">
+                      {shop.logoUrl ? (
+                        <img
+                          src={shop.logoUrl}
+                          alt={`Logo de ${shop.name}`}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-display font-extrabold text-sm tracking-tight text-[#FAFAFA]">
+                          {getShopInitials(shop.name)}
                         </span>
-                        {shop.isVerified && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-700/60 px-2 py-0.5 rounded-full">
-                            <CheckCircle2 className="w-3 h-3" /> Verificado
-                          </span>
-                        )}
-                        {distanceLabel && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#1E1E24] text-[#FFFFFF] border border-[#2C2C35] px-2 py-0.5 rounded-full">
-                            <MapPin className="w-2.5 h-2.5 text-[#A1A1AA]" /> {distanceLabel}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="font-display font-bold text-base text-[#FFFFFF] group-hover:text-[#A1A1AA] transition leading-snug">
-                        {shop.name}
-                      </h3>
-                      <div className="text-xs text-[#A1A1AA]">
-                        {shop.neighborhood}, {shop.municipality}
-                      </div>
-                      <div className="text-xs text-[#A1A1AA]/80 truncate">{shop.addressLine}</div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="text-[11px] text-[#A1A1AA]">Desde</div>
-                      <div className="font-display font-bold text-base text-[#A1A1AA]">
-                        ${shop.minPriceMxn}
-                      </div>
+                      )}
                     </div>
                   </div>
-                </div>
 
-                <div className="mt-4 pt-3 border-t border-[#2C2C35]/60 flex items-center justify-between gap-2 text-xs">
-                  {shop.slotsToday > 0 ? (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                      {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} libre
-                      {shop.slotsToday === 1 ? '' : 's'} hoy
-                    </span>
-                  ) : shop.closedReason === 'CLOSED_TODAY_OVERRIDE' ? (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-red-400">
-                      <Clock className="w-3.5 h-3.5" /> Cerrado por hoy (agenda mañana)
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[#A1A1AA]">
-                      <Clock className="w-3.5 h-3.5" /> Sin lugares hoy • Ver próximos días
-                    </span>
-                  )}
+                  <div className="pt-3.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug truncate group-hover:text-white transition">
+                          {shop.name}
+                        </h3>
+                        <p className="text-sm text-[#9A9AA3] truncate">
+                          {CATEGORY_LABELS[shop.category] || 'Barbería'} · {shop.neighborhood}
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold text-[#FAFAFA] whitespace-nowrap pt-0.5">
+                        Desde ${shop.minPriceMxn}
+                      </span>
+                    </div>
 
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#FFFFFF] group-hover:text-[#A1A1AA] group-hover:translate-x-0.5 transition">
-                    Ver horarios <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+                    <div className="pt-1 flex items-center justify-between gap-2 text-xs">
+                      {shop.slotsToday > 0 ? (
+                        <span className="inline-flex items-center gap-2 font-medium text-[#D4D4D8]">
+                          <span
+                            className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0"
+                            aria-hidden="true"
+                          />
+                          {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} hoy
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-2 font-medium text-[#9A9AA3]">
+                          <span
+                            className="w-2 h-2 rounded-full bg-white/25 shrink-0"
+                            aria-hidden="true"
+                          />
+                          {shop.closedReason === 'CLOSED_TODAY_OVERRIDE'
+                            ? 'Cerrado hoy · Agenda mañana'
+                            : 'Sin lugares hoy · Próximos días'}
+                        </span>
+                      )}
+
+                      <span className="inline-flex items-center gap-1 font-medium text-[#9A9AA3] group-hover:text-[#FAFAFA] transition shrink-0">
+                        Reservar
+                        <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

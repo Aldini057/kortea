@@ -4,31 +4,32 @@
 
 :root {
   color-scheme: dark;
-  --kortea-bg: #0A0A0C;
-  --kortea-surface: #141418;
-  --kortea-elevated: #1E1E24;
-  --kortea-border: #2C2C35;
-  --kortea-sand: #1E1E24;
-  --kortea-ink: #FFFFFF;
-  --kortea-muted: #A1A1AA;
-  --kortea-accent: #DC2626;
-  --kortea-accent-hover: #EF4444;
-  --kortea-accent-soft: #1E1E24;
-  --kortea-accent-ink: #FFFFFF;
-  --kortea-hero-bg: #141418;
-  --kortea-hero-card: #1E1E24;
-  --kortea-cta-text: #FFFFFF;
+  --kortea-bg: #0B0B0D;
+  --kortea-surface: #141417;
+  --kortea-elevated: #1C1C21;
+  --kortea-border: rgba(255, 255, 255, 0.08);
+  --kortea-sand: #1C1C21;
+  --kortea-ink: #FAFAFA;
+  --kortea-muted: #9A9AA3;
+  --kortea-accent: #FFFFFF;
+  --kortea-accent-hover: #E4E4E7;
+  --kortea-accent-soft: #1C1C21;
+  --kortea-accent-ink: #0B0B0D;
+  --kortea-hero-bg: #141417;
+  --kortea-hero-card: #1C1C21;
+  --kortea-cta-text: #0B0B0D;
+  --kortea-available: #22C55E;
 }
 
 [data-shop-theme='SALON'],
 [data-shop-theme='UNISEX'] {
-  --kortea-accent: #DC2626;
-  --kortea-accent-hover: #EF4444;
-  --kortea-accent-soft: #1E1E24;
-  --kortea-accent-ink: #FFFFFF;
-  --kortea-hero-bg: #141418;
-  --kortea-hero-card: #1E1E24;
-  --kortea-cta-text: #FFFFFF;
+  --kortea-accent: #FFFFFF;
+  --kortea-accent-hover: #E4E4E7;
+  --kortea-accent-soft: #1C1C21;
+  --kortea-accent-ink: #0B0B0D;
+  --kortea-hero-bg: #141417;
+  --kortea-hero-card: #1C1C21;
+  --kortea-cta-text: #0B0B0D;
 }
 
 select {
@@ -36,15 +37,16 @@ select {
 }
 
 select option {
-  background-color: #141418;
-  color: #FFFFFF;
+  background-color: #141417;
+  color: #FAFAFA;
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   background-color: var(--kortea-bg);
   color: var(--kortea-ink);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
@@ -52,7 +54,7 @@ h1,
 h2,
 h3,
 .font-display {
-  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 }
 
 @media (max-width: 767px) {

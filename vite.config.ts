@@ -14,8 +14,8 @@ export default defineConfig({
         short_name: 'Kortea',
         description:
           'Reserva citas al instante y administra tu barbería o estética en Guadalajara y la ZMG.',
-        theme_color: '#0A0A0C',
-        background_color: '#0A0A0C',
+        theme_color: '#0B0B0D',
+        background_color: '#0B0B0D',
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
