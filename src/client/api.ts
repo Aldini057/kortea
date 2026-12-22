@@ -6,6 +6,7 @@ export interface OwnerShopSummary {
   name: string;
   isClosedRestOfToday: boolean;
   logoUrl?: string | null;
+  onboardingCompleted?: boolean;
 }
 
 const TOKEN_KEY = 'kortea_owner_token';
@@ -78,7 +79,9 @@ export function getSavedOwnerShop(): OwnerShopSummary | null {
       slug: parsed.slug,
       name: parsed.name,
       isClosedRestOfToday: Boolean(parsed.isClosedRestOfToday),
-      logoUrl: parsed.logoUrl || null
+      logoUrl: parsed.logoUrl || null,
+      onboardingCompleted:
+        parsed.onboardingCompleted === undefined ? undefined : Boolean(parsed.onboardingCompleted)
     };
   } catch {
     return null;

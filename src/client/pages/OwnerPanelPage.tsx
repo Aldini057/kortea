@@ -160,6 +160,8 @@ interface OverviewData {
     dailyGoalMxn: number;
     galleryUrls?: string[];
     logoUrl?: string | null;
+    onboardingCompleted?: boolean;
+    onboarding_completed?: number;
   };
   adBanner: AdBannerData | null;
   qr: {
@@ -423,6 +425,7 @@ export function OwnerPanelPage() {
   const [tgPendingLink, setTgPendingLink] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [showWelcomeCard, setShowWelcomeCard] = useState(false);
 
   // Quick reject / counter-propose / charge controls per appointment id
   const [counterId, setCounterId] = useState<string | null>(null);
@@ -592,6 +595,17 @@ export function OwnerPanelPage() {
         {},
         true
       );
+      if (ov.shop.onboarding_completed === 0 || ov.shop.onboardingCompleted === false) {
+        navigate('/panel/bienvenida', { replace: true });
+        return;
+      }
+      try {
+        if (localStorage.getItem(`kortea_panel_welcome_${ov.shop.id}`) === 'pending') {
+          setShowWelcomeCard(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
       setOverview(ov);
       if (!selectedDate) setSelectedDate(ov.todayGdl);
 
@@ -2175,6 +2189,51 @@ export function OwnerPanelPage() {
       {error && (
         <div className="px-4 py-3 rounded-2xl bg-red-950/50 border border-red-700/60 text-xs font-semibold text-red-300">
           {error}
+        </div>
+      )}
+
+      {isMainRoute && showWelcomeCard && (
+        <div className="rounded-2xl bg-[#141417] border border-white/[0.14] p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-[#FAFAFA]">
+                ¡Listo! Así funciona tu panel
+              </h2>
+              <p className="text-xs text-[#9A9AA3] mt-0.5">
+                Las 3 áreas principales para operar tu negocio todos los días:
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.setItem(`kortea_panel_welcome_${overview.shop.id}`, 'dismissed');
+                } catch {
+                  // ignore storage errors
+                }
+                setShowWelcomeCard(false);
+              }}
+              className="min-h-[40px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold shrink-0 transition"
+            >
+              Entendido
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-2 text-xs">
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3">
+              <div className="font-bold text-[#FAFAFA]">Agenda</div>
+              <p className="text-[#9A9AA3] mt-0.5">Tus citas y solicitudes por confirmar.</p>
+            </div>
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3">
+              <div className="font-bold text-[#FAFAFA]">Caja</div>
+              <p className="text-[#9A9AA3] mt-0.5">Cobros del día y corte rápido.</p>
+            </div>
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3">
+              <div className="font-bold text-[#FAFAFA]">Menú ☰ arriba a la derecha</div>
+              <p className="text-[#9A9AA3] mt-0.5">
+                Tienda, Promociones, Ajustes y Ver mi página.
+              </p>
+            </div>
+          </div>
         </div>
       )}
 

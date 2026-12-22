@@ -6,6 +6,7 @@ import { ShopProfilePage } from './pages/ShopProfilePage.js';
 import { AppointmentTrackPage } from './pages/AppointmentTrackPage.js';
 import { AuthPage } from './pages/AuthPage.js';
 import { OwnerPanelPage } from './pages/OwnerPanelPage.js';
+import { OnboardingPage } from './pages/OnboardingPage.js';
 import { ClientAuthPage } from './pages/ClientAuthPage.js';
 import { ClientDashboardPage } from './pages/ClientDashboardPage.js';
 import { StaffChairPage } from './pages/StaffChairPage.js';
@@ -311,7 +312,22 @@ function AppHeader({
             </Link>
           )}
 
-          {isOwner && (
+          {isOwner &&
+            (pathname === '/panel/bienvenida' ? (
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-[#141417] border border-white/[0.10] text-[11px] font-semibold text-[#9A9AA3]">
+                  Configuración inicial
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLogoutConfirmOpen(true)}
+                  className="min-h-[36px] px-3 rounded-full border border-white/[0.14] hover:border-white/[0.3] text-xs font-semibold text-[#FAFAFA] inline-flex items-center gap-1.5 transition shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>Cerrar sesión</span>
+                </button>
+              </div>
+            ) : (
             <>
               <Link
                 to="/panel"
@@ -492,7 +508,7 @@ function AppHeader({
                 />
               ) : null}
             </>
-          )}
+            ))}
 
           {sessionRole === 'staff' && (
             <Link
@@ -661,18 +677,20 @@ function AppShell() {
     }
 
     try {
-      const res = await apiRequest<{ shop: OwnerShopSummary }>(
-        '/api/panel/overview',
-        {},
-        'owner'
-      );
+      const res = await apiRequest<{
+        shop: OwnerShopSummary & { onboarding_completed?: number };
+      }>('/api/panel/overview', {}, 'owner');
       if (getAuthToken() !== tokenAtStart) return;
+      const onboardingCompleted = !(
+        res.shop.onboarding_completed === 0 || res.shop.onboardingCompleted === false
+      );
       const summary: OwnerShopSummary = {
         id: res.shop.id,
         slug: res.shop.slug,
         name: res.shop.name,
         isClosedRestOfToday: Boolean(res.shop.isClosedRestOfToday),
-        logoUrl: res.shop.logoUrl || null
+        logoUrl: res.shop.logoUrl || null,
+        onboardingCompleted
       };
       setOwnerShop(summary);
       saveOwnerShop(summary);
@@ -802,7 +820,10 @@ function AppShell() {
       }
     };
     const onShopUpdated = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ source?: string }>).detail;
+      const detail = (ev as CustomEvent<{ source?: string; onboardingCompleted?: boolean }>).detail;
+      if (detail?.onboardingCompleted === true) {
+        setOwnerShop((prev) => (prev ? { ...prev, onboardingCompleted: true } : prev));
+      }
       if (detail?.source !== 'header' && getActiveSessionRole(pathnameRef.current) === 'owner') {
         void fetchOwnerShop();
       }
@@ -819,6 +840,17 @@ function AppShell() {
       window.removeEventListener('kortea-shop-updated', onShopUpdated);
     };
   }, [fetchClientAlerts, fetchOwnerShop]);
+
+  useEffect(() => {
+    if (
+      sessionRole === 'owner' &&
+      ownerShop?.onboardingCompleted === false &&
+      (pathname === '/panel' ||
+        (pathname.startsWith('/panel/') && pathname !== '/panel/bienvenida'))
+    ) {
+      navigate('/panel/bienvenida', { replace: true });
+    }
+  }, [sessionRole, ownerShop?.onboardingCompleted, pathname, navigate]);
 
   useEffect(() => {
     if (sessionRole === 'client') {
@@ -907,6 +939,7 @@ function AppShell() {
           <Route path="/acceso" element={<AuthPage mode="login" />} />
           <Route path="/registro" element={<AuthPage mode="register" />} />
           <Route path="/panel" element={<OwnerPanelPage />} />
+          <Route path="/panel/bienvenida" element={<OnboardingPage />} />
           <Route path="/panel/tienda" element={<OwnerPanelPage />} />
           <Route path="/panel/promociones" element={<OwnerPanelPage />} />
           <Route path="/panel/ajustes" element={<OwnerPanelPage />} />

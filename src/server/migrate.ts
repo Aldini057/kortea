@@ -13,7 +13,8 @@ async function isSchemaReadyFastPath(db: D1Database): Promise<boolean> {
          (SELECT description FROM products LIMIT 1) AS desc_probe,
          (SELECT promotion_id FROM appointments LIMIT 1) AS promo_probe,
          (SELECT id FROM push_subscriptions LIMIT 1) AS push_probe,
-         (SELECT id FROM owner_verification_codes LIMIT 1) AS owner_otp_probe`
+         (SELECT id FROM owner_verification_codes LIMIT 1) AS owner_otp_probe,
+         (SELECT onboarding_completed FROM shops LIMIT 1) AS onboarding_probe`
     );
     return true;
   } catch {
@@ -73,6 +74,7 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         loyalty_reward_text TEXT NOT NULL DEFAULT '10° corte gratis',
         gallery_urls TEXT NOT NULL DEFAULT '[]',
         logo_url TEXT,
+        onboarding_completed INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -364,6 +366,11 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     "gallery_urls TEXT NOT NULL DEFAULT '[]'"
   );
   await ensureColumn('shops', 'logo_url', 'logo_url TEXT');
+  await ensureColumn(
+    'shops',
+    'onboarding_completed',
+    'onboarding_completed INTEGER NOT NULL DEFAULT 1'
+  );
   await ensureColumn('products', 'description', 'description TEXT');
 
   // Pre-seed QR codes 001..020

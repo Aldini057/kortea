@@ -11,6 +11,8 @@ interface AuthResponse {
     slug: string;
     name: string;
     planTier?: string;
+    onboardingCompleted?: boolean;
+    onboarding_completed?: number;
   };
 }
 
@@ -118,6 +120,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         method: 'POST',
         body: JSON.stringify({ identifier, password })
       });
+      const onboardingDone = !(
+        res.shop?.onboarding_completed === 0 || res.shop?.onboardingCompleted === false
+      );
       setAuthToken(
         res.token,
         res.shop
@@ -126,11 +131,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               slug: res.shop.slug,
               name: res.shop.name,
               isClosedRestOfToday: false,
-              logoUrl: null
+              logoUrl: null,
+              onboardingCompleted: onboardingDone
             }
           : undefined
       );
-      navigate('/panel');
+      navigate(onboardingDone ? '/panel' : '/panel/bienvenida');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Correo/celular o contraseña incorrectos.');
     } finally {
@@ -228,6 +234,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           qrCode
         })
       });
+      const onboardingDone = !(
+        res.shop?.onboarding_completed === 0 || res.shop?.onboardingCompleted === false
+      );
       setAuthToken(
         res.token,
         res.shop
@@ -236,11 +245,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               slug: res.shop.slug,
               name: res.shop.name,
               isClosedRestOfToday: false,
-              logoUrl: null
+              logoUrl: null,
+              onboardingCompleted: onboardingDone
             }
           : undefined
       );
-      navigate('/panel');
+      navigate(onboardingDone ? '/panel' : '/panel/bienvenida');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al confirmar el código y crear tu negocio.');
     } finally {

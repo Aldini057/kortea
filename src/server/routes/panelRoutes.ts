@@ -101,6 +101,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       loyalty_reward_text: string | null;
       gallery_urls: string | null;
       logo_url: string | null;
+      onboarding_completed: number;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const shop = shopRes.rows[0];
@@ -397,7 +398,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
           shop.longitude !== null && shop.longitude !== undefined ? Number(shop.longitude) : null,
         dailyGoalMxn: Number(shop.daily_goal_mxn || 1500),
         galleryUrls: parseGalleryUrls(shop.gallery_urls),
-        logoUrl: sanitizeLogoUrl(shop.logo_url)
+        logoUrl: sanitizeLogoUrl(shop.logo_url),
+        onboardingCompleted: Boolean(shop.onboarding_completed),
+        onboarding_completed: Number(shop.onboarding_completed ?? 1)
       },
       adBanner,
       qr: {
@@ -877,6 +880,44 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       galleryUrls: nextGalleryUrls,
       logoUrl: nextLogoUrl
     });
+  });
+
+  app.post('/api/owner/complete-onboarding', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const [svcRes, schedRes] = await Promise.all([
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM services WHERE shop_id = ? AND is_active = 1`,
+        [auth.shopId]
+      ),
+      query<{ count: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count FROM shop_schedules WHERE shop_id = ? AND is_closed = 0`,
+        [auth.shopId]
+      )
+    ]);
+
+    if (Number(svcRes.rows[0]?.count || 0) < 1) {
+      return c.json(
+        { error: 'Agrega al menos 1 servicio activo antes de publicar tu negocio.' },
+        400
+      );
+    }
+    if (Number(schedRes.rows[0]?.count || 0) < 1) {
+      return c.json(
+        { error: 'Activa al menos 1 día con horario abierto antes de publicar tu negocio.' },
+        400
+      );
+    }
+
+    await query(c.env.DB, `UPDATE shops SET onboarding_completed = 1 WHERE id = ?`, [
+      auth.shopId
+    ]);
+
+    return c.json({ ok: true, onboarding_completed: 1, onboardingCompleted: true });
   });
 
   // --- SERVICES ---

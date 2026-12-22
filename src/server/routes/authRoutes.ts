@@ -471,8 +471,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         params: [userId, fullName, phone, email, passwordHash]
       },
       {
-        sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, municipality, neighborhood, address_line, phone_whatsapp, description)
-              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?)`,
+        sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, municipality, neighborhood, address_line, phone_whatsapp, description, onboarding_completed)
+              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, 0)`,
         params: [
           shopId,
           userId,
@@ -483,7 +483,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           neighborhood,
           addressLine,
           phone,
-          'Atención con cita previa bajo confirmación del barbero.'
+          null
         ]
       },
       {
@@ -491,21 +491,6 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         params: [staffId, shopId, `${fullName.split(' ')[0]} (Dueño)`]
       }
     ];
-
-    for (let dow = 0; dow <= 6; dow++) {
-      statements.push({
-        sql: `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, is_closed)
-              VALUES (?, ?, '10:00', '20:00', ?)`,
-        params: [shopId, dow, dow === 0 ? 1 : 0]
-      });
-    }
-
-    statements.push({
-      sql: `INSERT INTO services (id, shop_id, name, description, duration_min, price_mxn, sort_order) VALUES
-            (?, ?, 'Corte de Cabello', 'Corte clásico o moderno con máquina y tijera.', 30, 150, 1),
-            (?, ?, 'Corte + Barba', 'Servicio completo de cabello y arreglo de barba.', 45, 220, 2)`,
-      params: [crypto.randomUUID(), shopId, crypto.randomUUID(), shopId]
-    });
 
     await batch(c.env.DB, statements);
 
@@ -546,7 +531,14 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       {
         token,
         user: { id: userId, fullName, email, phone, role: 'OWNER' },
-        shop: { id: shopId, slug, name: shopName, planTier: 'FREE' },
+        shop: {
+          id: shopId,
+          slug,
+          name: shopName,
+          planTier: 'FREE',
+          onboardingCompleted: false,
+          onboarding_completed: 0
+        },
         qrCode: assignedQr
       },
       201
@@ -587,9 +579,15 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'Correo/celular o contraseña incorrectos.' }, 401);
     }
 
-    const shopRes = await query<{ id: string; slug: string; name: string; plan_tier: string }>(
+    const shopRes = await query<{
+      id: string;
+      slug: string;
+      name: string;
+      plan_tier: string;
+      onboarding_completed: number;
+    }>(
       c.env.DB,
-      `SELECT id, slug, name, plan_tier FROM shops WHERE owner_id = ? LIMIT 1`,
+      `SELECT id, slug, name, plan_tier, onboarding_completed FROM shops WHERE owner_id = ? LIMIT 1`,
       [user.id]
     );
     const shop = shopRes.rows[0];
@@ -614,7 +612,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         id: shop.id,
         slug: shop.slug,
         name: shop.name,
-        planTier: shop.plan_tier
+        planTier: shop.plan_tier,
+        onboardingCompleted: Boolean(shop.onboarding_completed),
+        onboarding_completed: Number(shop.onboarding_completed ?? 1)
       }
     });
   });
@@ -630,9 +630,15 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         `SELECT id, full_name, email, phone, role FROM users WHERE id = ?`,
         [auth.userId]
       ),
-      query<{ id: string; slug: string; name: string; plan_tier: string }>(
+      query<{
+        id: string;
+        slug: string;
+        name: string;
+        plan_tier: string;
+        onboarding_completed: number;
+      }>(
         c.env.DB,
-        `SELECT id, slug, name, plan_tier FROM shops WHERE id = ?`,
+        `SELECT id, slug, name, plan_tier, onboarding_completed FROM shops WHERE id = ?`,
         [auth.shopId]
       ),
       query<{ code: string; scans_count: number }>(
@@ -642,9 +648,16 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       )
     ]);
 
+    const shopRow = shopRes.rows[0];
     return c.json({
       user: userRes.rows[0],
-      shop: shopRes.rows[0],
+      shop: shopRow
+        ? {
+            ...shopRow,
+            onboarding_completed: Number(shopRow.onboarding_completed ?? 1),
+            onboardingCompleted: Boolean(shopRow.onboarding_completed)
+          }
+        : null,
       qr: qrRes.rows[0] || null
     });
   });

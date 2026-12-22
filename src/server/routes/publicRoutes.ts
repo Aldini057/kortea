@@ -102,7 +102,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       Math.abs(rawLng) <= 180 &&
       !(rawLat === 0 && rawLng === 0);
 
-    const conditions: string[] = ['s.is_published = 1'];
+    const conditions: string[] = ['s.is_published = 1', 's.onboarding_completed = 1'];
     const values: unknown[] = [];
 
     if (qParams.municipality?.trim()) {
