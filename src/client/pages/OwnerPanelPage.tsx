@@ -40,7 +40,7 @@ import {
   Wallet,
   X
 } from 'lucide-react';
-import { apiRequest, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
+import { apiRequest, clearAllSessions, formatDateFriendly, formatTime12, getAuthToken, setAuthToken } from '../api.js';
 import { uploadCompressedImage } from '../imageCompress.js';
 import {
   getActivePushEndpoint,
@@ -1626,7 +1626,7 @@ export function OwnerPanelPage() {
   }
 
   function logout() {
-    setAuthToken(null);
+    clearAllSessions();
     navigate('/');
   }
 

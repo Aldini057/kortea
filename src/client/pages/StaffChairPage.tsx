@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   apiRequest,
+  clearAllSessions,
   formatDateFriendly,
   formatTime12,
   getStaffToken,
@@ -297,7 +298,7 @@ export function StaffChairPage() {
   }
 
   function logout() {
-    setStaffToken(null);
+    clearAllSessions();
     setOverview(null);
     setTokenReady(false);
     setPin('');

@@ -1,8 +1,12 @@
+export type SessionRole = 'visitor' | 'client' | 'owner' | 'staff' | 'admin';
+
 const TOKEN_KEY = 'kortea_owner_token';
 const CLIENT_TOKEN_KEY = 'kortea_client_token';
 const CLIENT_INFO_KEY = 'kortea_client_info';
 const STAFF_TOKEN_KEY = 'kortea_staff_token';
 const ADMIN_TOKEN_KEY = 'kortea_admin_token';
+
+const ALL_ROLE_TOKEN_KEYS = [TOKEN_KEY, CLIENT_TOKEN_KEY, STAFF_TOKEN_KEY, ADMIN_TOKEN_KEY] as const;
 
 function emitAuthChange(): void {
   window.dispatchEvent(new Event('kortea-auth-change'));
@@ -12,14 +16,31 @@ export function emitAppointmentChange(): void {
   window.dispatchEvent(new Event('kortea-appointment-change'));
 }
 
+function setExclusiveRoleToken(targetKey: string, token: string | null): void {
+  if (token) {
+    for (const key of ALL_ROLE_TOKEN_KEYS) {
+      if (key === targetKey) localStorage.setItem(key, token);
+      else localStorage.removeItem(key);
+    }
+  } else {
+    localStorage.removeItem(targetKey);
+  }
+  emitAuthChange();
+}
+
+export function clearAllSessions(): void {
+  for (const key of ALL_ROLE_TOKEN_KEYS) {
+    localStorage.removeItem(key);
+  }
+  emitAuthChange();
+}
+
 export function getAuthToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
 export function setAuthToken(token: string | null): void {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
-  emitAuthChange();
+  setExclusiveRoleToken(TOKEN_KEY, token);
 }
 
 export function getClientToken(): string | null {
@@ -27,9 +48,7 @@ export function getClientToken(): string | null {
 }
 
 export function setClientToken(token: string | null): void {
-  if (token) localStorage.setItem(CLIENT_TOKEN_KEY, token);
-  else localStorage.removeItem(CLIENT_TOKEN_KEY);
-  emitAuthChange();
+  setExclusiveRoleToken(CLIENT_TOKEN_KEY, token);
 }
 
 export function getStaffToken(): string | null {
@@ -37,9 +56,7 @@ export function getStaffToken(): string | null {
 }
 
 export function setStaffToken(token: string | null): void {
-  if (token) localStorage.setItem(STAFF_TOKEN_KEY, token);
-  else localStorage.removeItem(STAFF_TOKEN_KEY);
-  emitAuthChange();
+  setExclusiveRoleToken(STAFF_TOKEN_KEY, token);
 }
 
 export function getAdminToken(): string | null {
@@ -47,9 +64,27 @@ export function getAdminToken(): string | null {
 }
 
 export function setAdminToken(token: string | null): void {
-  if (token) localStorage.setItem(ADMIN_TOKEN_KEY, token);
-  else localStorage.removeItem(ADMIN_TOKEN_KEY);
-  emitAuthChange();
+  setExclusiveRoleToken(ADMIN_TOKEN_KEY, token);
+}
+
+export function getActiveSessionRole(pathname?: string): SessionRole {
+  const hasOwner = Boolean(getAuthToken());
+  const hasClient = Boolean(getClientToken());
+  const hasStaff = Boolean(getStaffToken());
+  const hasAdmin = Boolean(getAdminToken());
+
+  if (pathname) {
+    if ((pathname === '/admin' || pathname.startsWith('/admin/')) && hasAdmin) return 'admin';
+    if ((pathname === '/silla' || pathname.startsWith('/silla/')) && hasStaff) return 'staff';
+    if ((pathname === '/panel' || pathname.startsWith('/panel/')) && hasOwner) return 'owner';
+    if ((pathname === '/mis-citas' || pathname.startsWith('/c/')) && hasClient) return 'client';
+  }
+
+  if (hasOwner) return 'owner';
+  if (hasClient) return 'client';
+  if (hasStaff) return 'staff';
+  if (hasAdmin) return 'admin';
+  return 'visitor';
 }
 
 export function getSavedClientInfo(): { name: string; phone: string } {

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   apiRequest,
+  clearAllSessions,
   clientApiRequest,
   emitAppointmentChange,
   formatDateFriendly,
@@ -187,7 +188,7 @@ export function ClientDashboardPage() {
   }
 
   function logout() {
-    setClientToken(null);
+    clearAllSessions();
     navigate('/');
   }
 

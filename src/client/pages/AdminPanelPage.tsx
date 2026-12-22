@@ -13,6 +13,7 @@ import {
 import {
   adminApiRequest,
   apiRequest,
+  clearAllSessions,
   getAdminToken,
   setAdminToken
 } from '../api.js';
@@ -393,7 +394,7 @@ export function AdminPanelPage() {
         <button
           type="button"
           onClick={() => {
-            setAdminToken(null);
+            clearAllSessions();
             setOverview(null);
             setTokenReady(false);
           }}
