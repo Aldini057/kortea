@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type TouchEvent } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   MapPin,
@@ -240,7 +240,9 @@ export function ShopProfilePage() {
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
-  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [lightboxDragX, setLightboxDragX] = useState(0);
+  const [lightboxDragging, setLightboxDragging] = useState(false);
 
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [closedReason, setClosedReason] = useState('NONE');
@@ -263,21 +265,178 @@ export function ShopProfilePage() {
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const heroTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const heroSwipedRef = useRef(false);
+  const heroLastSwipeAtRef = useRef(0);
+  const lightboxTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lightboxSwipedRef = useRef(false);
+  const lightboxLastSwipeAtRef = useRef(0);
 
   const galleryPhotos = (shop?.galleryUrls || []).filter((url) => Boolean(url && url.trim()));
   const galleryKey = galleryPhotos.join('|');
+  const activeLightboxIdx =
+    lightboxIdx !== null && galleryPhotos.length > 0
+      ? ((lightboxIdx % galleryPhotos.length) + galleryPhotos.length) % galleryPhotos.length
+      : null;
+  const isLightboxOpen = activeLightboxIdx !== null;
+
+  function closeLightbox() {
+    setLightboxIdx(null);
+    setLightboxDragX(0);
+    setLightboxDragging(false);
+    lightboxTouchStartRef.current = null;
+  }
+
+  function goPrevLightbox() {
+    if (galleryPhotos.length <= 1) return;
+    setLightboxIdx((prev) =>
+      prev === null ? null : (prev - 1 + galleryPhotos.length) % galleryPhotos.length
+    );
+  }
+
+  function goNextLightbox() {
+    if (galleryPhotos.length <= 1) return;
+    setLightboxIdx((prev) => (prev === null ? null : (prev + 1) % galleryPhotos.length));
+  }
+
+  function handleHeroTouchStart(e: TouchEvent<HTMLDivElement>) {
+    setHeroPaused(true);
+    heroSwipedRef.current = false;
+    if (e.touches.length === 1) {
+      heroTouchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else {
+      heroTouchStartRef.current = null;
+    }
+  }
+
+  function handleHeroTouchEnd(e: TouchEvent<HTMLDivElement>) {
+    setHeroPaused(false);
+    const start = heroTouchStartRef.current;
+    heroTouchStartRef.current = null;
+    if (!start || galleryPhotos.length <= 1 || e.changedTouches.length === 0) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      heroSwipedRef.current = true;
+      heroLastSwipeAtRef.current = Date.now();
+      setHeroSlideIdx((prev) =>
+        dx < 0
+          ? (prev + 1) % galleryPhotos.length
+          : (prev - 1 + galleryPhotos.length) % galleryPhotos.length
+      );
+    }
+  }
+
+  function handleHeroTouchCancel() {
+    heroTouchStartRef.current = null;
+    setHeroPaused(false);
+  }
+
+  function handleHeroClick() {
+    if (heroSwipedRef.current) {
+      heroSwipedRef.current = false;
+      if (Date.now() - heroLastSwipeAtRef.current < 500) {
+        return;
+      }
+    }
+    setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length);
+  }
+
+  function handleLightboxTouchStart(e: TouchEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest('button')) return;
+    lightboxSwipedRef.current = false;
+    if (e.touches.length === 1) {
+      lightboxTouchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      setLightboxDragging(true);
+      setLightboxDragX(0);
+    } else {
+      lightboxTouchStartRef.current = null;
+      setLightboxDragging(false);
+      setLightboxDragX(0);
+    }
+  }
+
+  function handleLightboxTouchMove(e: TouchEvent<HTMLDivElement>) {
+    const start = lightboxTouchStartRef.current;
+    if (!start || galleryPhotos.length <= 1 || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      setLightboxDragX(Math.max(-220, Math.min(220, dx)));
+    }
+  }
+
+  function handleLightboxTouchEnd(e: TouchEvent<HTMLDivElement>) {
+    const start = lightboxTouchStartRef.current;
+    lightboxTouchStartRef.current = null;
+    setLightboxDragging(false);
+    setLightboxDragX(0);
+    if (!start || galleryPhotos.length <= 1 || e.changedTouches.length === 0) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      lightboxSwipedRef.current = true;
+      lightboxLastSwipeAtRef.current = Date.now();
+      if (dx < 0) goNextLightbox();
+      else goPrevLightbox();
+    }
+  }
+
+  function handleLightboxTouchCancel() {
+    lightboxTouchStartRef.current = null;
+    setLightboxDragging(false);
+    setLightboxDragX(0);
+  }
+
+  function handleLightboxBackdropClick() {
+    if (lightboxSwipedRef.current) {
+      lightboxSwipedRef.current = false;
+      if (Date.now() - lightboxLastSwipeAtRef.current < 500) {
+        return;
+      }
+    }
+    closeLightbox();
+  }
 
   useEffect(() => {
     setHeroSlideIdx(0);
+    setLightboxIdx(null);
+    setLightboxDragX(0);
+    setLightboxDragging(false);
   }, [slug, galleryKey]);
 
   useEffect(() => {
-    if (galleryPhotos.length <= 1 || heroPaused || prefersReducedMotion || lightboxImg) return;
+    if (galleryPhotos.length <= 1 || heroPaused || prefersReducedMotion || isLightboxOpen) return;
     const timer = window.setTimeout(() => {
       setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length);
-    }, 4500);
+    }, 2800);
     return () => window.clearTimeout(timer);
-  }, [heroSlideIdx, galleryPhotos.length, heroPaused, prefersReducedMotion, lightboxImg]);
+  }, [heroSlideIdx, galleryPhotos.length, heroPaused, prefersReducedMotion, isLightboxOpen]);
+
+  useEffect(() => {
+    if (!isLightboxOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeLightbox();
+      } else if (e.key === 'ArrowLeft' && galleryPhotos.length > 1) {
+        e.preventDefault();
+        goPrevLightbox();
+      } else if (e.key === 'ArrowRight' && galleryPhotos.length > 1) {
+        e.preventDefault();
+        goNextLightbox();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isLightboxOpen, galleryPhotos.length]);
 
   async function refreshClientSession() {
     if (!getClientToken()) {
@@ -533,23 +692,19 @@ export function ShopProfilePage() {
       <header className="relative overflow-hidden rounded-3xl bg-[#141417] border border-white/[0.08]">
         {galleryPhotos.length > 0 && (
           <div
-            onClick={
-              galleryPhotos.length > 1
-                ? () => setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length)
-                : undefined
-            }
+            onClick={galleryPhotos.length > 1 ? handleHeroClick : undefined}
             onPointerEnter={(e) => {
               if (e.pointerType === 'mouse') setHeroPaused(true);
             }}
             onPointerLeave={(e) => {
               if (e.pointerType === 'mouse') setHeroPaused(false);
             }}
-            onTouchStart={() => setHeroPaused(true)}
-            onTouchEnd={() => setHeroPaused(false)}
-            onTouchCancel={() => setHeroPaused(false)}
+            onTouchStart={handleHeroTouchStart}
+            onTouchEnd={handleHeroTouchEnd}
+            onTouchCancel={handleHeroTouchCancel}
             title={galleryPhotos.length > 1 ? 'Toca para ver la siguiente foto' : undefined}
             className={`relative h-36 sm:h-48 w-full overflow-hidden ${
-              galleryPhotos.length > 1 ? 'cursor-pointer select-none' : ''
+              galleryPhotos.length > 1 ? 'cursor-pointer select-none touch-pan-y' : ''
             }`}
           >
             {galleryPhotos.map((url, idx) => (
@@ -560,6 +715,7 @@ export function ShopProfilePage() {
                 aria-hidden={idx !== activeHeroIdx}
                 loading={idx === 0 ? 'eager' : 'lazy'}
                 decoding="async"
+                draggable={false}
                 className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
                   idx === activeHeroIdx ? 'opacity-55' : 'opacity-0'
                 }`}
@@ -699,9 +855,9 @@ export function ShopProfilePage() {
           <div className={`grid gap-2.5 sm:gap-3 ${galleryGridClass}`}>
             {galleryPhotos.map((url, idx) => (
               <button
-                key={url}
+                key={`${url}-${idx}`}
                 type="button"
-                onClick={() => setLightboxImg(url)}
+                onClick={() => setLightboxIdx(idx)}
                 className="group aspect-square w-full overflow-hidden rounded-xl bg-[#141417] border border-white/[0.08] hover:border-white/25 transition focus:outline-none focus:border-white/40"
               >
                 <img
@@ -1363,25 +1519,123 @@ export function ShopProfilePage() {
         </div>
       </section>
 
-      {lightboxImg && (
+      {activeLightboxIdx !== null && (
         <div
-          className="fixed inset-0 z-50 bg-[#0B0B0D]/90 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={() => setLightboxImg(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Galería de ${shop.name}`}
+          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex items-center justify-center select-none touch-pan-y"
+          onClick={handleLightboxBackdropClick}
+          onTouchStart={handleLightboxTouchStart}
+          onTouchMove={handleLightboxTouchMove}
+          onTouchEnd={handleLightboxTouchEnd}
+          onTouchCancel={handleLightboxTouchCancel}
         >
+          <div
+            aria-live="polite"
+            className="absolute top-4 left-4 z-20 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-white tabular-nums"
+          >
+            {activeLightboxIdx + 1} / {galleryPhotos.length}
+          </div>
+
           <button
             type="button"
-            onClick={() => setLightboxImg(null)}
-            className="absolute top-4 right-4 p-2.5 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 transition"
+            onClick={(e) => {
+              e.stopPropagation();
+              closeLightbox();
+            }}
+            className="absolute top-4 right-4 z-20 p-2.5 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 transition cursor-pointer"
             aria-label="Cerrar foto"
           >
             <X className="w-5 h-5" />
           </button>
-          <img
-            src={lightboxImg}
-            alt={`Trabajo de ${shop.name}`}
-            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl border border-white/[0.08]"
-            onClick={(e) => e.stopPropagation()}
-          />
+
+          {galleryPhotos.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Foto anterior"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goPrevLightbox();
+                }}
+                className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 items-center justify-center transition cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Foto siguiente"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNextLightbox();
+                }}
+                className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 items-center justify-center transition cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          <div className="w-full h-full overflow-hidden">
+            <div
+              className={`flex h-full w-full ${
+                lightboxDragging
+                  ? ''
+                  : 'transition-transform duration-300 ease-out motion-reduce:transition-none'
+              }`}
+              style={{
+                transform: `translate3d(calc(-${activeLightboxIdx * 100}% + ${lightboxDragX}px), 0, 0)`
+              }}
+            >
+              {galleryPhotos.map((url, idx) => (
+                <div
+                  key={`${url}-${idx}`}
+                  className="w-full h-full shrink-0 flex items-center justify-center px-4 sm:px-16 py-16"
+                >
+                  <img
+                    src={url}
+                    alt={`Trabajo ${idx + 1} de ${shop.name}`}
+                    draggable={false}
+                    className="max-w-full max-h-[82vh] rounded-2xl object-contain shadow-2xl border border-white/[0.08]"
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {galleryPhotos.length > 1 && (
+            <div
+              className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+              role="tablist"
+              aria-label={`Fotos de galería de ${shop.name}`}
+            >
+              {galleryPhotos.map((url, idx) => (
+                <button
+                  key={`${url}-${idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === activeLightboxIdx}
+                  aria-label={`Ver foto ${idx + 1} de ${galleryPhotos.length}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxIdx(idx);
+                  }}
+                  className="group/bar py-1.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60 rounded-sm"
+                >
+                  <span
+                    className={`block h-1 rounded-full transition-all duration-300 motion-reduce:transition-none ${
+                      idx === activeLightboxIdx
+                        ? 'w-6 bg-white'
+                        : 'w-3 bg-white/30 group-hover/bar:bg-white/60'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

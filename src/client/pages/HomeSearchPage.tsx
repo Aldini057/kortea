@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Search,
@@ -73,6 +73,9 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
   const photosKey = photos.join('|');
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
+  const lastSwipeAtRef = useRef(0);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -82,9 +85,50 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
     if (photos.length <= 1 || isPaused || reducedMotion) return;
     const timer = window.setTimeout(() => {
       setActiveIdx((prev) => (prev + 1) % photos.length);
-    }, 4500);
+    }, 2800);
     return () => window.clearTimeout(timer);
   }, [activeIdx, photos.length, isPaused, reducedMotion]);
+
+  function handlePhotoTouchStart(e: TouchEvent<HTMLDivElement>) {
+    setIsPaused(true);
+    swipedRef.current = false;
+    if (e.touches.length === 1) {
+      touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else {
+      touchStartRef.current = null;
+    }
+  }
+
+  function handlePhotoTouchEnd(e: TouchEvent<HTMLDivElement>) {
+    setIsPaused(false);
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || photos.length <= 1 || e.changedTouches.length === 0) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      swipedRef.current = true;
+      lastSwipeAtRef.current = Date.now();
+      setActiveIdx((prev) =>
+        dx < 0 ? (prev + 1) % photos.length : (prev - 1 + photos.length) % photos.length
+      );
+    }
+  }
+
+  function handlePhotoTouchCancel() {
+    touchStartRef.current = null;
+    setIsPaused(false);
+  }
+
+  function handleCardClick(e: MouseEvent<HTMLAnchorElement>) {
+    if (swipedRef.current) {
+      swipedRef.current = false;
+      if (Date.now() - lastSwipeAtRef.current < 500) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
+  }
 
   const safeIdx = photos.length > 0 ? activeIdx % photos.length : 0;
   const distanceLabel =
@@ -99,12 +143,20 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
       onPointerLeave={(e) => {
         if (e.pointerType === 'mouse') setIsPaused(false);
       }}
-      onTouchStart={() => setIsPaused(true)}
-      onTouchEnd={() => setIsPaused(false)}
-      onTouchCancel={() => setIsPaused(false)}
+      onTouchStart={() => {
+        swipedRef.current = false;
+      }}
+      onClick={handleCardClick}
       className="group block focus:outline-none"
     >
-      <div className="relative aspect-[16/10] w-full rounded-2xl bg-[#141417] overflow-hidden border border-white/[0.06]">
+      <div
+        onTouchStart={handlePhotoTouchStart}
+        onTouchEnd={handlePhotoTouchEnd}
+        onTouchCancel={handlePhotoTouchCancel}
+        className={`relative aspect-[16/10] w-full rounded-2xl bg-[#141417] overflow-hidden border border-white/[0.06] ${
+          photos.length > 1 ? 'touch-pan-y select-none' : ''
+        }`}
+      >
         {photos.length > 0 ? (
           <div className="absolute inset-0 group-hover:scale-105 transition-transform duration-500 ease-out motion-reduce:transform-none motion-reduce:transition-none">
             {photos.map((url, idx) => (
@@ -115,6 +167,7 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
                 aria-hidden={idx !== safeIdx}
                 loading="lazy"
                 decoding="async"
+                draggable={false}
                 className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
                   idx === safeIdx ? 'opacity-100' : 'opacity-0'
                 }`}
