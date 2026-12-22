@@ -21,6 +21,7 @@ import {
   setStaffToken,
   staffApiRequest
 } from '../api.js';
+import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 
 interface ChairOption {
   id: string;
@@ -228,6 +229,26 @@ export function StaffChairPage() {
   const [chargeExtraProducts, setChargeExtraProducts] = useState<
     Array<{ productId: string; name: string; priceMxn: number; qty: number }>
   >([]);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    variant: 'danger' | 'confirm';
+    title: string;
+    summaryItems?: ConfirmSummaryItem[];
+    warningText?: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  async function handleExecuteConfirm() {
+    if (!pendingConfirm || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      await pendingConfirm.action();
+    } finally {
+      setConfirmBusy(false);
+      setPendingConfirm(null);
+    }
+  }
 
   async function lookupChairs(shopSlug: string) {
     if (!shopSlug.trim()) return;
@@ -433,12 +454,7 @@ export function StaffChairPage() {
     setCartItems((prev) => prev.filter((it) => !(it.type === type && it.id === id)));
   }
 
-  async function submitCartSale(e: FormEvent) {
-    e.preventDefault();
-    if (cartItems.length === 0) {
-      setError('Agrega al menos un servicio, producto o promo al carrito.');
-      return;
-    }
+  async function executeCartSale() {
     setCashBusy(true);
     try {
       const res = await staffApiRequest<{ amountMxn?: number; stockDeductedCount?: number }>(
@@ -464,6 +480,41 @@ export function StaffChairPage() {
     } finally {
       setCashBusy(false);
     }
+  }
+
+  function submitCartSale(e: FormEvent) {
+    e.preventDefault();
+    if (cartItems.length === 0) {
+      setError('Agrega al menos un servicio, producto o promo al carrito.');
+      return;
+    }
+    const total = Number(cartItems.reduce((sum, it) => sum + it.price * it.qty, 0).toFixed(2));
+    if (total <= 0) {
+      setError('El total del carrito debe ser mayor a $0.');
+      return;
+    }
+    const methodLabel =
+      cartMethod === 'TRANSFER'
+        ? 'Transferencia'
+        : cartMethod === 'CARD'
+          ? 'Tarjeta'
+          : 'Efectivo';
+    const summaryItems: ConfirmSummaryItem[] = [
+      ...cartItems.map((it) => ({
+        label: `${it.qty}× ${it.name}`,
+        value: `$${Number((it.price * it.qty).toFixed(2))} MXN`
+      })),
+      { label: 'Barbero', value: overview?.staff.displayName || 'Tu silla' },
+      { label: 'Método de pago', value: methodLabel },
+      { label: 'Total', value: `$${total} MXN` }
+    ];
+    setPendingConfirm({
+      variant: 'confirm',
+      title: 'Repaso del cobro',
+      summaryItems,
+      confirmLabel: 'Confirmar cobro',
+      action: executeCartSale
+    });
   }
 
   async function deletePartnerMovement(id: string) {
@@ -667,7 +718,36 @@ export function StaffChairPage() {
             </select>
             <button
               type="button"
-              onClick={() => void completeCharge(a.id)}
+              onClick={() => {
+                const methodLabel =
+                  chargeMethod === 'TRANSFER'
+                    ? 'SPEI'
+                    : chargeMethod === 'CARD'
+                      ? 'Tarjeta'
+                      : 'Efectivo';
+                const summaryItems: ConfirmSummaryItem[] = [
+                  { label: 'Cliente', value: a.clientName },
+                  { label: 'Servicio', value: a.serviceName }
+                ];
+                if (chargeExtraProducts.length > 0) {
+                  summaryItems.push({
+                    label: 'Extras',
+                    value: chargeExtraProducts.map((ep) => `${ep.name} ×${ep.qty}`).join(', ')
+                  });
+                }
+                summaryItems.push(
+                  { label: 'Barbero', value: overview?.staff.displayName || 'Tu silla' },
+                  { label: 'Método de pago', value: methodLabel },
+                  { label: 'Total', value: `$${chargeAmount} MXN` }
+                );
+                setPendingConfirm({
+                  variant: 'confirm',
+                  title: 'Repaso del cobro de cita',
+                  summaryItems,
+                  confirmLabel: 'Confirmar cobro',
+                  action: () => completeCharge(a.id)
+                });
+              }}
               className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition"
             >
               Cobrar ${chargeAmount}
@@ -703,11 +783,20 @@ export function StaffChairPage() {
         <button
           type="button"
           onClick={() =>
-            void decide(
-              a.id,
-              { action: 'NO_SHOW' },
-              `${a.clientName} marcado como No Asistió.`
-            )
+            setPendingConfirm({
+              variant: 'danger',
+              title: '¿Cancelar cita por inasistencia?',
+              summaryItems: [
+                { label: 'Cliente', value: a.clientName },
+                { label: 'Servicio', value: a.serviceName },
+                { label: 'Hora', value: formatTime12(a.startTime) }
+              ],
+              warningText:
+                'La cita se cerrará como No asistió, se liberará el horario y la cancelación es permanente.',
+              confirmLabel: 'Confirmar No asistió',
+              action: () =>
+                decide(a.id, { action: 'NO_SHOW' }, `${a.clientName} marcado como No Asistió.`)
+            })
           }
           className="px-3.5 py-1.5 rounded-full bg-[#141417] hover:bg-[#27272E] border border-white/[0.10] text-[#9A9AA3] hover:text-[#FAFAFA] font-medium transition"
         >
@@ -1272,7 +1361,20 @@ export function StaffChairPage() {
                           {m.localDate === overview.todayGdl && !m.appointmentId && (
                             <button
                               type="button"
-                              onClick={() => void deletePartnerMovement(m.id)}
+                              onClick={() =>
+                                setPendingConfirm({
+                                  variant: 'danger',
+                                  title: '¿Eliminar cobro?',
+                                  summaryItems: [
+                                    { label: 'Concepto', value: m.concept },
+                                    { label: 'Monto', value: `+$${m.amountMxn} MXN` }
+                                  ],
+                                  warningText:
+                                    'Se eliminará este cobro de tu caja independiente. Esta acción es permanente.',
+                                  confirmLabel: 'Eliminar cobro',
+                                  action: () => deletePartnerMovement(m.id)
+                                })
+                              }
                               aria-label={`Eliminar ${m.concept}`}
                               className="w-8 h-8 rounded-lg text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40 inline-flex items-center justify-center"
                             >
@@ -1363,11 +1465,27 @@ export function StaffChairPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            void decide(
-                              a.id,
-                              { action: 'REJECT', reason: 'Silla ocupada en ese horario' },
-                              'Cita rechazada.'
-                            )
+                            setPendingConfirm({
+                              variant: 'danger',
+                              title: '¿Rechazar y cancelar cita?',
+                              summaryItems: [
+                                { label: 'Cliente', value: a.clientName },
+                                { label: 'Servicio', value: a.serviceName },
+                                {
+                                  label: 'Fecha y hora',
+                                  value: `${formatDateFriendly(a.date, overview.todayGdl)} · ${formatTime12(a.startTime)}`
+                                }
+                              ],
+                              warningText:
+                                'Se liberará el horario de tu silla, se notificará al cliente y la cancelación es permanente.',
+                              confirmLabel: 'Sí, rechazar cita',
+                              action: () =>
+                                decide(
+                                  a.id,
+                                  { action: 'REJECT', reason: 'Silla ocupada en ese horario' },
+                                  'Cita rechazada.'
+                                )
+                            })
                           }
                           className="py-2 rounded-full bg-[#1C1C21] border border-red-500/25 text-red-400 hover:bg-red-500/15 font-semibold inline-flex items-center justify-center gap-1 transition"
                         >
@@ -1482,11 +1600,24 @@ export function StaffChairPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void decide(
-                                    a.id,
-                                    { action: 'NO_SHOW' },
-                                    `${a.clientName} marcado como No Asistió.`
-                                  )
+                                  setPendingConfirm({
+                                    variant: 'danger',
+                                    title: '¿Cancelar cita por inasistencia?',
+                                    summaryItems: [
+                                      { label: 'Cliente', value: a.clientName },
+                                      { label: 'Servicio', value: a.serviceName },
+                                      { label: 'Hora', value: formatTime12(a.startTime) }
+                                    ],
+                                    warningText:
+                                      'La cita se cerrará como No asistió, se liberará el horario y la cancelación es permanente.',
+                                    confirmLabel: 'Confirmar No asistió',
+                                    action: () =>
+                                      decide(
+                                        a.id,
+                                        { action: 'NO_SHOW' },
+                                        `${a.clientName} marcado como No Asistió.`
+                                      )
+                                  })
                                 }
                                 className="px-3.5 py-1.5 rounded-full bg-[#141417] hover:bg-[#27272E] border border-white/[0.10] text-[#9A9AA3] hover:text-[#FAFAFA] font-medium transition"
                               >
@@ -1504,6 +1635,18 @@ export function StaffChairPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingConfirm !== null}
+        variant={pendingConfirm?.variant || 'confirm'}
+        title={pendingConfirm?.title || ''}
+        summaryItems={pendingConfirm?.summaryItems}
+        warningText={pendingConfirm?.warningText}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Confirmar'}
+        loading={confirmBusy}
+        onConfirm={handleExecuteConfirm}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

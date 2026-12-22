@@ -30,6 +30,7 @@ import {
   setClientToken
 } from '../api.js';
 import { downloadAppointmentIcs } from '../ics.js';
+import { ConfirmModal } from '../../components/ConfirmModal.js';
 
 interface ClientProfile {
   id: string;
@@ -85,6 +86,14 @@ export function ClientDashboardPage() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
   const [error, setError] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<{
+    id: string;
+    mode: 'cancel' | 'decline-counter';
+    shopName: string;
+    serviceName: string;
+    date: string;
+    startTime: string;
+  } | null>(null);
 
   async function loadDashboard() {
     if (!getClientToken()) {
@@ -368,7 +377,16 @@ export function ClientDashboardPage() {
                     <button
                       type="button"
                       disabled={busyId === a.id}
-                      onClick={() => respondCounter(a.id, false)}
+                      onClick={() =>
+                        setCancelTarget({
+                          id: a.id,
+                          mode: 'decline-counter',
+                          shopName: a.shopName,
+                          serviceName: a.serviceName,
+                          date: a.date,
+                          startTime: a.startTime
+                        })
+                      }
                       className="px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold transition"
                     >
                       No me queda, cancelar
@@ -563,7 +581,16 @@ export function ClientDashboardPage() {
                       <button
                         type="button"
                         disabled={busyId === a.id}
-                        onClick={() => cancelAppt(a.id)}
+                        onClick={() =>
+                          setCancelTarget({
+                            id: a.id,
+                            mode: 'cancel',
+                            shopName: a.shopName,
+                            serviceName: a.serviceName,
+                            date: a.date,
+                            startTime: a.startTime
+                          })
+                        }
                         className="text-red-400 font-semibold hover:text-red-300 hover:underline"
                       >
                         Cancelar
@@ -576,6 +603,40 @@ export function ClientDashboardPage() {
           </div>
         )}
       </section>
+
+      <ConfirmModal
+        open={cancelTarget !== null}
+        variant="danger"
+        title="¿Cancelar esta cita?"
+        summaryItems={
+          cancelTarget
+            ? [
+                { label: 'Negocio', value: cancelTarget.shopName },
+                { label: 'Servicio', value: cancelTarget.serviceName },
+                {
+                  label: 'Fecha y hora',
+                  value: `${formatDateFriendly(cancelTarget.date)} · ${formatTime12(cancelTarget.startTime)}`
+                }
+              ]
+            : undefined
+        }
+        warningText="Se liberará el horario en la barbería y la cancelación es permanente. Si cambias de opinión tendrás que reservar nuevamente."
+        confirmLabel="Sí, cancelar cita"
+        loading={Boolean(cancelTarget && busyId === cancelTarget.id)}
+        onConfirm={async () => {
+          if (!cancelTarget) return;
+          try {
+            if (cancelTarget.mode === 'decline-counter') {
+              await respondCounter(cancelTarget.id, false);
+            } else {
+              await cancelAppt(cancelTarget.id);
+            }
+          } finally {
+            setCancelTarget(null);
+          }
+        }}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   );
 }

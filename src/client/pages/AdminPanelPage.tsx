@@ -19,6 +19,7 @@ import {
 } from '../api.js';
 import { uploadCompressedImage } from '../imageCompress.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
+import { ConfirmModal } from '../../components/ConfirmModal.js';
 
 interface AdminOverview {
   todayGdl: string;
@@ -122,6 +123,12 @@ export function AdminPanelPage() {
   const [banMuni, setBanMuni] = useState('');
   const [banUntil, setBanUntil] = useState('');
   const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
+  const [deleteBannerTarget, setDeleteBannerTarget] = useState<{
+    id: string;
+    sponsorName: string;
+    headline: string;
+  } | null>(null);
+  const [deleteBannerBusy, setDeleteBannerBusy] = useState(false);
 
   async function loadOverview() {
     if (!getAdminToken()) {
@@ -862,7 +869,14 @@ export function AdminPanelPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void deleteBanner(b.id)}
+                      onClick={() =>
+                        setDeleteBannerTarget({
+                          id: b.id,
+                          sponsorName: b.sponsorName,
+                          headline: b.headline
+                        })
+                      }
+                      aria-label={`Eliminar banner ${b.headline}`}
                       className="p-1.5 text-[#9A9AA3] hover:text-red-400 transition"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -905,6 +919,33 @@ export function AdminPanelPage() {
           )}
         </div>
       )}
+      <ConfirmModal
+        open={deleteBannerTarget !== null}
+        variant="danger"
+        title="¿Eliminar banner?"
+        summaryItems={
+          deleteBannerTarget
+            ? [
+                { label: 'Patrocinador', value: deleteBannerTarget.sponsorName },
+                { label: 'Titular', value: deleteBannerTarget.headline }
+              ]
+            : undefined
+        }
+        warningText="Este banner dejará de mostrarse inmediatamente y su historial visible se retirará del panel. Esta acción es permanente."
+        confirmLabel="Eliminar banner"
+        loading={deleteBannerBusy}
+        onConfirm={async () => {
+          if (!deleteBannerTarget) return;
+          setDeleteBannerBusy(true);
+          try {
+            await deleteBanner(deleteBannerTarget.id);
+          } finally {
+            setDeleteBannerBusy(false);
+            setDeleteBannerTarget(null);
+          }
+        }}
+        onCancel={() => setDeleteBannerTarget(null)}
+      />
     </div>
   );
 }

@@ -22,12 +22,14 @@ import {
   apiRequest,
   clientApiRequest,
   emitAppointmentChange,
+  formatDateFriendly,
   formatTime12,
   getClientToken,
   getUpcomingDates,
   setClientToken
 } from '../api.js';
 import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
+import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 
 interface ShopDetail {
   id: string;
@@ -296,6 +298,7 @@ export function ShopProfilePage() {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmBookOpen, setConfirmBookOpen] = useState(false);
   const [error, setError] = useState('');
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
@@ -905,8 +908,14 @@ export function ShopProfilePage() {
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
+    setError('');
+    setConfirmBookOpen(true);
+  }
+
+  async function executeBooking() {
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
     setSubmitting(true);
     setError('');
@@ -951,9 +960,11 @@ export function ShopProfilePage() {
           clientNotes: clientNotes.trim()
         })
       });
+      setConfirmBookOpen(false);
       emitAppointmentChange();
       navigate(`/c/${res.id}`);
     } catch (err) {
+      setConfirmBookOpen(false);
       setError(err instanceof Error ? err.message : 'No se pudo enviar la solicitud.');
     } finally {
       setSubmitting(false);
@@ -2218,6 +2229,52 @@ export function ShopProfilePage() {
         </div>,
         document.body
       )}
+      <ConfirmModal
+        open={confirmBookOpen}
+        variant="confirm"
+        title="Repaso de tu cita"
+        summaryItems={(() => {
+          const items: ConfirmSummaryItem[] = [
+            {
+              label: 'Servicio',
+              value: effectivePromo
+                ? `${effectivePromo.title} (Combo)`
+                : selectedService?.name || ''
+            }
+          ];
+          if (cartItems.length > 0) {
+            items.push({
+              label: 'Productos apartados',
+              value: cartItems.map((i) => `${i.product.name} ×${i.qty}`).join(', ')
+            });
+          }
+          items.push(
+            {
+              label: 'Barbero',
+              value:
+                staff.find((s) => s.id === selectedStaffId)?.displayName ||
+                staff[0]?.displayName ||
+                'Cualquier barbero disponible'
+            },
+            {
+              label: 'Fecha y hora',
+              value: `${formatDateFriendly(selectedDate, todayGdl)} · ${formatTime12(selectedTime)}`
+            }
+          );
+          if (comboSavingsMxn > 0) {
+            items.push({ label: 'Ahorro combo', value: `-$${comboSavingsMxn} MXN` });
+          }
+          items.push({
+            label: 'Total',
+            value: `$${totalQuotedMxn} MXN (pagas en el local)`
+          });
+          return items;
+        })()}
+        confirmLabel="Confirmar cita"
+        loading={submitting}
+        onConfirm={executeBooking}
+        onCancel={() => setConfirmBookOpen(false)}
+      />
     </div>
   );
 }

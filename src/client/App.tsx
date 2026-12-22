@@ -12,6 +12,7 @@ import { StaffChairPage } from './pages/StaffChairPage.js';
 import { AdminPanelPage } from './pages/AdminPanelPage.js';
 import { LegalPage } from './pages/LegalPage.js';
 import { registerKorteaServiceWorker } from './pwa.js';
+import { ConfirmModal } from '../components/ConfirmModal.js';
 import {
   apiRequest,
   clearAllSessions,
@@ -149,6 +150,7 @@ function AppHeader({
 }) {
   const { pathname } = useLocation();
   const [ownerMenuOpen, setOwnerMenuOpen] = useState(false);
+  const [closeTodayConfirmOpen, setCloseTodayConfirmOpen] = useState(false);
   const ownerMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -380,7 +382,12 @@ function AppHeader({
                       role="menuitem"
                       disabled={ownerToggleBusy || !ownerShop}
                       onClick={() => {
-                        void onToggleCloseToday().finally(() => setOwnerMenuOpen(false));
+                        if (ownerShop?.isClosedRestOfToday) {
+                          void onToggleCloseToday().finally(() => setOwnerMenuOpen(false));
+                        } else {
+                          setOwnerMenuOpen(false);
+                          setCloseTodayConfirmOpen(true);
+                        }
                       }}
                       className={`min-h-[44px] w-full px-3 rounded-xl flex items-center gap-2.5 text-sm text-left transition disabled:opacity-50 ${
                         ownerShop?.isClosedRestOfToday
@@ -439,6 +446,21 @@ function AppHeader({
           )}
         </nav>
       </div>
+
+      <ConfirmModal
+        open={closeTodayConfirmOpen}
+        variant="danger"
+        title="¿Cerrar reservas por hoy?"
+        summaryItems={ownerShop ? [{ label: 'Negocio', value: ownerShop.name }] : undefined}
+        warningText="Se bloquearán las reservas nuevas por el resto del día de hoy. Tus citas ya confirmadas se mantienen en agenda y puedes reabrir desde este menú."
+        confirmLabel="Sí, cerrar por hoy"
+        loading={ownerToggleBusy}
+        onConfirm={async () => {
+          await onToggleCloseToday();
+          setCloseTodayConfirmOpen(false);
+        }}
+        onCancel={() => setCloseTodayConfirmOpen(false)}
+      />
     </header>
   );
 }

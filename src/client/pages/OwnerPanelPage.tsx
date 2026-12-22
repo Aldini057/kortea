@@ -46,6 +46,7 @@ import {
 } from '../pwa.js';
 import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
+import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 
 function getShopInitials(name: string): string {
   const words = name
@@ -542,6 +543,27 @@ export function OwnerPanelPage() {
   const [profLogoUrl, setProfLogoUrl] = useState<string | null>(null);
   const [logoUploading, setLogoUploading] = useState(false);
 
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    variant: 'danger' | 'confirm';
+    title: string;
+    summaryItems?: ConfirmSummaryItem[];
+    warningText?: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  async function handleExecuteConfirm() {
+    if (!pendingConfirm || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      await pendingConfirm.action();
+    } finally {
+      setConfirmBusy(false);
+      setPendingConfirm(null);
+    }
+  }
+
   useEffect(() => {
     void getActivePushEndpoint().then((ep) => setPushSubscribed(Boolean(ep)));
   }, []);
@@ -882,19 +904,7 @@ export function OwnerPanelPage() {
     setError('');
   }
 
-  async function submitCartSale(e: FormEvent) {
-    e.preventDefault();
-    if (cartItems.length === 0) {
-      setError('Agrega al menos un servicio, producto o promo al carrito.');
-      return;
-    }
-    const totalAmount = Number(
-      cartItems.reduce((sum, it) => sum + it.price * it.qty, 0).toFixed(2)
-    );
-    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
-      setError('El total del carrito debe ser mayor a $0.');
-      return;
-    }
+  async function executeCartSale(totalAmount: number) {
     setCashBusy(true);
     try {
       const res = await apiRequest<{ stockDeductedCount?: number; amountMxn?: number }>(
@@ -926,6 +936,48 @@ export function OwnerPanelPage() {
     } finally {
       setCashBusy(false);
     }
+  }
+
+  function submitCartSale(e: FormEvent) {
+    e.preventDefault();
+    if (cartItems.length === 0) {
+      setError('Agrega al menos un servicio, producto o promo al carrito.');
+      return;
+    }
+    const totalAmount = Number(
+      cartItems.reduce((sum, it) => sum + it.price * it.qty, 0).toFixed(2)
+    );
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      setError('El total del carrito debe ser mayor a $0.');
+      return;
+    }
+    const chargedStaff = staffList.find((s) => s.id === walkInStaffId);
+    const isPartner = Boolean(chargedStaff?.canCollect && !chargedStaff?.isOwnerChair);
+    const methodLabel =
+      walkInMethod === 'TRANSFER'
+        ? 'Transferencia / SPEI'
+        : PAYMENT_METHOD_LABELS[walkInMethod] || walkInMethod;
+    const summaryItems: ConfirmSummaryItem[] = [
+      ...cartItems.map((it) => ({
+        label: `${it.qty}× ${it.name}`,
+        value: `$${Number((it.price * it.qty).toFixed(2))} MXN`
+      })),
+      {
+        label: 'Barbero / Silla',
+        value: chargedStaff
+          ? `${chargedStaff.displayName}${isPartner ? ' (Socio)' : ''}`
+          : 'Caja principal'
+      },
+      { label: 'Método de pago', value: methodLabel },
+      { label: 'Total', value: `$${totalAmount} MXN` }
+    ];
+    setPendingConfirm({
+      variant: 'confirm',
+      title: 'Repaso del cobro en Caja',
+      summaryItems,
+      confirmLabel: 'Confirmar cobro',
+      action: () => executeCartSale(totalAmount)
+    });
   }
 
   async function addExpense(e: FormEvent) {
@@ -983,10 +1035,7 @@ export function OwnerPanelPage() {
     }
   }
 
-  async function addProduct(e: FormEvent) {
-    e.preventDefault();
-    const parsedPrice = Number(prodPrice);
-    if (prodPrice.trim() === '' || !Number.isFinite(parsedPrice) || parsedPrice < 0) return;
+  async function executeAddProduct(parsedPrice: number) {
     try {
       await apiRequest(
         '/api/panel/products',
@@ -1017,6 +1066,34 @@ export function OwnerPanelPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar el producto.');
     }
+  }
+
+  function addProduct(e: FormEvent) {
+    e.preventDefault();
+    const parsedPrice = Number(prodPrice);
+    if (prodPrice.trim() === '' || !Number.isFinite(parsedPrice) || parsedPrice < 0) return;
+    const summaryItems: ConfirmSummaryItem[] = [
+      { label: 'Producto', value: prodName.trim() },
+      { label: 'Categoría', value: PRODUCT_CAT_LABELS[prodCategory] || prodCategory },
+      { label: 'Precio venta', value: `$${parsedPrice} MXN` },
+      {
+        label: 'Stock inicial',
+        value:
+          caps.allowInventory && prodTrackInv
+            ? `${prodStockQty.trim() === '' ? 0 : Number(prodStockQty)} pzas`
+            : 'Sin control de stock'
+      }
+    ];
+    if (prodCost.trim()) {
+      summaryItems.push({ label: 'Costo', value: `$${Number(prodCost)} MXN` });
+    }
+    setPendingConfirm({
+      variant: 'confirm',
+      title: 'Confirmar nuevo producto',
+      summaryItems,
+      confirmLabel: 'Confirmar y guardar',
+      action: () => executeAddProduct(parsedPrice)
+    });
   }
 
   async function adjustProductStock(id: string, delta: number) {
@@ -1105,8 +1182,7 @@ export function OwnerPanelPage() {
     }
   }
 
-  async function addPromotion(e: FormEvent) {
-    e.preventDefault();
+  async function executeAddPromotion() {
     try {
       await apiRequest(
         '/api/panel/promotions',
@@ -1131,6 +1207,31 @@ export function OwnerPanelPage() {
     }
   }
 
+  function addPromotion(e: FormEvent) {
+    e.preventDefault();
+    const baseSvc = services.find((s) => s.id === promoServiceId);
+    const incProd = products.find((p) => p.id === promoProductId);
+    setPendingConfirm({
+      variant: 'confirm',
+      title: 'Confirmar nueva promoción',
+      summaryItems: [
+        { label: 'Promoción', value: promoTitle.trim() },
+        {
+          label: 'Servicio base',
+          value: baseSvc ? `${baseSvc.name} ($${baseSvc.priceMxn})` : 'Seleccionado'
+        },
+        {
+          label: 'Producto incluido',
+          value: incProd ? `${incProd.name} ($${incProd.priceMxn})` : 'Solo descuento'
+        },
+        { label: 'Precio promo', value: `$${Number(promoPrice)} MXN` },
+        { label: 'Vigencia', value: promoUntil || 'Sin fecha límite' }
+      ],
+      confirmLabel: 'Confirmar y guardar',
+      action: executeAddPromotion
+    });
+  }
+
   async function deletePromotion(id: string) {
     try {
       await apiRequest(`/api/panel/promotions/${id}`, { method: 'DELETE' }, true);
@@ -1142,14 +1243,7 @@ export function OwnerPanelPage() {
   }
 
   // --- STAFF CHAIRS ---
-  async function addStaffMember(e: FormEvent) {
-    e.preventDefault();
-    const trimmedComm = newStaffCommInput.trim();
-    const parsedComm = trimmedComm === '' ? 0 : Number(trimmedComm);
-    if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 100) {
-      setError('La comisión debe estar entre 0% y 100%.');
-      return;
-    }
+  async function executeAddStaffMember(parsedComm: number) {
     try {
       await apiRequest(
         '/api/panel/staff',
@@ -1174,6 +1268,31 @@ export function OwnerPanelPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo agregar barbero.');
     }
+  }
+
+  function addStaffMember(e: FormEvent) {
+    e.preventDefault();
+    const trimmedComm = newStaffCommInput.trim();
+    const parsedComm = trimmedComm === '' ? 0 : Number(trimmedComm);
+    if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 100) {
+      setError('La comisión debe estar entre 0% y 100%.');
+      return;
+    }
+    setPendingConfirm({
+      variant: 'confirm',
+      title: 'Confirmar nueva silla',
+      summaryItems: [
+        { label: 'Nombre / Silla', value: newStaffName.trim() },
+        { label: 'Comisión', value: `${parsedComm}%` },
+        {
+          label: 'Socio independiente',
+          value: newStaffCanCollect ? 'Sí (cobra en /silla)' : 'No (cobra en Caja)'
+        },
+        { label: 'PIN /silla', value: newStaffPin.trim() || 'Sin PIN' }
+      ],
+      confirmLabel: 'Confirmar y guardar',
+      action: () => executeAddStaffMember(parsedComm)
+    });
   }
 
   async function deleteStaffMember(id: string) {
@@ -1231,8 +1350,7 @@ export function OwnerPanelPage() {
   }
 
   // --- SERVICES / SCHEDULES / PROFILE / TELEGRAM ---
-  async function addService(e: FormEvent) {
-    e.preventDefault();
+  async function executeAddService() {
     try {
       await apiRequest(
         '/api/panel/services',
@@ -1255,6 +1373,26 @@ export function OwnerPanelPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al agregar servicio.');
     }
+  }
+
+  function addService(e: FormEvent) {
+    e.preventDefault();
+    if (!newSvcName.trim() || newSvcPrice.trim() === '') return;
+    const summaryItems: ConfirmSummaryItem[] = [
+      { label: 'Servicio', value: newSvcName.trim() },
+      { label: 'Duración', value: `${Number(newSvcDuration)} min` },
+      { label: 'Precio', value: `$${Number(newSvcPrice)} MXN` }
+    ];
+    if (newSvcDesc.trim()) {
+      summaryItems.push({ label: 'Descripción', value: newSvcDesc.trim() });
+    }
+    setPendingConfirm({
+      variant: 'confirm',
+      title: 'Confirmar nuevo servicio',
+      summaryItems,
+      confirmLabel: 'Confirmar y guardar',
+      action: executeAddService
+    });
   }
 
   async function saveEditedService(e: FormEvent) {
@@ -2224,17 +2362,41 @@ export function OwnerPanelPage() {
                               </label>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  decide(
-                                    a.id,
+                                onClick={() => {
+                                  const summaryItems: ConfirmSummaryItem[] = [
+                                    { label: 'Cliente', value: a.clientName },
+                                    { label: 'Servicio', value: a.serviceName },
                                     {
-                                      action: 'REJECT',
-                                      reason: rejectReason,
-                                      closeRestOfToday: rejectCloseToday
+                                      label: 'Fecha y hora',
+                                      value: `${formatDateFriendly(a.date, overview.todayGdl)} · ${formatTime12(a.startTime)}`
                                     },
-                                    'Solicitud rechazada.'
-                                  )
-                                }
+                                    { label: 'Motivo', value: rejectReason }
+                                  ];
+                                  if (rejectCloseToday) {
+                                    summaryItems.push({
+                                      label: 'Cierre de hoy',
+                                      value: 'Bloquear reservas del resto del día'
+                                    });
+                                  }
+                                  setPendingConfirm({
+                                    variant: 'danger',
+                                    title: '¿Cancelar y rechazar cita?',
+                                    summaryItems,
+                                    warningText:
+                                      'Se liberará el horario en tu agenda, se notificará al cliente y la cancelación es permanente.',
+                                    confirmLabel: 'Sí, rechazar cita',
+                                    action: () =>
+                                      decide(
+                                        a.id,
+                                        {
+                                          action: 'REJECT',
+                                          reason: rejectReason,
+                                          closeRestOfToday: rejectCloseToday
+                                        },
+                                        'Solicitud rechazada.'
+                                      )
+                                  });
+                                }}
                                 className="w-full min-h-[48px] rounded-full bg-red-600 hover:bg-red-500 text-[#FFFFFF] text-sm font-bold transition"
                               >
                                 Confirmar rechazo
@@ -2493,7 +2655,45 @@ export function OwnerPanelPage() {
                                   <div className="flex flex-wrap gap-2 items-center pt-1">
                                     <button
                                       type="button"
-                                      onClick={() => void completeCharge(a.id)}
+                                      onClick={() => {
+                                        const methodLabel =
+                                          chargeMethod === 'TRANSFER'
+                                            ? 'Transferencia / SPEI'
+                                            : PAYMENT_METHOD_LABELS[chargeMethod] || chargeMethod;
+                                        const summaryItems: ConfirmSummaryItem[] = [
+                                          { label: 'Cliente', value: a.clientName },
+                                          { label: 'Servicio', value: a.serviceName }
+                                        ];
+                                        if (chargeExtraProducts.length > 0) {
+                                          summaryItems.push({
+                                            label: 'Productos extra',
+                                            value: chargeExtraProducts
+                                              .map((ep) => `${ep.name} ×${ep.qty}`)
+                                              .join(', ')
+                                          });
+                                        }
+                                        if (chargeExtra.trim()) {
+                                          summaryItems.push({
+                                            label: 'Nota extra',
+                                            value: chargeExtra.trim()
+                                          });
+                                        }
+                                        summaryItems.push(
+                                          {
+                                            label: 'Barbero',
+                                            value: a.staffName || 'Caja principal'
+                                          },
+                                          { label: 'Método de pago', value: methodLabel },
+                                          { label: 'Total', value: `$${chargeAmount} MXN` }
+                                        );
+                                        setPendingConfirm({
+                                          variant: 'confirm',
+                                          title: 'Repaso del cobro de cita',
+                                          summaryItems,
+                                          confirmLabel: 'Confirmar cobro',
+                                          action: () => completeCharge(a.id)
+                                        });
+                                      }}
                                       className="flex-1 md:flex-none min-h-[48px] px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-bold transition"
                                     >
                                       Confirmar ${chargeAmount}
@@ -2530,11 +2730,24 @@ export function OwnerPanelPage() {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    decide(
-                                      a.id,
-                                      { action: 'NO_SHOW' },
-                                      `${a.clientName} marcado como No Asistió.`
-                                    )
+                                    setPendingConfirm({
+                                      variant: 'danger',
+                                      title: '¿Cancelar cita por inasistencia?',
+                                      summaryItems: [
+                                        { label: 'Cliente', value: a.clientName },
+                                        { label: 'Servicio', value: a.serviceName },
+                                        { label: 'Hora', value: formatTime12(a.startTime) }
+                                      ],
+                                      warningText:
+                                        'Se marcará como No asistió, se liberará el horario y la cancelación es permanente.',
+                                      confirmLabel: 'Confirmar No asistió',
+                                      action: () =>
+                                        decide(
+                                          a.id,
+                                          { action: 'NO_SHOW' },
+                                          `${a.clientName} marcado como No Asistió.`
+                                        )
+                                    })
                                   }
                                   className="min-h-[48px] px-4 rounded-full border border-white/[0.12] bg-[#0B0B0D] text-[#9A9AA3] hover:text-red-300 text-xs sm:text-sm font-semibold transition"
                                 >
@@ -3503,7 +3716,23 @@ export function OwnerPanelPage() {
                       {m.localDate === overview.todayGdl && (
                         <button
                           type="button"
-                          onClick={() => void deleteCashMovement(m.id)}
+                          onClick={() =>
+                            setPendingConfirm({
+                              variant: 'danger',
+                              title: '¿Eliminar movimiento de caja?',
+                              summaryItems: [
+                                { label: 'Concepto', value: m.concept },
+                                {
+                                  label: 'Monto',
+                                  value: `${m.type === 'IN' ? '+' : '-'}$${m.amountMxn} MXN`
+                                }
+                              ],
+                              warningText:
+                                'Se eliminará este registro del resumen de Caja del día. Esta acción es permanente.',
+                              confirmLabel: 'Eliminar movimiento',
+                              action: () => deleteCashMovement(m.id)
+                            })
+                          }
                           className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40 transition"
                           title="Borrar movimiento de hoy"
                           aria-label={`Borrar ${m.concept}`}
@@ -3854,7 +4083,27 @@ export function OwnerPanelPage() {
                             <button
                               type="button"
                               aria-label={`Eliminar ${p.name}`}
-                              onClick={() => void deleteProduct(p.id)}
+                              onClick={() => {
+                                const summaryItems: ConfirmSummaryItem[] = [
+                                  { label: 'Producto', value: p.name },
+                                  { label: 'Precio', value: `$${p.priceMxn} MXN` }
+                                ];
+                                if (p.trackInventory) {
+                                  summaryItems.push({
+                                    label: 'Stock',
+                                    value: `${p.stockQty} pzas`
+                                  });
+                                }
+                                setPendingConfirm({
+                                  variant: 'danger',
+                                  title: '¿Eliminar producto?',
+                                  summaryItems,
+                                  warningText:
+                                    'Se perderá su stock y precio de catálogo, y dejará de estar disponible en Mi Tienda y Caja. Esta acción es permanente.',
+                                  confirmLabel: 'Eliminar producto',
+                                  action: () => deleteProduct(p.id)
+                                });
+                              }}
                               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -4017,7 +4266,20 @@ export function OwnerPanelPage() {
                             <button
                               type="button"
                               aria-label={`Eliminar promoción ${pr.title}`}
-                              onClick={() => void deletePromotion(pr.id)}
+                              onClick={() =>
+                                setPendingConfirm({
+                                  variant: 'danger',
+                                  title: '¿Eliminar promoción?',
+                                  summaryItems: [
+                                    { label: 'Promoción', value: pr.title },
+                                    { label: 'Precio promo', value: `$${pr.promoPriceMxn} MXN` }
+                                  ],
+                                  warningText:
+                                    'Esta promoción dejará de aplicar el descuento en tu perfil público y en Caja. Esta acción es permanente.',
+                                  confirmLabel: 'Eliminar promoción',
+                                  action: () => deletePromotion(pr.id)
+                                })
+                              }
                               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -4195,7 +4457,21 @@ export function OwnerPanelPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteService(s.id)}
+                          onClick={() =>
+                            setPendingConfirm({
+                              variant: 'danger',
+                              title: '¿Eliminar servicio?',
+                              summaryItems: [
+                                { label: 'Servicio', value: s.name },
+                                { label: 'Duración', value: `${s.durationMin} min` },
+                                { label: 'Precio', value: `$${s.priceMxn} MXN` }
+                              ],
+                              warningText:
+                                'Este servicio ya no aparecerá en tu agenda ni en tu perfil público para nuevas citas. Esta acción es permanente.',
+                              confirmLabel: 'Eliminar servicio',
+                              action: () => deleteService(s.id)
+                            })
+                          }
                           aria-label={`Eliminar ${s.name}`}
                           title="Eliminar servicio"
                           className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40"
@@ -4429,7 +4705,20 @@ export function OwnerPanelPage() {
                         {!st.isOwnerChair && (
                           <button
                             type="button"
-                            onClick={() => void deleteStaffMember(st.id)}
+                            onClick={() =>
+                              setPendingConfirm({
+                                variant: 'danger',
+                                title: '¿Eliminar silla / barbero?',
+                                summaryItems: [
+                                  { label: 'Barbero / Silla', value: st.displayName },
+                                  { label: 'Comisión', value: `${st.commissionPct}%` }
+                                ],
+                                warningText:
+                                  'Esta silla perderá su PIN de acceso en /silla y dejará de estar disponible para citas. Esta acción es permanente.',
+                                confirmLabel: 'Eliminar silla',
+                                action: () => deleteStaffMember(st.id)
+                              })
+                            }
                             aria-label={`Eliminar ${st.displayName}`}
                             title="Pausar/eliminar silla"
                             className="min-w-[48px] min-h-[48px] inline-flex items-center justify-center rounded-xl text-[#9A9AA3] hover:text-red-300 hover:bg-red-950/40"
@@ -5174,7 +5463,17 @@ export function OwnerPanelPage() {
                       <button
                         type="button"
                         disabled={galleryUploading}
-                        onClick={() => void removeGalleryPhoto(url)}
+                        onClick={() =>
+                          setPendingConfirm({
+                            variant: 'danger',
+                            title: '¿Eliminar foto de galería?',
+                            summaryItems: [{ label: 'Foto', value: `Trabajo #${idx + 1}` }],
+                            warningText:
+                              'La foto se eliminará de tu perfil público y los clientes dejarán de verla. Esta acción es permanente.',
+                            confirmLabel: 'Eliminar foto',
+                            action: () => removeGalleryPhoto(url)
+                          })
+                        }
                         title="Eliminar foto"
                         aria-label={`Eliminar foto ${idx + 1}`}
                         className="absolute top-1 right-1 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-md bg-black/75 text-[#FAFAFA] hover:bg-red-600 transition"
@@ -5810,6 +6109,18 @@ export function OwnerPanelPage() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingConfirm !== null}
+        variant={pendingConfirm?.variant || 'confirm'}
+        title={pendingConfirm?.title || ''}
+        summaryItems={pendingConfirm?.summaryItems}
+        warningText={pendingConfirm?.warningText}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Confirmar'}
+        loading={confirmBusy}
+        onConfirm={handleExecuteConfirm}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

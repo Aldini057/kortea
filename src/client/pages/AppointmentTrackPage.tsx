@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, emitAppointmentChange, formatDateFriendly, formatTime12 } from '../api.js';
 import { downloadAppointmentIcs } from '../ics.js';
+import { ConfirmModal } from '../../components/ConfirmModal.js';
 
 interface AppointmentDetail {
   id: string;
@@ -104,6 +105,7 @@ export function AppointmentTrackPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [cancelMode, setCancelMode] = useState<'cancel' | 'decline-counter' | null>(null);
   const [error, setError] = useState('');
 
   async function fetchAppt() {
@@ -345,7 +347,7 @@ export function AppointmentTrackPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => respondCounter(false)}
+                onClick={() => setCancelMode('decline-counter')}
                 className="px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-[#FAFAFA] text-xs font-medium transition"
               >
                 No me queda, cancelar
@@ -511,7 +513,7 @@ export function AppointmentTrackPage() {
             <button
               type="button"
               disabled={busy}
-              onClick={cancelAppt}
+              onClick={() => setCancelMode('cancel')}
               className="px-3.5 py-2 rounded-full text-xs font-semibold text-red-400 hover:bg-red-500/10 transition"
             >
               Cancelar cita
@@ -519,6 +521,35 @@ export function AppointmentTrackPage() {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={cancelMode !== null}
+        variant="danger"
+        title="¿Cancelar esta cita?"
+        summaryItems={[
+          { label: 'Negocio', value: appt.shop.name },
+          { label: 'Servicio', value: appt.service.name },
+          {
+            label: 'Fecha y hora',
+            value: `${formatDateFriendly(appt.date)} · ${formatTime12(appt.startTime)}`
+          }
+        ]}
+        warningText="Se liberará el horario en la barbería y la cancelación es permanente."
+        confirmLabel="Sí, cancelar cita"
+        loading={busy}
+        onConfirm={async () => {
+          try {
+            if (cancelMode === 'decline-counter') {
+              await respondCounter(false);
+            } else {
+              await cancelAppt();
+            }
+          } finally {
+            setCancelMode(null);
+          }
+        }}
+        onCancel={() => setCancelMode(null)}
+      />
     </div>
   );
 }
