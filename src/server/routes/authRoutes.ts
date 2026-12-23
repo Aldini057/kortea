@@ -9,6 +9,8 @@ import {
   verifyPassword
 } from '../auth.js';
 import { sendOwnerOtpEmail, type OwnerOtpPurpose } from '../lib/email.js';
+import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
+import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
@@ -467,8 +469,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!SIX_DIGIT_REGEX.test(code)) {
       return c.json({ error: 'Ingresa el código numérico de 6 dígitos.' }, 400);
     }
-    if (newPassword.length < 8) {
-      return c.json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' }, 400);
+    if (!isStrongPassword(newPassword)) {
+      return c.json({ error: PASSWORD_POLICY_ERROR }, 400);
     }
 
     const ownerRes = await query<{ id: string }>(
@@ -519,6 +521,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       municipality?: string;
       neighborhood?: string;
       addressLine?: string;
+      mapsUrl?: string;
+      latitude?: number | null;
+      longitude?: number | null;
       qrCode?: string;
     };
 
@@ -535,20 +540,41 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       ? body.category!
       : 'BARBERSHOP';
 
+    const rawMapsUrl = body.mapsUrl?.trim() || '';
+    const mapsUrl =
+      rawMapsUrl && rawMapsUrl.length <= 500 && /^https?:\/\//i.test(rawMapsUrl)
+        ? rawMapsUrl
+        : null;
+    const extractedCoords = extractCoordsFromMapsUrl(mapsUrl);
+    let latitude: number | null = null;
+    let longitude: number | null = null;
     if (
-      !fullName ||
-      !shopName ||
-      phone.length !== 10 ||
-      !isValidEmail(email) ||
-      password.length < 8
+      typeof body.latitude === 'number' &&
+      typeof body.longitude === 'number' &&
+      Number.isFinite(body.latitude) &&
+      Number.isFinite(body.longitude) &&
+      Math.abs(body.latitude) <= 90 &&
+      Math.abs(body.longitude) <= 180
     ) {
+      latitude = Number(body.latitude.toFixed(6));
+      longitude = Number(body.longitude.toFixed(6));
+    } else if (extractedCoords) {
+      latitude = extractedCoords.lat;
+      longitude = extractedCoords.lng;
+    }
+
+    if (!fullName || !shopName || phone.length !== 10 || !isValidEmail(email)) {
       return c.json(
         {
           error:
-            'Completa nombre del dueño, nombre del negocio, celular a 10 dígitos, correo y contraseña (mín. 8 caracteres).'
+            'Completa nombre del dueño, nombre del negocio, celular a 10 dígitos y correo válido.'
         },
         400
       );
+    }
+
+    if (!isStrongPassword(password)) {
+      return c.json({ error: PASSWORD_POLICY_ERROR }, 400);
     }
 
     if (!SIX_DIGIT_REGEX.test(verificationCode)) {
@@ -602,8 +628,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         params: [userId, fullName, phone, email, passwordHash]
       },
       {
-        sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, municipality, neighborhood, address_line, phone_whatsapp, description, onboarding_completed)
-              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, 0)`,
+        sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, municipality, neighborhood, address_line, maps_url, latitude, longitude, phone_whatsapp, description, onboarding_completed)
+              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         params: [
           shopId,
           userId,
@@ -613,6 +639,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           municipality,
           neighborhood,
           addressLine,
+          mapsUrl,
+          latitude,
+          longitude,
           phone,
           null
         ]

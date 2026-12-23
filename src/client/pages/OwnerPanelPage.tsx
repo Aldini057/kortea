@@ -16,6 +16,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Loader2,
   Lock,
   MapPin,
   Megaphone,
@@ -53,8 +54,8 @@ import {
   subscribeBrowserToPush,
   unsubscribeBrowserFromPush
 } from '../pwa.js';
-import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
-import { DAY_NAMES_ES, ZMG_ZONES } from '../../shared/zmgZones.js';
+import { extractCoordsFromMapsUrl, isAllowedGoogleMapsUrl } from '../../shared/geo.js';
+import { DAY_NAMES_ES, matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { DeleteShopModal } from '../../components/DeleteShopModal.js';
 
@@ -541,6 +542,8 @@ export function OwnerPanelPage() {
   const [profLng, setProfLng] = useState<number | null>(null);
   const [profDailyGoal, setProfDailyGoal] = useState<number>(1500);
   const [geoBusy, setGeoBusy] = useState(false);
+  const [mapsResolving, setMapsResolving] = useState(false);
+  const [mapsStatus, setMapsStatus] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
   const [pushSupported] = useState(() => isPushSupported());
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -1598,10 +1601,78 @@ export function OwnerPanelPage() {
 
   function handleMapsUrlChange(val: string) {
     setProfMapsUrl(val);
+    setMapsStatus(null);
     const parsed = extractCoordsFromMapsUrl(val);
     if (parsed) {
       setProfLat(parsed.lat);
       setProfLng(parsed.lng);
+    }
+  }
+
+  async function resolveProfileMapsLink(overrideUrl?: string) {
+    const target = (overrideUrl ?? profMapsUrl).trim();
+    if (!target || mapsResolving) return;
+    if (!isAllowedGoogleMapsUrl(target)) {
+      setMapsStatus({
+        type: 'warn',
+        text: 'Pega un enlace válido de Google Maps (maps.app.goo.gl, goo.gl/maps o google.com/maps).'
+      });
+      return;
+    }
+
+    setMapsResolving(true);
+    setMapsStatus(null);
+    try {
+      const res = await apiRequest<{
+        name?: string;
+        address?: string;
+        neighborhood?: string;
+        municipality?: string | null;
+        lat: number;
+        lng: number;
+        mapsUrl: string;
+        warning?: string;
+      }>('/api/public/resolve-maps-link', {
+        method: 'POST',
+        body: JSON.stringify({ url: target })
+      });
+      if (res.mapsUrl) setProfMapsUrl(res.mapsUrl);
+      if (Number.isFinite(res.lat) && Number.isFinite(res.lng)) {
+        setProfLat(res.lat);
+        setProfLng(res.lng);
+      }
+      const targetMunicipality = res.municipality || profMunicipality;
+      if (res.municipality) {
+        setProfMunicipality(res.municipality);
+      }
+      if (res.neighborhood) {
+        setProfNeighborhood(matchZmgNeighborhood(targetMunicipality, res.neighborhood));
+      } else if (res.municipality && res.municipality !== profMunicipality) {
+        const first =
+          ZMG_ZONES.find((z) => z.municipality === res.municipality)?.neighborhoods[0] || '';
+        setProfNeighborhood(first);
+      }
+      if (res.address) {
+        setProfAddress(res.address);
+      }
+      if (res.name && !profName.trim()) {
+        setProfName(res.name);
+      }
+      setMapsStatus(
+        res.warning
+          ? { type: 'warn', text: res.warning }
+          : { type: 'ok', text: 'Ubicación detectada. Revisa y guarda cambios para publicar.' }
+      );
+    } catch (err) {
+      setMapsStatus({
+        type: 'warn',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No pudimos detectar la dirección de ese link. Puedes llenar tu ubicación manualmente.'
+      });
+    } finally {
+      setMapsResolving(false);
     }
   }
 
@@ -5651,6 +5722,90 @@ export function OwnerPanelPage() {
                 </div>
               </div>
             </div>
+            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-[#FAFAFA]">
+                  Pega el link de tu negocio en Google Maps (opcional)
+                </label>
+                <button
+                  type="button"
+                  disabled={geoBusy}
+                  onClick={captureShopGps}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-[#FAFAFA] text-xs font-semibold disabled:opacity-60 transition"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  {geoBusy ? 'Obteniendo GPS...' : 'Usar mi ubicación GPS aquí'}
+                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={profMapsUrl}
+                  onChange={(e) => handleMapsUrlChange(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text').trim();
+                    if (isAllowedGoogleMapsUrl(pasted)) {
+                      setProfMapsUrl(pasted);
+                      void resolveProfileMapsLink(pasted);
+                    }
+                  }}
+                  placeholder="https://maps.app.goo.gl/... o https://www.google.com/maps/..."
+                  className="flex-1 min-w-0 min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#141417] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+                />
+                <button
+                  type="button"
+                  disabled={mapsResolving || !profMapsUrl.trim()}
+                  onClick={() => void resolveProfileMapsLink()}
+                  className="min-h-[48px] inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold whitespace-nowrap disabled:opacity-50 transition cursor-pointer shrink-0"
+                >
+                  {mapsResolving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Detectando...
+                    </>
+                  ) : (
+                    <>
+                      <MapPin className="w-3.5 h-3.5" />
+                      Detectar ubicación
+                    </>
+                  )}
+                </button>
+              </div>
+              {mapsStatus && (
+                <div
+                  className={`text-[11px] px-3 py-2 rounded-xl border ${
+                    mapsStatus.type === 'ok'
+                      ? 'text-emerald-300 bg-emerald-950/40 border-emerald-700/50'
+                      : 'text-amber-200 bg-amber-950/30 border-amber-700/50'
+                  }`}
+                >
+                  {mapsStatus.text}
+                </div>
+              )}
+              {profLat !== null && profLng !== null ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300 bg-emerald-950/50 border border-emerald-700/60 px-3 py-2 rounded-xl">
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <MapPin className="w-3.5 h-3.5" />
+                    Coordenadas listas: {profLat.toFixed(4)}, {profLng.toFixed(4)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfLat(null);
+                      setProfLng(null);
+                    }}
+                    className="min-h-[32px] text-[#9A9AA3] hover:text-red-300 underline"
+                  >
+                    Limpiar GPS
+                  </button>
+                </div>
+              ) : (
+                <div className="text-[11px] text-[#9A9AA3]">
+                  Pega el link de Google Maps para rellenar calle, colonia y municipio (y el nombre
+                  si está vacío), o usa el botón GPS en tu local.
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Municipio</label>
@@ -5683,6 +5838,9 @@ export function OwnerPanelPage() {
                     onChange={(e) => setProfNeighborhood(e.target.value)}
                     className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
                   >
+                    {profNeighborhood && !neighborhoods.includes(profNeighborhood) && (
+                      <option value={profNeighborhood}>{profNeighborhood}</option>
+                    )}
                     {neighborhoods.map((n) => (
                       <option key={n} value={n}>
                         {n}
@@ -5701,52 +5859,6 @@ export function OwnerPanelPage() {
                 onChange={(e) => setProfAddress(e.target.value)}
                 className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
               />
-            </div>
-            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-xs font-bold text-[#FAFAFA]">
-                  Ubicación y Google Maps (para aparecer en “Cerca de mí”)
-                </label>
-                <button
-                  type="button"
-                  disabled={geoBusy}
-                  onClick={captureShopGps}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold disabled:opacity-60 transition"
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  {geoBusy ? 'Obteniendo GPS...' : 'Usar mi ubicación GPS aquí'}
-                </button>
-              </div>
-              <input
-                type="url"
-                value={profMapsUrl}
-                onChange={(e) => handleMapsUrlChange(e.target.value)}
-                placeholder="Pega enlace de Google Maps (ej. https://maps.google.com/?q=20.67,-103.36)"
-                className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] bg-[#141417] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
-              />
-              {profLat !== null && profLng !== null ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300 bg-emerald-950/50 border border-emerald-700/60 px-3 py-2 rounded-xl">
-                  <span className="inline-flex items-center gap-1 font-semibold">
-                    <MapPin className="w-3.5 h-3.5" />
-                    Coordenadas listas: {profLat.toFixed(4)}, {profLng.toFixed(4)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfLat(null);
-                      setProfLng(null);
-                    }}
-                    className="min-h-[32px] text-[#9A9AA3] hover:text-red-300 underline"
-                  >
-                    Limpiar GPS
-                  </button>
-                </div>
-              ) : (
-                <div className="text-[11px] text-[#9A9AA3]">
-                  Al presionar el botón GPS en tu local o pegar un enlace completo de Google Maps,
-                  extraemos tus coordenadas automáticamente sin costo.
-                </div>
-              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>

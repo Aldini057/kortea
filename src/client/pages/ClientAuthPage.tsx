@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, User } from 'lucide-react';
 import { apiRequest, setClientToken } from '../api.js';
+import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
+import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 
 interface ClientAuthRes {
   token: string;
@@ -52,6 +54,10 @@ export function ClientAuthPage() {
 
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
+    if (!isStrongPassword(regPassword)) {
+      setError(PASSWORD_POLICY_ERROR);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -205,16 +211,15 @@ export function ClientAuthPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
-                Contraseña (mín. 6 caracteres)
+                Contraseña
               </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="••••••"
+                  placeholder="••••••••"
                   className={`${INPUT_CLASS} pr-10`}
                 />
                 <button
@@ -227,6 +232,7 @@ export function ClientAuthPage() {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              <PasswordChecklist password={regPassword} />
             </div>
             {error && (
               <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-200 font-medium">

@@ -1,8 +1,22 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, Eye, EyeOff, KeyRound, Mail, Scissors, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+  MapPin,
+  Scissors,
+  ShieldCheck
+} from 'lucide-react';
 import { ApiError, apiRequest, setAuthToken } from '../api.js';
-import { ZMG_ZONES } from '../../shared/zmgZones.js';
+import { matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
+import { isAllowedGoogleMapsUrl } from '../../shared/geo.js';
+import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
+import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 
 interface AuthResponse {
   token: string;
@@ -20,6 +34,17 @@ interface OtpResponse {
   ok: boolean;
   message: string;
   cooldownSeconds?: number;
+}
+
+interface ResolvedMapsLink {
+  name?: string;
+  address?: string;
+  neighborhood?: string;
+  municipality?: string | null;
+  lat: number;
+  lng: number;
+  mapsUrl: string;
+  warning?: string;
 }
 
 const INPUT_CLASS =
@@ -58,6 +83,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [municipality, setMunicipality] = useState('Guadalajara');
   const [neighborhood, setNeighborhood] = useState('Chapultepec / Americana');
   const [addressLine, setAddressLine] = useState('');
+  const [mapsUrl, setMapsUrl] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
+  const [mapsResolving, setMapsResolving] = useState(false);
+  const [mapsStatus, setMapsStatus] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
+  const lastResolvedUrlRef = useRef('');
   const [qrCode, setQrCode] = useState(qrFromUrl);
 
   const [showPassword, setShowPassword] = useState(false);
@@ -96,6 +127,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     setResetInfo('');
     setResetCooldown(0);
     setLoginNotice('');
+    setMapsStatus(null);
   }, [mode]);
 
   useEffect(() => {
@@ -147,6 +179,65 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     }
   }
 
+  async function resolveMapsLink(overrideUrl?: string) {
+    const target = (overrideUrl ?? mapsUrl).trim();
+    if (!target || mapsResolving) return;
+    if (!isAllowedGoogleMapsUrl(target)) {
+      setMapsStatus({
+        type: 'warn',
+        text: 'Pega un enlace válido de Google Maps (maps.app.goo.gl, goo.gl/maps o google.com/maps).'
+      });
+      return;
+    }
+
+    setMapsResolving(true);
+    setMapsStatus(null);
+    lastResolvedUrlRef.current = target;
+    try {
+      const res = await apiRequest<ResolvedMapsLink>('/api/public/resolve-maps-link', {
+        method: 'POST',
+        body: JSON.stringify({ url: target })
+      });
+      if (res.mapsUrl) setMapsUrl(res.mapsUrl);
+      if (Number.isFinite(res.lat) && Number.isFinite(res.lng)) {
+        setLatitude(res.lat);
+        setLongitude(res.lng);
+      }
+      const targetMunicipality = res.municipality || municipality;
+      if (res.municipality) {
+        setMunicipality(res.municipality);
+      }
+      if (res.neighborhood) {
+        setNeighborhood(matchZmgNeighborhood(targetMunicipality, res.neighborhood));
+      } else if (res.municipality && res.municipality !== municipality) {
+        const first =
+          ZMG_ZONES.find((z) => z.municipality === res.municipality)?.neighborhoods[0] || '';
+        setNeighborhood(first);
+      }
+      if (res.address) {
+        setAddressLine(res.address);
+      }
+      if (res.name && !shopName.trim()) {
+        setShopName(res.name);
+      }
+      setMapsStatus(
+        res.warning
+          ? { type: 'warn', text: res.warning }
+          : { type: 'ok', text: 'Ubicación detectada. Revisa y ajusta si lo necesitas.' }
+      );
+    } catch (err) {
+      setMapsStatus({
+        type: 'warn',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No pudimos detectar la dirección de ese link. Puedes llenar tu ubicación manualmente.'
+      });
+    } finally {
+      setMapsResolving(false);
+    }
+  }
+
   async function handleSendRegisterCode(isResend = false) {
     const cleanEmail = email.trim().toLowerCase();
     const normalizedPhone = normalizePhoneDigits(phone);
@@ -164,8 +255,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         setError('Ingresa un correo electrónico válido.');
         return;
       }
-      if (password.length < 8) {
-        setError('La contraseña debe tener al menos 8 caracteres.');
+      if (!isStrongPassword(password)) {
+        setError(PASSWORD_POLICY_ERROR);
         return;
       }
     }
@@ -234,6 +325,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           municipality,
           neighborhood,
           addressLine,
+          mapsUrl: mapsUrl.trim() || undefined,
+          latitude,
+          longitude,
           qrCode
         })
       });
@@ -308,8 +402,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       setError('Ingresa el código numérico de 6 dígitos.');
       return;
     }
-    if (newPassword.length < 8) {
-      setError('La nueva contraseña debe tener al menos 8 caracteres.');
+    if (!isStrongPassword(newPassword)) {
+      setError(PASSWORD_POLICY_ERROR);
       return;
     }
 
@@ -482,7 +576,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                 htmlFor="reset-new-password"
                 className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
               >
-                Nueva contraseña (mín. 8 caracteres)
+                Nueva contraseña
               </label>
               <div className="relative">
                 <input
@@ -491,7 +585,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                   type={showNewPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
-                  minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="••••••••"
@@ -507,6 +600,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                   {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              <PasswordChecklist password={newPassword} />
             </div>
 
             {error && (
@@ -517,7 +611,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
             <button
               type="submit"
-              disabled={loading || resetCode.length !== 6 || newPassword.length < 8}
+              disabled={loading || resetCode.length !== 6}
               className="w-full py-3 px-5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-sm font-semibold tracking-tight transition disabled:opacity-60 cursor-pointer"
             >
               {loading ? 'Actualizando...' : 'Actualizar contraseña'}
@@ -858,6 +952,65 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         </div>
       </div>
 
+      <div className="space-y-2 p-3.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08]">
+        <label
+          htmlFor="reg-maps-url"
+          className="block text-xs font-medium text-[#FAFAFA]"
+        >
+          Pega el link de tu negocio en Google Maps (opcional)
+        </label>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            id="reg-maps-url"
+            name="mapsUrl"
+            type="url"
+            value={mapsUrl}
+            onChange={(e) => {
+              setMapsUrl(e.target.value);
+              setMapsStatus(null);
+            }}
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData('text').trim();
+              if (isAllowedGoogleMapsUrl(pasted)) {
+                setMapsUrl(pasted);
+                void resolveMapsLink(pasted);
+              }
+            }}
+            placeholder="https://maps.app.goo.gl/... o google.com/maps/..."
+            className={`${INPUT_CLASS} bg-[#141417] flex-1 min-w-0`}
+          />
+          <button
+            type="button"
+            disabled={mapsResolving || !mapsUrl.trim()}
+            onClick={() => void resolveMapsLink()}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold whitespace-nowrap disabled:opacity-50 transition cursor-pointer shrink-0"
+          >
+            {mapsResolving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Detectando...
+              </>
+            ) : (
+              <>
+                <MapPin className="w-3.5 h-3.5" />
+                Detectar ubicación
+              </>
+            )}
+          </button>
+        </div>
+        {mapsStatus && (
+          <div
+            className={`text-[11px] px-3 py-2 rounded-lg border ${
+              mapsStatus.type === 'ok'
+                ? 'text-emerald-300 bg-emerald-950/40 border-emerald-700/50'
+                : 'text-amber-200 bg-amber-950/30 border-amber-700/50'
+            }`}
+          >
+            {mapsStatus.text}
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label
@@ -906,6 +1059,9 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               onChange={(e) => setNeighborhood(e.target.value)}
               className={SELECT_CLASS}
             >
+              {neighborhood && !neighborhoods.includes(neighborhood) && (
+                <option value={neighborhood}>{neighborhood}</option>
+              )}
               {neighborhoods.map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -965,7 +1121,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             htmlFor="reg-password"
             className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
           >
-            Contraseña (mín. 8)
+            Contraseña
           </label>
           <div className="relative">
             <input
@@ -974,7 +1130,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
               required
-              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -990,6 +1145,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
+          <PasswordChecklist password={password} />
         </div>
       </div>
 

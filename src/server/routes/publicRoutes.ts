@@ -4,8 +4,13 @@ import { requireClientAuth } from '../auth.js';
 import { resolveEffectivePlan } from '../plans.js';
 import { notifyShopNewAppointmentTelegram } from '../telegram.js';
 import { notifyShopPush } from '../webpush.js';
-import { haversineDistanceKm } from '../../shared/geo.js';
-import { ZMG_ZONES } from '../../shared/zmgZones.js';
+import {
+  extractCoordsFromMapsUrl,
+  extractPlaceNameFromMapsUrl,
+  haversineDistanceKm,
+  isAllowedGoogleMapsUrl
+} from '../../shared/geo.js';
+import { mapToZmgMunicipality, ZMG_ZONES } from '../../shared/zmgZones.js';
 import { expireStalePendingAppointments } from '../services/shopOps.js';
 import {
   calculateAvailableSlots,
@@ -67,6 +72,253 @@ function parseGalleryUrls(raw: string | null | undefined): string[] {
 export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/api/public/zones', (c) => {
     return c.json({ zones: ZMG_ZONES, todayGdl: getGdlNow().date });
+  });
+
+  app.post('/api/public/resolve-maps-link', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { url?: string };
+    const rawUrl = (body.url || '').trim();
+
+    if (!isAllowedGoogleMapsUrl(rawUrl)) {
+      return c.json(
+        {
+          error:
+            'Pega un enlace válido de Google Maps (maps.app.goo.gl, goo.gl/maps o google.com/maps).'
+        },
+        400
+      );
+    }
+
+    let finalUrl = rawUrl;
+    let coords = extractCoordsFromMapsUrl(finalUrl);
+    let placeName = extractPlaceNameFromMapsUrl(finalUrl);
+
+    let isShortLink = false;
+    try {
+      const host = new URL(finalUrl).hostname.toLowerCase().replace(/\.$/, '');
+      isShortLink = host === 'maps.app.goo.gl' || host === 'goo.gl';
+    } catch {
+      isShortLink = false;
+    }
+
+    const cleanOgTitle = (rawTitle: string): string | null => {
+      const decoded = rawTitle
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\s*[-–|·]\s*Google Maps.*$/i, '')
+        .split('·')[0]
+        .trim();
+      if (!decoded || /^google maps$/i.test(decoded)) return null;
+      if (/^-?\d+(?:\.\d+)?[°,\s]/.test(decoded)) return null;
+      if (/\b\d{5}\b/.test(decoded)) return null;
+      return decoded.slice(0, 100);
+    };
+
+    if (isShortLink || !coords) {
+      try {
+        const res = await fetch(finalUrl, {
+          method: 'GET',
+          redirect: 'follow',
+          headers: {
+            'User-Agent': 'Kortea-GDL/1.0',
+            'Accept-Language': 'es-MX,es;q=0.9'
+          },
+          signal: AbortSignal.timeout(8000)
+        });
+
+        let candidateUrl = res.url || finalUrl;
+        try {
+          const parsedRedirect = new URL(candidateUrl);
+          if (parsedRedirect.hostname.toLowerCase() === 'consent.google.com') {
+            const cont = parsedRedirect.searchParams.get('continue');
+            if (cont && isAllowedGoogleMapsUrl(cont)) {
+              candidateUrl = cont;
+            }
+          }
+        } catch {
+          // ignore malformed redirect URL
+        }
+
+        if (!isAllowedGoogleMapsUrl(candidateUrl)) {
+          await res.body?.cancel();
+          return c.json(
+            { error: 'El enlace redirigió fuera de Google Maps. Verifica el link.' },
+            400
+          );
+        }
+
+        finalUrl = candidateUrl;
+        coords = extractCoordsFromMapsUrl(finalUrl) || coords;
+        placeName = extractPlaceNameFromMapsUrl(finalUrl) || placeName;
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!coords && contentType.includes('text/html') && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let html = '';
+          let bytesRead = 0;
+          const maxBytes = 200 * 1024;
+          while (bytesRead < maxBytes) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            bytesRead += chunk.value.byteLength;
+            html += decoder.decode(chunk.value, { stream: true });
+          }
+          await reader.cancel().catch(() => {});
+
+          const pinHtml = html.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+          const atHtml = html.match(/\/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+          const centerHtml = html.match(/center=(-?\d{1,2}\.\d+)(?:%2C|,)(-?\d{1,3}\.\d+)/i);
+          const found = pinHtml || atHtml || centerHtml;
+          if (found) {
+            coords = extractCoordsFromMapsUrl(`${found[1]},${found[2]}`);
+          }
+
+          if (!placeName) {
+            const ogMatch = html.match(
+              /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
+            );
+            if (ogMatch) {
+              placeName = cleanOgTitle(ogMatch[1]);
+            }
+          }
+        } else {
+          await res.body?.cancel();
+        }
+      } catch {
+        // Fall through to coordinate check
+      }
+    }
+
+    if (!coords) {
+      return c.json(
+        {
+          error:
+            'No encontramos coordenadas en ese link de Google Maps. Puedes llenar tu ubicación manualmente.'
+        },
+        422
+      );
+    }
+
+    const mapsUrl =
+      rawUrl.length <= 500 ? rawUrl : `https://www.google.com/maps?q=${coords.lat},${coords.lng}`;
+
+    try {
+      const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}&accept-language=es&addressdetails=1`;
+      const nomRes = await fetch(nomUrl, {
+        headers: {
+          'User-Agent': 'Kortea-GDL/1.0',
+          Accept: 'application/json'
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+
+      if (!nomRes.ok) {
+        return c.json({
+          name: placeName || '',
+          address: '',
+          neighborhood: '',
+          municipality: null,
+          lat: coords.lat,
+          lng: coords.lng,
+          mapsUrl,
+          warning:
+            'Detectamos las coordenadas del mapa, pero no pudimos autocompletar la calle. Llénala manualmente.'
+        });
+      }
+
+      const data = (await nomRes.json()) as {
+        name?: string;
+        display_name?: string;
+        address?: {
+          road?: string;
+          pedestrian?: string;
+          footway?: string;
+          path?: string;
+          house_number?: string;
+          neighbourhood?: string;
+          suburb?: string;
+          quarter?: string;
+          residential?: string;
+          hamlet?: string;
+          municipality?: string;
+          city?: string;
+          town?: string;
+          county?: string;
+          city_district?: string;
+          village?: string;
+        };
+      };
+
+      const addr = data.address || {};
+      const streetPart = [
+        addr.road || addr.pedestrian || addr.footway || addr.path,
+        addr.house_number
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
+      const fallbackDisplayFirst = (data.display_name || '').split(',')[0]?.trim() || '';
+      const isOnlyGeo = /^(guadalajara|zapopan|tlaquepaque|tonal[aá]|tlajomulco|el salto|jalisco|m[eé]xico)$/i.test(
+        fallbackDisplayFirst
+      );
+      const address = streetPart || (!isOnlyGeo ? fallbackDisplayFirst : '');
+
+      const neighborhood = (
+        addr.neighbourhood ||
+        addr.suburb ||
+        addr.quarter ||
+        addr.residential ||
+        addr.hamlet ||
+        ''
+      ).trim();
+
+      const municipality = mapToZmgMunicipality([
+        addr.municipality,
+        addr.city,
+        addr.town,
+        addr.county,
+        addr.city_district,
+        addr.village,
+        data.display_name
+      ]);
+
+      const name =
+        placeName ||
+        (data.name && data.name !== addr.road && !/^\d+$/.test(data.name.trim())
+          ? data.name.trim().slice(0, 100)
+          : '');
+
+      const warning = !municipality
+        ? 'Ubicación detectada fuera de la ZMG. Verifica el municipio y la colonia manualmente.'
+        : undefined;
+
+      return c.json({
+        name,
+        address,
+        neighborhood,
+        municipality,
+        lat: coords.lat,
+        lng: coords.lng,
+        mapsUrl,
+        ...(warning ? { warning } : {})
+      });
+    } catch {
+      return c.json({
+        name: placeName || '',
+        address: '',
+        neighborhood: '',
+        municipality: null,
+        lat: coords.lat,
+        lng: coords.lng,
+        mapsUrl,
+        warning:
+          'Detectamos las coordenadas del mapa, pero no pudimos autocompletar la calle. Llénala manualmente.'
+      });
+    }
   });
 
   app.get('/api/public/banners/:id/click', async (c) => {
@@ -435,7 +687,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         : Promise.resolve({ rows: [] })
     ]);
 
-    let adBanner: {
+    const adBanner: {
       id: string;
       sponsorName: string;
       headline: string;
@@ -444,50 +696,6 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       imageUrl: string | null;
       clickUrl: string;
     } | null = null;
-
-    if (planInfo.capabilities.showAds) {
-      const bannerRes = await query<{
-        id: string;
-        sponsor_name: string;
-        headline: string;
-        subtext: string | null;
-        cta_label: string;
-        image_url: string | null;
-      }>(
-        c.env.DB,
-        `SELECT id, sponsor_name, headline, subtext, cta_label, image_url
-         FROM ad_banners
-         WHERE placement = 'PUBLIC_FREE_SHOP'
-           AND is_active = 1
-           AND (active_until IS NULL OR active_until >= ?)
-           AND (municipality_filter IS NULL OR municipality_filter = ?)
-         ORDER BY CASE WHEN municipality_filter = ? THEN 0 ELSE 1 END, impressions_count ASC
-         LIMIT 1`,
-        [nowGdl.date, shop.municipality, shop.municipality]
-      );
-      const b = bannerRes.rows[0];
-      if (b) {
-        adBanner = {
-          id: b.id,
-          sponsorName: b.sponsor_name,
-          headline: b.headline,
-          subtext: b.subtext,
-          ctaLabel: b.cta_label,
-          imageUrl: b.image_url,
-          clickUrl: `/api/public/banners/${b.id}/click`
-        };
-        const impPromise = query(
-          c.env.DB,
-          `UPDATE ad_banners SET impressions_count = impressions_count + 1 WHERE id = ?`,
-          [b.id]
-        );
-        try {
-          c.executionCtx.waitUntil(impPromise);
-        } catch {
-          void impPromise;
-        }
-      }
-    }
 
     const cappedStaff = staffRes.rows.slice(0, planInfo.capabilities.maxStaff);
     const galleryUrls =

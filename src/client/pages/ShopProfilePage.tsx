@@ -14,7 +14,8 @@ import {
   UserCheck,
   ShoppingBag,
   Sparkles,
-  Megaphone,
+  Crown,
+  MessageCircle,
   Images,
   X
 } from 'lucide-react';
@@ -30,6 +31,8 @@ import {
   setClientToken
 } from '../api.js';
 import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
+import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
+import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { NotFoundPage } from '../../components/NotFoundPage.js';
 
@@ -88,15 +91,24 @@ interface PromotionItem {
   validUntil: string | null;
 }
 
-interface AdBannerItem {
-  id: string;
-  sponsorName: string;
-  headline: string;
-  subtext: string | null;
-  ctaLabel: string;
-  imageUrl: string | null;
-  clickUrl: string;
-}
+const KORTEA_PROMO_SLIDES = [
+  {
+    id: 'pro',
+    badge: 'KORTEA PRO • $150 MXN/MES',
+    title: 'Kortea Pro ($150 MXN/mes)',
+    body: 'Sillas ilimitadas, tienda de productos, combos automáticos, galería sin anuncios y corte de caja por barbero.',
+    cta: 'Activar Kortea Pro',
+    icon: 'pro' as const
+  },
+  {
+    id: 'whatsapp',
+    badge: 'BOT DE WHATSAPP KORTEA • 24/7',
+    title: 'Bot de WhatsApp Kortea',
+    body: "Atiende y agenda citas 24/7 directo en WhatsApp conectado en vivo a tu disponibilidad real — deja de contestar '¿a qué hora tienes?' todo el día.",
+    cta: 'Quiero el Bot',
+    icon: 'whatsapp' as const
+  }
+];
 
 interface StaffItem {
   id: string;
@@ -243,10 +255,18 @@ export function ShopProfilePage() {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [promotions, setPromotions] = useState<PromotionItem[]>([]);
-  const [adBanner, setAdBanner] = useState<AdBannerItem | null>(null);
+  const [promoSlideIdx, setPromoSlideIdx] = useState(0);
   const [staff, setStaff] = useState<StaffItem[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [todayGdl, setTodayGdl] = useState('');
+
+  useEffect(() => {
+    if (!shop || shop.planTier === 'PRO') return;
+    const timer = window.setInterval(() => {
+      setPromoSlideIdx((prev) => (prev + 1) % KORTEA_PROMO_SLIDES.length);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [shop?.planTier, promoSlideIdx]);
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedPromoId, setSelectedPromoId] = useState('');
@@ -524,7 +544,6 @@ export function ShopProfilePage() {
       services: ServiceItem[];
       products: ProductItem[];
       promotions: PromotionItem[];
-      adBanner: AdBannerItem | null;
       staff: StaffItem[];
       schedules: ScheduleItem[];
       todayGdl: string;
@@ -536,7 +555,6 @@ export function ShopProfilePage() {
         setServices(res.services);
         setProducts(res.products || []);
         setPromotions(res.promotions || []);
-        setAdBanner(res.adBanner || null);
         setStaff(res.staff);
         setSchedules(res.schedules);
         setTodayGdl(res.todayGdl);
@@ -914,6 +932,10 @@ export function ShopProfilePage() {
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
+    if (!clientMe && authTab === 'register' && !isStrongPassword(clientPassword)) {
+      setError(PASSWORD_POLICY_ERROR);
+      return;
+    }
     setError('');
     setConfirmBookOpen(true);
   }
@@ -1244,45 +1266,73 @@ export function ShopProfilePage() {
         </section>
       )}
 
-      {/* Discreet Sponsored Banner ONLY on FREE shops */}
-      {adBanner && (
-        <a
-          href={adBanner.clickUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="block rounded-2xl bg-[#141417] border border-white/[0.08] hover:border-white/25 p-4 transition"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              {adBanner.imageUrl ? (
-                <img
-                  src={adBanner.imageUrl}
-                  alt={adBanner.sponsorName}
-                  className="w-16 h-12 rounded-xl object-cover border border-white/[0.08] shrink-0"
-                />
-              ) : (
-                <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.08] text-white flex items-center justify-center shrink-0">
-                  <Megaphone className="w-4 h-4" />
+      {/* Rotating Kortea Promo Banner on FREE / BASIC shops */}
+      {shop.planTier !== 'PRO' &&
+        (() => {
+          const slide = KORTEA_PROMO_SLIDES[promoSlideIdx % KORTEA_PROMO_SLIDES.length];
+          return (
+            <div
+              role="region"
+              aria-label="Beneficios de Kortea para barberías"
+              onClick={() => setPromoSlideIdx((prev) => (prev + 1) % KORTEA_PROMO_SLIDES.length)}
+              className="rounded-2xl bg-[#141417] border border-white/[0.08] hover:border-white/20 p-4 sm:p-5 transition cursor-pointer select-none space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.08] text-[#FAFAFA] flex items-center justify-center shrink-0">
+                    {slide.icon === 'pro' ? (
+                      <Crown className="w-4 h-4" />
+                    ) : (
+                      <MessageCircle className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-[10px] font-medium uppercase tracking-wider text-neutral-500">
+                      {slide.badge}
+                    </div>
+                    <div className="text-sm font-semibold text-[#FAFAFA] leading-snug">
+                      {slide.title}
+                    </div>
+                    <p className="text-xs text-neutral-400 leading-relaxed">{slide.body}</p>
+                  </div>
                 </div>
-              )}
-              <div className="min-w-0">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-neutral-500">
-                  Patrocinado en GDL • {adBanner.sponsorName}
+                <Link
+                  to="/registro"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center justify-center rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] px-4 py-2 text-xs font-semibold shrink-0 transition whitespace-nowrap self-start sm:self-center"
+                >
+                  {slide.cta} →
+                </Link>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                <span className="text-[10px] text-neutral-500">
+                  ¿Tienes barbería? Haz clic para ver más
+                </span>
+                <div className="flex items-center gap-1.5" role="tablist" aria-label="Mensajes de Kortea">
+                  {KORTEA_PROMO_SLIDES.map((item, idx) => {
+                    const active = idx === promoSlideIdx % KORTEA_PROMO_SLIDES.length;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-label={`Ver mensaje ${idx + 1}: ${item.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPromoSlideIdx(idx);
+                        }}
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          active ? 'w-4 bg-white' : 'w-1.5 bg-white/25 hover:bg-white/50'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
-                <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                  {adBanner.headline}
-                </div>
-                {adBanner.subtext && (
-                  <div className="text-[11px] text-neutral-400 truncate">{adBanner.subtext}</div>
-                )}
               </div>
             </div>
-            <span className="rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] px-3.5 py-1.5 text-xs font-semibold shrink-0 transition">
-              {adBanner.ctaLabel} →
-            </span>
-          </div>
-        </a>
-      )}
+          );
+        })()}
 
       {/* Booking Form (Open editorial layout directly on #0B0B0D canvas) */}
       <form onSubmit={handleSubmit} className="space-y-10">
@@ -1807,17 +1857,17 @@ export function ShopProfilePage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Crea una contraseña (mín. 6)
+                      Crea una contraseña
                     </label>
                     <input
                       type="password"
                       required
-                      minLength={6}
                       value={clientPassword}
                       onChange={(e) => setClientPassword(e.target.value)}
-                      placeholder="••••••"
+                      placeholder="••••••••"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
                     />
+                    <PasswordChecklist password={clientPassword} />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-neutral-400 mb-1.5">

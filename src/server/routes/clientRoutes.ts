@@ -8,6 +8,7 @@ import {
   verifyPassword
 } from '../auth.js';
 import { expireStalePendingAppointments } from '../services/shopOps.js';
+import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
 
 function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -30,11 +31,11 @@ export function registerClientRoutes(app: Hono<{ Bindings: Env }>): void {
     const email = body.email?.trim().toLowerCase() || null;
     const password = body.password || '';
 
-    if (!fullName || phone.length !== 10 || password.length < 6) {
-      return c.json(
-        { error: 'Ingresa tu nombre, celular a 10 dígitos y contraseña (mín. 6 caracteres).' },
-        400
-      );
+    if (!fullName || phone.length !== 10) {
+      return c.json({ error: 'Ingresa tu nombre y celular a 10 dígitos.' }, 400);
+    }
+    if (!isStrongPassword(password)) {
+      return c.json({ error: PASSWORD_POLICY_ERROR }, 400);
     }
 
     const existing = email
