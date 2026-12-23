@@ -88,6 +88,9 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
         plan_expires_at: string | null;
         is_verified: number;
         is_published: number;
+        is_claimed: number;
+        claim_code: string | null;
+        onboarding_completed: number;
         municipality: string;
         neighborhood: string;
         phone_whatsapp: string;
@@ -97,7 +100,8 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       }>(
         c.env.DB,
         `SELECT s.id, s.slug, s.name, s.category, s.plan_tier, s.plan_expires_at,
-                s.is_verified, s.is_published, s.municipality, s.neighborhood,
+                s.is_verified, s.is_published, s.is_claimed, s.claim_code, s.onboarding_completed,
+                s.municipality, s.neighborhood,
                 s.phone_whatsapp, s.created_at,
                 u.full_name AS owner_name, u.email AS owner_email
          FROM shops s
@@ -239,6 +243,9 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
         isExpiredDowngrade: plan.isExpiredDowngrade,
         isVerified: Boolean(s.is_verified),
         isPublished: Boolean(s.is_published),
+        isClaimed: Number(s.is_claimed ?? 1) !== 0,
+        claimCode: s.claim_code || null,
+        onboardingCompleted: Number(s.onboarding_completed ?? 1) !== 0,
         municipality: s.municipality,
         neighborhood: s.neighborhood,
         phoneWhatsapp: s.phone_whatsapp,
@@ -450,6 +457,266 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     );
     if (!res.rows[0]) return c.json({ error: 'Negocio no encontrado.' }, 404);
     return c.json({ ok: true });
+  });
+
+  const RESERVED_SLUGS = new Set([
+    'admin',
+    'panel',
+    'registro',
+    'acceso',
+    'cliente',
+    'mis-citas',
+    'silla',
+    'terminos',
+    'privacidad',
+    'api',
+    'c'
+  ]);
+
+  function slugifyInvite(text: string): string {
+    return text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 50);
+  }
+
+  function normalizeInvitePhone(raw: string): string {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length === 12 && digits.startsWith('52')) return digits.slice(2);
+    if (digits.length === 13 && digits.startsWith('521')) return digits.slice(3);
+    return digits.slice(-10);
+  }
+
+  function randomClaimCode(alphanumeric = false): string {
+    const buf = new Uint32Array(3);
+    crypto.getRandomValues(buf);
+    if (!alphanumeric) {
+      const digits = String(buf[0] % 1000).padStart(3, '0');
+      return `KRT${digits}`;
+    }
+    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    let suffix = '';
+    for (let i = 0; i < 3; i++) {
+      suffix += chars[buf[i] % chars.length];
+    }
+    return `KRT${suffix}`;
+  }
+
+  app.post('/api/admin/claim-invites', async (c) => {
+    const authRes = await requireAdminAuth(c);
+    if (!authRes.ok) return authRes.res;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      category?: string;
+      slug?: string;
+      phoneWhatsapp?: string;
+      addressLine?: string;
+      neighborhood?: string;
+      municipality?: string;
+      description?: string;
+      openTime?: string;
+      closeTime?: string;
+      openDays?: number[];
+      schedules?: Array<{
+        dayOfWeek: number;
+        openTime?: string;
+        closeTime?: string;
+        isClosed?: boolean;
+      }>;
+      services?: Array<{
+        name?: string;
+        durationMin?: number;
+        priceMxn?: number;
+        description?: string;
+      }>;
+    };
+
+    const name = body.name?.trim() || '';
+    const category = ['BARBERSHOP', 'SALON', 'UNISEX'].includes(body.category || '')
+      ? body.category!
+      : 'BARBERSHOP';
+    const rawSlug = body.slug?.trim() ? slugifyInvite(body.slug) : slugifyInvite(name);
+    const phone = normalizeInvitePhone(body.phoneWhatsapp || '');
+    const municipality = body.municipality?.trim() || 'Guadalajara';
+    const neighborhood = body.neighborhood?.trim() || 'Centro Histórico';
+    const addressLine = body.addressLine?.trim() || `${neighborhood}, ${municipality}, Jal.`;
+    const description = body.description?.trim().slice(0, 400) || null;
+
+    if (!name) {
+      return c.json({ error: 'Ingresa el nombre del negocio.' }, 400);
+    }
+    if (!rawSlug || rawSlug.length < 3 || RESERVED_SLUGS.has(rawSlug)) {
+      return c.json(
+        { error: 'Ingresa un slug válido de al menos 3 caracteres (sin usar rutas reservadas).' },
+        400
+      );
+    }
+    if (phone.length !== 10) {
+      return c.json({ error: 'Ingresa un teléfono / WhatsApp válido a 10 dígitos.' }, 400);
+    }
+
+    const existingSlug = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM shops WHERE slug = ? LIMIT 1`,
+      [rawSlug]
+    );
+    if (existingSlug.rows.length > 0) {
+      return c.json(
+        { error: `El slug "/${rawSlug}" ya está en uso. Elige otro slug único.` },
+        409
+      );
+    }
+
+    let claimCode = '';
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const candidate = randomClaimCode(attempt >= 12);
+      const exists = await query<{ id: string }>(
+        c.env.DB,
+        `SELECT id FROM shops WHERE UPPER(claim_code) = ? LIMIT 1`,
+        [candidate]
+      );
+      if (exists.rows.length === 0) {
+        claimCode = candidate;
+        break;
+      }
+    }
+    if (!claimCode) {
+      return c.json({ error: 'No se pudo generar un código de invitación único. Reintenta.' }, 500);
+    }
+
+    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const baseOpen = timeRe.test(body.openTime || '') ? body.openTime! : '10:00';
+    const baseClose = timeRe.test(body.closeTime || '') ? body.closeTime! : '20:00';
+    const openDaysSet = new Set(
+      Array.isArray(body.openDays) && body.openDays.length > 0
+        ? body.openDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        : [1, 2, 3, 4, 5, 6]
+    );
+
+    const scheduleMap = new Map<number, { openTime: string; closeTime: string; isClosed: boolean }>();
+    for (let d = 0; d <= 6; d++) {
+      scheduleMap.set(d, {
+        openTime: baseOpen,
+        closeTime: baseClose,
+        isClosed: !openDaysSet.has(d)
+      });
+    }
+    if (Array.isArray(body.schedules)) {
+      for (const sc of body.schedules) {
+        if (Number.isInteger(sc.dayOfWeek) && sc.dayOfWeek >= 0 && sc.dayOfWeek <= 6) {
+          scheduleMap.set(sc.dayOfWeek, {
+            openTime: timeRe.test(sc.openTime || '') ? sc.openTime! : baseOpen,
+            closeTime: timeRe.test(sc.closeTime || '') ? sc.closeTime! : baseClose,
+            isClosed: Boolean(sc.isClosed)
+          });
+        }
+      }
+    }
+
+    const cleanServices = Array.isArray(body.services)
+      ? body.services
+          .map((sv) => ({
+            name: (sv.name || '').trim().slice(0, 80),
+            description: (sv.description || '').trim().slice(0, 200) || null,
+            durationMin: Math.min(240, Math.max(10, Math.round(Number(sv.durationMin) || 30))),
+            priceMxn: Math.max(0, Math.round(Number(sv.priceMxn) || 0))
+          }))
+          .filter((sv) => sv.name.length > 0)
+          .slice(0, 6)
+      : [];
+
+    const shopId = crypto.randomUUID();
+    const staffId = crypto.randomUUID();
+    const defaultChairName =
+      category === 'SALON' ? 'Estilista principal' : 'Barbero principal';
+
+    const statements: Array<{ sql: string; params?: unknown[] }> = [
+      {
+        sql: `INSERT INTO shops (
+                id, owner_id, slug, name, category, plan_tier, municipality, neighborhood,
+                address_line, phone_whatsapp, description, is_published, onboarding_completed,
+                is_claimed, claim_code
+              )
+              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, 1, 0, 0, ?)`,
+        params: [
+          shopId,
+          authRes.auth.userId,
+          rawSlug,
+          name,
+          category,
+          municipality,
+          neighborhood,
+          addressLine,
+          phone,
+          description,
+          claimCode
+        ]
+      },
+      {
+        sql: `INSERT INTO shop_staff (id, shop_id, display_name, is_owner_chair, is_active)
+              VALUES (?, ?, ?, 1, 1)`,
+        params: [staffId, shopId, defaultChairName]
+      }
+    ];
+
+    for (let day = 0; day <= 6; day++) {
+      const sc = scheduleMap.get(day)!;
+      statements.push({
+        sql: `INSERT INTO shop_schedules (id, shop_id, day_of_week, open_time, close_time, is_closed)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        params: [
+          crypto.randomUUID(),
+          shopId,
+          day,
+          sc.openTime,
+          sc.closeTime,
+          sc.isClosed ? 1 : 0
+        ]
+      });
+    }
+
+    cleanServices.forEach((sv, idx) => {
+      statements.push({
+        sql: `INSERT INTO services (id, shop_id, name, description, duration_min, price_mxn, sort_order, is_active)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+        params: [
+          crypto.randomUUID(),
+          shopId,
+          sv.name,
+          sv.description,
+          sv.durationMin,
+          sv.priceMxn,
+          idx
+        ]
+      });
+    });
+
+    await batch(c.env.DB, statements);
+
+    return c.json(
+      {
+        ok: true,
+        shop: {
+          id: shopId,
+          slug: rawSlug,
+          name,
+          category,
+          municipality,
+          neighborhood,
+          addressLine,
+          phoneWhatsapp: phone,
+          description,
+          claimCode,
+          isClaimed: false,
+          permanentUrl: `https://kortea.adgg.uk/${rawSlug}`
+        }
+      },
+      201
+    );
   });
 
   app.post('/api/admin/banners', async (c) => {

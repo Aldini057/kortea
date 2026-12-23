@@ -1,15 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import QRCode from 'qrcode';
 import {
   BarChart3,
+  Check,
   CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   LogOut,
   Megaphone,
+  Plus,
+  QrCode,
   ShieldCheck,
   Store,
   Trash2,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import {
   adminApiRequest,
@@ -21,6 +29,57 @@ import {
 import { uploadCompressedImage } from '../imageCompress.js';
 import { ZMG_ZONES } from '../../shared/zmgZones.js';
 import { ConfirmModal } from '../../components/ConfirmModal.js';
+
+interface InviteServiceDraft {
+  name: string;
+  durationMin: number;
+  priceMxn: number;
+}
+
+interface InviteCardData {
+  name: string;
+  slug: string;
+  claimCode: string;
+  permanentUrl: string;
+}
+
+const INVITE_DAY_OPTIONS = [
+  { day: 1, label: 'Lun' },
+  { day: 2, label: 'Mar' },
+  { day: 3, label: 'Mié' },
+  { day: 4, label: 'Jue' },
+  { day: 5, label: 'Vie' },
+  { day: 6, label: 'Sáb' },
+  { day: 0, label: 'Dom' }
+];
+
+const SAMPLE_SERVICES_BY_CATEGORY: Record<string, InviteServiceDraft[]> = {
+  BARBERSHOP: [
+    { name: 'Corte clásico / Fade', durationMin: 30, priceMxn: 180 },
+    { name: 'Corte + Perfilado de barba', durationMin: 45, priceMxn: 260 },
+    { name: 'Afeitado / Barba con toalla caliente', durationMin: 25, priceMxn: 130 }
+  ],
+  SALON: [
+    { name: 'Corte de dama y estilizado', durationMin: 45, priceMxn: 260 },
+    { name: 'Peinado / Alaciado express', durationMin: 40, priceMxn: 280 },
+    { name: 'Retoque de color / Tinte', durationMin: 60, priceMxn: 550 }
+  ],
+  UNISEX: [
+    { name: 'Corte caballero / Fade', durationMin: 30, priceMxn: 180 },
+    { name: 'Corte dama', durationMin: 45, priceMxn: 240 },
+    { name: 'Peinado y arreglo express', durationMin: 35, priceMxn: 250 }
+  ]
+};
+
+function slugifyAdminInput(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50);
+}
 
 interface AdminOverview {
   todayGdl: string;
@@ -54,6 +113,9 @@ interface AdminOverview {
     isExpiredDowngrade: boolean;
     isVerified: boolean;
     isPublished: boolean;
+    isClaimed?: boolean;
+    claimCode?: string | null;
+    onboardingCompleted?: boolean;
     municipality: string;
     neighborhood: string;
     phoneWhatsapp: string;
@@ -132,6 +194,171 @@ export function AdminPanelPage() {
   } | null>(null);
   const [deleteBannerBusy, setDeleteBannerBusy] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  // Claim invite profile modal & QR card state
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [invName, setInvName] = useState('');
+  const [invCategory, setInvCategory] = useState<'BARBERSHOP' | 'SALON' | 'UNISEX'>('BARBERSHOP');
+  const [invSlug, setInvSlug] = useState('');
+  const [invSlugTouched, setInvSlugTouched] = useState(false);
+  const [invPhone, setInvPhone] = useState('');
+  const [invMunicipality, setInvMunicipality] = useState('Guadalajara');
+  const [invNeighborhood, setInvNeighborhood] = useState('Chapultepec / Americana');
+  const [invAddress, setInvAddress] = useState('');
+  const [invDescription, setInvDescription] = useState('');
+  const [invOpenTime, setInvOpenTime] = useState('10:00');
+  const [invCloseTime, setInvCloseTime] = useState('20:00');
+  const [invOpenDays, setInvOpenDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [invIncludeServices, setInvIncludeServices] = useState(true);
+  const [invServices, setInvServices] = useState<InviteServiceDraft[]>(() =>
+    SAMPLE_SERVICES_BY_CATEGORY.BARBERSHOP.map((s) => ({ ...s }))
+  );
+  const [invSubmitting, setInvSubmitting] = useState(false);
+  const [invError, setInvError] = useState('');
+
+  const [inviteCard, setInviteCard] = useState<InviteCardData | null>(null);
+  const [inviteQrDataUrl, setInviteQrDataUrl] = useState('');
+  const [copiedField, setCopiedField] = useState<'link' | 'code' | 'qr' | null>(null);
+
+  const inviteNeighborhoods =
+    ZMG_ZONES.find((z) => z.municipality === invMunicipality)?.neighborhoods || [];
+
+  useEffect(() => {
+    if (!inviteCard) {
+      setInviteQrDataUrl('');
+      return;
+    }
+    let active = true;
+    void QRCode.toDataURL(inviteCard.permanentUrl, {
+      width: 640,
+      margin: 2,
+      color: { dark: '#0B0B0D', light: '#FFFFFF' }
+    })
+      .then((url) => {
+        if (active) setInviteQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setInviteQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [inviteCard]);
+
+  function openNewInviteModal() {
+    setInvName('');
+    setInvCategory('BARBERSHOP');
+    setInvSlug('');
+    setInvSlugTouched(false);
+    setInvPhone('');
+    setInvMunicipality('Guadalajara');
+    setInvNeighborhood('Chapultepec / Americana');
+    setInvAddress('');
+    setInvDescription('');
+    setInvOpenTime('10:00');
+    setInvCloseTime('20:00');
+    setInvOpenDays([1, 2, 3, 4, 5, 6]);
+    setInvIncludeServices(true);
+    setInvServices(SAMPLE_SERVICES_BY_CATEGORY.BARBERSHOP.map((s) => ({ ...s })));
+    setInvError('');
+    setInviteModalOpen(true);
+  }
+
+  function toggleInviteDay(day: number) {
+    setInvOpenDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  }
+
+  async function createClaimInvite(e: FormEvent) {
+    e.preventDefault();
+    setInvSubmitting(true);
+    setInvError('');
+    try {
+      const res = await adminApiRequest<{
+        ok: boolean;
+        shop: {
+          name: string;
+          slug: string;
+          claimCode: string;
+          permanentUrl: string;
+        };
+      }>('/api/admin/claim-invites', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: invName,
+          category: invCategory,
+          slug: invSlug || slugifyAdminInput(invName),
+          phoneWhatsapp: invPhone,
+          municipality: invMunicipality,
+          neighborhood: invNeighborhood,
+          addressLine: invAddress,
+          description: invDescription,
+          openTime: invOpenTime,
+          closeTime: invCloseTime,
+          openDays: invOpenDays,
+          services: invIncludeServices ? invServices : []
+        })
+      });
+      setInviteModalOpen(false);
+      setInviteCard({
+        name: res.shop.name,
+        slug: res.shop.slug,
+        claimCode: res.shop.claimCode,
+        permanentUrl: res.shop.permanentUrl
+      });
+      setMsg(`Perfil de invitación creado: /${res.shop.slug} (Código ${res.shop.claimCode})`);
+      await loadOverview();
+    } catch (err) {
+      setInvError(
+        err instanceof Error ? err.message : 'No pudimos crear el perfil de invitación.'
+      );
+    } finally {
+      setInvSubmitting(false);
+    }
+  }
+
+  async function copyInviteText(value: string, field: 'link' | 'code') {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      window.setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  }
+
+  async function copyInviteQrImage() {
+    if (!inviteCard || !inviteQrDataUrl) return;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const blob = await (await fetch(inviteQrDataUrl)).blob();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      } else {
+        await navigator.clipboard.writeText(inviteCard.permanentUrl);
+      }
+      setCopiedField('qr');
+      window.setTimeout(() => setCopiedField((prev) => (prev === 'qr' ? null : prev)), 2000);
+    } catch {
+      try {
+        await navigator.clipboard.writeText(inviteCard.permanentUrl);
+        setCopiedField('qr');
+        window.setTimeout(() => setCopiedField((prev) => (prev === 'qr' ? null : prev)), 2000);
+      } catch {
+        // Ignore clipboard errors
+      }
+    }
+  }
+
+  function downloadInviteQrImage() {
+    if (!inviteCard || !inviteQrDataUrl) return;
+    const link = document.createElement('a');
+    link.href = inviteQrDataUrl;
+    link.download = `kortea-qr-${inviteCard.slug}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
 
   async function loadOverview() {
     if (!getAdminToken()) {
@@ -380,13 +607,22 @@ export function AdminPanelPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setLogoutConfirmOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition"
-        >
-          <LogOut className="w-3.5 h-3.5" /> Salir Admin
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openNewInviteModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition cursor-pointer"
+          >
+            <QrCode className="w-3.5 h-3.5" /> Crear perfil de invitación (QR)
+          </button>
+          <button
+            type="button"
+            onClick={() => setLogoutConfirmOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Salir Admin
+          </button>
+        </div>
       </div>
 
       {msg && (
@@ -632,6 +868,11 @@ export function AdminPanelPage() {
                       >
                         {s.effectivePlanTier}
                       </span>
+                      {s.isClaimed === false && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[10px] font-bold font-mono">
+                          Invitación · {s.claimCode || 'SIN CÓDIGO'}
+                        </span>
+                      )}
                       {s.isVerified && (
                         <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-400">
                           <CheckCircle2 className="w-3 h-3" /> Verificado
@@ -649,8 +890,10 @@ export function AdminPanelPage() {
                       )}
                     </div>
                     <div className="text-[#9A9AA3]">
-                      /{s.slug} • {s.neighborhood}, {s.municipality} • Dueño: {s.ownerName} (
-                      {s.ownerEmail})
+                      /{s.slug} • {s.neighborhood}, {s.municipality}
+                      {s.isClaimed === false
+                        ? ' • Pendiente de reclamo'
+                        : ` • Dueño: ${s.ownerName} (${s.ownerEmail})`}
                     </div>
                     <div className="text-[#9A9AA3]">
                       Sillas: {s.staffCount} • Productos: {s.productsCount} • Citas:{' '}
@@ -660,6 +903,22 @@ export function AdminPanelPage() {
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
+                    {s.isClaimed === false && s.claimCode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInviteCard({
+                            name: s.name,
+                            slug: s.slug,
+                            claimCode: s.claimCode!,
+                            permanentUrl: `https://kortea.adgg.uk/${s.slug}`
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] font-semibold transition cursor-pointer"
+                      >
+                        <QrCode className="w-3 h-3" /> QR / Código
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void toggleShopFlag(s.id, 'isVerified', !s.isVerified)}
@@ -940,6 +1199,488 @@ export function AdminPanelPage() {
         }}
         onCancel={() => setLogoutConfirmOpen(false)}
       />
+
+      {/* Create Claim Invite Modal */}
+      {inviteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Crear perfil de invitación (QR)"
+        >
+          <form
+            onSubmit={createClaimInvite}
+            className="w-full max-w-2xl bg-[#141417] border border-white/[0.12] rounded-2xl p-5 sm:p-6 space-y-4 my-auto max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#FAFAFA] flex items-center gap-2">
+                  <QrCode className="w-5 h-5 text-[#FAFAFA]" />
+                  Crear perfil de invitación (QR)
+                </h2>
+                <p className="text-xs text-[#9A9AA3] mt-0.5">
+                  No aparecerá en Explorar hasta que el dueño reclame y publique, pero abrirá en vivo en su link permanente.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                aria-label="Cerrar modal"
+                className="p-1.5 rounded-lg text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                  Nombre del negocio *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={invName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setInvName(val);
+                    if (!invSlugTouched) {
+                      setInvSlug(slugifyAdminInput(val));
+                    }
+                  }}
+                  placeholder="Ej. Barbería El Patrón"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Giro</label>
+                <select
+                  value={invCategory}
+                  onChange={(e) => {
+                    const nextCat = e.target.value as 'BARBERSHOP' | 'SALON' | 'UNISEX';
+                    setInvCategory(nextCat);
+                    setInvServices(
+                      (SAMPLE_SERVICES_BY_CATEGORY[nextCat] || SAMPLE_SERVICES_BY_CATEGORY.BARBERSHOP).map(
+                        (s) => ({ ...s })
+                      )
+                    );
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
+                >
+                  <option value="BARBERSHOP" className="bg-[#1C1C21] text-[#FAFAFA]">
+                    Barbería
+                  </option>
+                  <option value="SALON" className="bg-[#1C1C21] text-[#FAFAFA]">
+                    Estética / Salón
+                  </option>
+                  <option value="UNISEX" className="bg-[#1C1C21] text-[#FAFAFA]">
+                    Unisex
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                  Slug permanente *
+                </label>
+                <div className="flex items-center rounded-xl bg-[#1C1C21] border border-white/[0.10] overflow-hidden focus-within:border-white/30">
+                  <span className="pl-3 pr-1 text-[11px] text-[#9A9AA3] font-mono select-none">
+                    kortea.adgg.uk/
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={invSlug}
+                    onChange={(e) => {
+                      setInvSlugTouched(true);
+                      setInvSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9-]+/g, '-')
+                          .replace(/^-+/, '')
+                          .slice(0, 50)
+                      );
+                    }}
+                    placeholder="barberia-el-patron"
+                    className="w-full py-2 pr-3 bg-transparent text-xs font-mono text-[#FAFAFA] placeholder:text-[#9A9AA3]/60 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                  Teléfono / WhatsApp (10 dígitos) *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={invPhone}
+                  onChange={(e) => setInvPhone(e.target.value)}
+                  placeholder="33 1234 5678"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Municipio</label>
+                <select
+                  value={invMunicipality}
+                  onChange={(e) => {
+                    const m = e.target.value;
+                    setInvMunicipality(m);
+                    const first = ZMG_ZONES.find((z) => z.municipality === m)?.neighborhoods[0] || '';
+                    setInvNeighborhood(first);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 [color-scheme:dark]"
+                >
+                  {ZMG_ZONES.map((z) => (
+                    <option key={z.municipality} value={z.municipality} className="bg-[#1C1C21] text-[#FAFAFA]">
+                      {z.municipality}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#9A9AA3] mb-1">Colonia</label>
+                <input
+                  type="text"
+                  list="admin-invite-neighborhoods"
+                  required
+                  value={invNeighborhood}
+                  onChange={(e) => setInvNeighborhood(e.target.value)}
+                  placeholder="Ej. Chapultepec / Americana"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+                />
+                <datalist id="admin-invite-neighborhoods">
+                  {inviteNeighborhoods.map((n) => (
+                    <option key={n} value={n} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                Dirección (calle y número) *
+              </label>
+              <input
+                type="text"
+                required
+                value={invAddress}
+                onChange={(e) => setInvAddress(e.target.value)}
+                placeholder="Ej. Av. Chapultepec Sur 240, Local 3"
+                className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9A9AA3] mb-1">
+                Descripción corta
+              </label>
+              <textarea
+                rows={2}
+                value={invDescription}
+                onChange={(e) => setInvDescription(e.target.value)}
+                placeholder="Ej. Cortes clásicos, fade moderno y barba con atención sin filas en el corazón de la colonia."
+                className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30 resize-none"
+              />
+            </div>
+
+            {/* Base Schedule */}
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#FAFAFA]">Horarios base</span>
+                <div className="flex items-center gap-2 text-xs">
+                  <input
+                    type="time"
+                    value={invOpenTime}
+                    onChange={(e) => setInvOpenTime(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] [color-scheme:dark]"
+                  />
+                  <span className="text-[#9A9AA3]">a</span>
+                  <input
+                    type="time"
+                    value={invCloseTime}
+                    onChange={(e) => setInvCloseTime(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] [color-scheme:dark]"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {INVITE_DAY_OPTIONS.map((d) => {
+                  const active = invOpenDays.includes(d.day);
+                  return (
+                    <button
+                      key={d.day}
+                      type="button"
+                      onClick={() => toggleInviteDay(d.day)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                        active
+                          ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                          : 'bg-[#1C1C21] text-[#9A9AA3] border-white/[0.08] hover:text-[#FAFAFA]'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Optional Sample Services */}
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FAFAFA] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={invIncludeServices}
+                    onChange={(e) => setInvIncludeServices(e.target.checked)}
+                    className="rounded accent-[#FFFFFF] w-3.5 h-3.5"
+                  />
+                  Incluir servicios de muestra realistas ({invServices.length})
+                </label>
+                {invIncludeServices && invServices.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInvServices((prev) => [
+                        ...prev,
+                        { name: '', durationMin: 30, priceMxn: 200 }
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FAFAFA] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Añadir
+                  </button>
+                )}
+              </div>
+
+              {invIncludeServices && (
+                <div className="space-y-2">
+                  {invServices.map((sv, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        value={sv.name}
+                        onChange={(e) =>
+                          setInvServices((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, name: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Servicio"
+                        className="col-span-6 px-2.5 py-1.5 rounded-lg bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA]"
+                      />
+                      <input
+                        type="number"
+                        min={10}
+                        max={240}
+                        value={sv.durationMin}
+                        onChange={(e) =>
+                          setInvServices((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, durationMin: Number(e.target.value) } : item
+                            )
+                          )
+                        }
+                        title="Duración en minutos"
+                        className="col-span-3 px-2 py-1.5 rounded-lg bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] text-center"
+                      />
+                      <div className="col-span-3 flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          value={sv.priceMxn}
+                          onChange={(e) =>
+                            setInvServices((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, priceMxn: Number(e.target.value) } : item
+                              )
+                            )
+                          }
+                          title="Precio MXN"
+                          className="w-full px-2 py-1.5 rounded-lg bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] text-center"
+                        />
+                        {invServices.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInvServices((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Quitar servicio"
+                            className="p-1 text-[#9A9AA3] hover:text-red-300 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-[#9A9AA3]">
+                    Columnas: Nombre · Minutos · Precio MXN (el dueño podrá editarlos en su bienvenida).
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {invError && (
+              <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3 py-2 text-xs text-red-200 font-medium">
+                {invError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                className="px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={invSubmitting}
+                className="px-5 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold transition disabled:opacity-60 cursor-pointer"
+              >
+                {invSubmitting ? 'Generando perfil y QR...' : 'Crear invitación y generar QR'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Ready Invite QR + Claim Code Card Modal */}
+      {inviteCard && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tarjeta de invitación QR"
+        >
+          <div className="w-full max-w-md bg-[#141417] border border-white/[0.12] rounded-2xl p-5 sm:p-6 space-y-4 my-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                  Perfil de invitación listo
+                </span>
+                <h2 className="font-display text-lg font-bold text-[#FAFAFA] mt-1.5">
+                  {inviteCard.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteCard(null)}
+                aria-label="Cerrar tarjeta"
+                className="p-1.5 rounded-lg text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* QR Code Preview */}
+            <div className="flex flex-col items-center gap-3 rounded-2xl bg-[#0B0B0D] border border-white/[0.08] p-5">
+              {inviteQrDataUrl ? (
+                <img
+                  src={inviteQrDataUrl}
+                  alt={`QR permanente de ${inviteCard.name}`}
+                  className="w-48 h-48 rounded-xl bg-white p-2 shadow-lg"
+                />
+              ) : (
+                <div className="w-48 h-48 rounded-xl bg-white/10 animate-pulse" />
+              )}
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={downloadInviteQrImage}
+                  disabled={!inviteQrDataUrl}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Descargar PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyInviteQrImage()}
+                  disabled={!inviteQrDataUrl}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-xs font-semibold text-[#FAFAFA] transition disabled:opacity-50 cursor-pointer"
+                >
+                  {copiedField === 'qr' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" /> QR copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" /> Copiar QR
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Permanent Link */}
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3.5 space-y-1.5">
+              <div className="text-[11px] font-medium text-[#9A9AA3]">
+                Enlace permanente (mismo QR antes y después de reclamar)
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <a
+                  href={`/${inviteCard.slug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-mono text-[#FAFAFA] hover:underline truncate inline-flex items-center gap-1"
+                >
+                  {inviteCard.permanentUrl} <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void copyInviteText(inviteCard.permanentUrl, 'link')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-[11px] font-semibold text-[#FAFAFA] shrink-0 cursor-pointer"
+                >
+                  {copiedField === 'link' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" /> Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" /> Copiar
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Claim Code */}
+            <div className="rounded-xl bg-[#0B0B0D] border border-white/15 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-medium text-[#9A9AA3]">
+                  Código de invitación (para la tarjetita física)
+                </div>
+                <div className="font-mono text-2xl font-extrabold tracking-[0.2em] text-[#FAFAFA] mt-0.5">
+                  {inviteCard.claimCode}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void copyInviteText(inviteCard.claimCode, 'code')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold shrink-0 cursor-pointer"
+              >
+                {copiedField === 'code' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" /> Copiado
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" /> Copiar código
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

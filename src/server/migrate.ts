@@ -14,7 +14,9 @@ async function isSchemaReadyFastPath(db: D1Database): Promise<boolean> {
          (SELECT promotion_id FROM appointments LIMIT 1) AS promo_probe,
          (SELECT id FROM push_subscriptions LIMIT 1) AS push_probe,
          (SELECT id FROM owner_verification_codes LIMIT 1) AS owner_otp_probe,
-         (SELECT onboarding_completed FROM shops LIMIT 1) AS onboarding_probe`
+         (SELECT onboarding_completed FROM shops LIMIT 1) AS onboarding_probe,
+         (SELECT is_claimed FROM shops LIMIT 1) AS claimed_probe,
+         (SELECT claim_code FROM shops LIMIT 1) AS claim_code_probe`
     );
     return true;
   } catch {
@@ -75,6 +77,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         gallery_urls TEXT NOT NULL DEFAULT '[]',
         logo_url TEXT,
         onboarding_completed INTEGER NOT NULL DEFAULT 1,
+        is_claimed INTEGER NOT NULL DEFAULT 1,
+        claim_code TEXT,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -371,6 +375,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
     'onboarding_completed',
     'onboarding_completed INTEGER NOT NULL DEFAULT 1'
   );
+  await ensureColumn('shops', 'is_claimed', 'is_claimed INTEGER NOT NULL DEFAULT 1');
+  await ensureColumn('shops', 'claim_code', 'claim_code TEXT');
   await ensureColumn('products', 'description', 'description TEXT');
 
   // Pre-seed QR codes 001..020

@@ -360,6 +360,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       email?: string;
       purpose?: string;
       phone?: string;
+      claimSlug?: string;
+      claimCode?: string;
     };
 
     const purposeRaw = (body.purpose || '').trim();
@@ -395,6 +397,44 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const purpose: OwnerOtpPurpose = purposeRaw;
 
     if (purpose === 'register') {
+      const isClaimFlow = Boolean(body.claimSlug?.trim() || body.claimCode?.trim());
+      if (isClaimFlow) {
+        const cleanClaimSlug = (body.claimSlug || '').trim().toLowerCase();
+        const cleanClaimCode = (body.claimCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!cleanClaimCode) {
+          return c.json({ error: 'Ingresa el código de invitación de 6 caracteres.' }, 400);
+        }
+        const claimRow = cleanClaimSlug
+          ? (
+              await query<{ id: string; is_claimed: number; claim_code: string | null }>(
+                c.env.DB,
+                `SELECT id, is_claimed, claim_code FROM shops WHERE slug = ? LIMIT 1`,
+                [cleanClaimSlug]
+              )
+            ).rows[0]
+          : (
+              await query<{ id: string; is_claimed: number; claim_code: string | null }>(
+                c.env.DB,
+                `SELECT id, is_claimed, claim_code FROM shops WHERE is_claimed = 0 AND UPPER(claim_code) = ? LIMIT 1`,
+                [cleanClaimCode]
+              )
+            ).rows[0];
+
+        if (!claimRow || Number(claimRow.is_claimed ?? 1) !== 0 || !claimRow.claim_code) {
+          return c.json(
+            { error: 'Código de invitación inválido o este negocio ya fue reclamado.' },
+            400
+          );
+        }
+        const matches = await timingSafeEqualStrings(
+          cleanClaimCode,
+          claimRow.claim_code.trim().toUpperCase()
+        );
+        if (!matches) {
+          return c.json({ error: 'El código de invitación no coincide con este negocio.' }, 400);
+        }
+      }
+
       const existingEmail = await query<{ id: string }>(
         c.env.DB,
         `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
@@ -404,7 +444,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         return c.json({ error: 'Ya existe una cuenta registrada con ese correo.' }, 409);
       }
 
-      if (body.phone?.trim()) {
+      if (!isClaimFlow && body.phone?.trim()) {
         const phone = normalizePhone(body.phone);
         if (phone.length === 10) {
           const existingPhone = await query<{ id: string }>(
@@ -703,6 +743,319 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       },
       201
     );
+  });
+
+  app.post('/api/auth/claim-lookup', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      slug?: string;
+      claimCode?: string;
+      query?: string;
+    };
+
+    const rawQuery = (body.query || '').trim();
+    let slugInput = (body.slug || '').trim().toLowerCase();
+    let codeInput = (body.claimCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    if (!slugInput && !codeInput && rawQuery) {
+      const urlMatch = rawQuery.match(
+        /(?:https?:\/\/)?(?:www\.)?(?:kortea\.adgg\.uk|localhost(?::\d+)?)\/([a-z0-9-]+)(?:[/?#].*)?$/i
+      );
+      if (urlMatch?.[1]) {
+        slugInput = urlMatch[1].toLowerCase();
+      } else if (rawQuery.startsWith('/')) {
+        slugInput = rawQuery.replace(/^\/+/, '').split(/[/?#]/)[0].toLowerCase();
+      } else {
+        const alnum = rawQuery.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (/^[A-Z0-9]{6}$/.test(alnum) && !rawQuery.includes('-')) {
+          codeInput = alnum;
+        } else {
+          slugInput = rawQuery.toLowerCase();
+        }
+      }
+    }
+
+    type ClaimShopRow = {
+      id: string;
+      slug: string;
+      name: string;
+      category: string;
+      municipality: string;
+      neighborhood: string;
+      address_line: string;
+      phone_whatsapp: string;
+      is_claimed: number;
+      claim_code: string | null;
+    };
+
+    let row: ClaimShopRow | undefined;
+
+    if (slugInput) {
+      const res = await query<ClaimShopRow>(
+        c.env.DB,
+        `SELECT id, slug, name, category, municipality, neighborhood, address_line,
+                phone_whatsapp, is_claimed, claim_code
+         FROM shops
+         WHERE slug = ?
+         LIMIT 1`,
+        [slugInput]
+      );
+      row = res.rows[0];
+    }
+
+    if (!row && codeInput) {
+      const res = await query<ClaimShopRow>(
+        c.env.DB,
+        `SELECT id, slug, name, category, municipality, neighborhood, address_line,
+                phone_whatsapp, is_claimed, claim_code
+         FROM shops
+         WHERE is_claimed = 0 AND UPPER(claim_code) = ?
+         LIMIT 1`,
+        [codeInput]
+      );
+      row = res.rows[0];
+    }
+
+    if (!row && rawQuery && !slugInput) {
+      const fallbackSlug = slugify(rawQuery);
+      const res = await query<ClaimShopRow>(
+        c.env.DB,
+        `SELECT id, slug, name, category, municipality, neighborhood, address_line,
+                phone_whatsapp, is_claimed, claim_code
+         FROM shops
+         WHERE slug = ?
+         LIMIT 1`,
+        [fallbackSlug]
+      );
+      row = res.rows[0];
+    }
+
+    if (!row) {
+      return c.json(
+        { error: 'No encontramos un perfil de invitación con ese código o enlace.' },
+        404
+      );
+    }
+
+    if (Number(row.is_claimed ?? 1) !== 0 || !row.claim_code) {
+      return c.json(
+        { error: 'Este negocio ya fue reclamado y está activo en Kortea.' },
+        409
+      );
+    }
+
+    let codeVerified = false;
+    if (codeInput) {
+      const matches = await timingSafeEqualStrings(
+        codeInput,
+        row.claim_code.trim().toUpperCase()
+      );
+      if (!matches) {
+        return c.json(
+          { error: 'El código de invitación no coincide con este negocio.' },
+          400
+        );
+      }
+      codeVerified = true;
+    }
+
+    return c.json({
+      ok: true,
+      codeVerified,
+      shop: {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        category: row.category,
+        municipality: row.municipality,
+        neighborhood: row.neighborhood,
+        addressLine: row.address_line,
+        phoneWhatsapp: row.phone_whatsapp
+      }
+    });
+  });
+
+  app.post('/api/auth/claim-shop', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      slug?: string;
+      claimCode?: string;
+      fullName?: string;
+      email?: string;
+      password?: string;
+      verificationCode?: string;
+    };
+
+    const slugInput = (body.slug || '').trim().toLowerCase();
+    const claimCodeInput = (body.claimCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const fullName = body.fullName?.trim() || '';
+    const email = (body.email || '').trim().toLowerCase();
+    const password = body.password || '';
+    const verificationCode = (body.verificationCode || '').trim();
+
+    if (!claimCodeInput) {
+      return c.json({ error: 'Ingresa el código de invitación de 6 caracteres.' }, 400);
+    }
+    if (!fullName || !isValidEmail(email)) {
+      return c.json({ error: 'Completa tu nombre y un correo electrónico válido.' }, 400);
+    }
+    if (!isStrongPassword(password)) {
+      return c.json({ error: PASSWORD_POLICY_ERROR }, 400);
+    }
+    if (!SIX_DIGIT_REGEX.test(verificationCode)) {
+      return c.json(
+        { error: 'Ingresa el código de verificación de 6 dígitos enviado a tu correo.' },
+        400
+      );
+    }
+
+    const shopRes = slugInput
+      ? await query<{
+          id: string;
+          slug: string;
+          name: string;
+          plan_tier: string;
+          phone_whatsapp: string;
+          is_claimed: number;
+          claim_code: string | null;
+        }>(
+          c.env.DB,
+          `SELECT id, slug, name, plan_tier, phone_whatsapp, is_claimed, claim_code
+           FROM shops
+           WHERE slug = ?
+           LIMIT 1`,
+          [slugInput]
+        )
+      : await query<{
+          id: string;
+          slug: string;
+          name: string;
+          plan_tier: string;
+          phone_whatsapp: string;
+          is_claimed: number;
+          claim_code: string | null;
+        }>(
+          c.env.DB,
+          `SELECT id, slug, name, plan_tier, phone_whatsapp, is_claimed, claim_code
+           FROM shops
+           WHERE is_claimed = 0 AND UPPER(claim_code) = ?
+           LIMIT 1`,
+          [claimCodeInput]
+        );
+
+    const shop = shopRes.rows[0];
+    if (!shop || Number(shop.is_claimed ?? 1) !== 0 || !shop.claim_code) {
+      return c.json(
+        { error: 'Código de invitación inválido o este negocio ya fue reclamado.' },
+        400
+      );
+    }
+
+    const codeMatches = await timingSafeEqualStrings(
+      claimCodeInput,
+      shop.claim_code.trim().toUpperCase()
+    );
+    if (!codeMatches) {
+      return c.json({ error: 'El código de invitación no coincide con este negocio.' }, 400);
+    }
+
+    const existingEmail = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
+      [email]
+    );
+    if (existingEmail.rows.length > 0) {
+      return c.json({ error: 'Ya existe una cuenta registrada con ese correo.' }, 409);
+    }
+
+    const verification = await verifyOwnerOtp(c.env.DB, {
+      email,
+      purpose: 'register',
+      code: verificationCode
+    });
+    if (!verification.ok) {
+      return c.json({ error: verification.error }, verification.status);
+    }
+
+    let ownerPhone: string | null = null;
+    const shopPhone = normalizePhone(shop.phone_whatsapp || '');
+    if (shopPhone.length === 10) {
+      const existingPhone = await query<{ id: string }>(
+        c.env.DB,
+        `SELECT id FROM users WHERE phone = ? LIMIT 1`,
+        [shopPhone]
+      );
+      if (existingPhone.rows.length === 0) {
+        ownerPhone = shopPhone;
+      }
+    }
+
+    const existingChairRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM shop_staff
+       WHERE shop_id = ? AND is_owner_chair = 1
+       ORDER BY created_at ASC
+       LIMIT 1`,
+      [shop.id]
+    );
+    const existingChair = existingChairRes.rows[0];
+
+    const userId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
+    const ownerChairLabel = `${fullName.split(' ')[0]} (Dueño)`;
+
+    const statements: Array<{ sql: string; params?: unknown[] }> = [
+      {
+        sql: `INSERT INTO users (id, role, full_name, phone, email, password_hash)
+              VALUES (?, 'OWNER', ?, ?, ?, ?)`,
+        params: [userId, fullName, ownerPhone, email, passwordHash]
+      },
+      {
+        sql: `UPDATE shops
+              SET owner_id = ?, is_claimed = 1, claim_code = NULL, is_published = 1
+              WHERE id = ? AND is_claimed = 0`,
+        params: [userId, shop.id]
+      }
+    ];
+
+    if (existingChair) {
+      statements.push({
+        sql: `UPDATE shop_staff SET display_name = ?, is_active = 1 WHERE id = ?`,
+        params: [ownerChairLabel, existingChair.id]
+      });
+    } else {
+      statements.push({
+        sql: `INSERT INTO shop_staff (id, shop_id, display_name, is_owner_chair) VALUES (?, ?, ?, 1)`,
+        params: [crypto.randomUUID(), shop.id, ownerChairLabel]
+      });
+    }
+
+    await batch(c.env.DB, statements);
+
+    const verifyClaimRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM shops WHERE id = ? AND owner_id = ? AND is_claimed = 1 LIMIT 1`,
+      [shop.id, userId]
+    );
+    if (!verifyClaimRes.rows[0]) {
+      await query(c.env.DB, `DELETE FROM users WHERE id = ?`, [userId]).catch(() => {});
+      return c.json(
+        { error: 'Este negocio ya fue reclamado hace un momento por otra cuenta.' },
+        409
+      );
+    }
+
+    const token = await signToken({ userId, role: 'OWNER', shopId: shop.id }, getJwtSecret(c.env));
+    return c.json({
+      token,
+      user: { id: userId, fullName, email, phone: ownerPhone, role: 'OWNER' },
+      shop: {
+        id: shop.id,
+        slug: shop.slug,
+        name: shop.name,
+        planTier: shop.plan_tier,
+        onboardingCompleted: false,
+        onboarding_completed: 0
+      }
+    });
   });
 
   app.post('/api/auth/login', async (c) => {

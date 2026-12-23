@@ -42,6 +42,7 @@ interface ShopDetail {
   category: string;
   planTier: string;
   isVerified: boolean;
+  isClaimed?: boolean;
   municipality: string;
   neighborhood: string;
   addressLine: string;
@@ -905,6 +906,7 @@ export function ShopProfilePage() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (shop?.isClaimed === false) return;
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
     if (!clientMe && authTab === 'register' && !isStrongPassword(clientPassword)) {
       setError(PASSWORD_POLICY_ERROR);
@@ -915,6 +917,7 @@ export function ShopProfilePage() {
   }
 
   async function executeBooking() {
+    if (shop?.isClaimed === false) return;
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
     setSubmitting(true);
     setError('');
@@ -1052,6 +1055,26 @@ export function ShopProfilePage() {
         <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
       </Link>
 
+      {/* Claim Invite Banner (visible only while shop.isClaimed === false) */}
+      {shop.isClaimed === false && (
+        <div className="rounded-2xl bg-[#141417] border border-white/15 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
+          <div className="space-y-1 min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+              <Sparkles className="w-3.5 h-3.5 text-white/80" /> Página lista para activar
+            </div>
+            <p className="text-sm sm:text-[15px] font-semibold text-white leading-snug">
+              ¿Eres el dueño de {shop.name}? Ya preparamos tu página en Kortea.
+            </p>
+          </div>
+          <Link
+            to={`/registro?claim=${encodeURIComponent(shop.slug)}`}
+            className="inline-flex items-center justify-center rounded-full bg-white hover:bg-neutral-200 text-[#0B0B0D] px-5 py-2.5 text-xs sm:text-sm font-bold tracking-tight transition shrink-0"
+          >
+            Reclamar y activar gratis →
+          </Link>
+        </div>
+      )}
+
       {/* Editorial Shop Hero */}
       <header className="relative overflow-hidden rounded-3xl bg-[#141417] border border-white/[0.08]">
         {galleryPhotos.length > 0 && (
@@ -1173,10 +1196,18 @@ export function ShopProfilePage() {
             <span className="self-start sm:self-auto bg-[#0B0B0D]/80 border border-white/[0.08] text-neutral-300 rounded-full px-3 py-1 text-xs font-medium inline-flex items-center gap-2 shrink-0">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  shop.isClosedRestOfToday ? 'bg-neutral-500' : 'bg-emerald-400/80'
+                  shop.isClaimed === false
+                    ? 'bg-neutral-400'
+                    : shop.isClosedRestOfToday
+                      ? 'bg-neutral-500'
+                      : 'bg-emerald-400/80'
                 }`}
               />
-              {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : 'Recibiendo solicitudes'}
+              {shop.isClaimed === false
+                ? 'Vista previa · En activación'
+                : shop.isClosedRestOfToday
+                  ? 'Cerrado el resto de hoy'
+                  : 'Recibiendo solicitudes'}
             </span>
           </div>
 
@@ -1899,14 +1930,18 @@ export function ShopProfilePage() {
 
             <button
               type="submit"
-              disabled={submitting || !selectedTime}
+              disabled={shop.isClaimed === false || submitting || !selectedTime}
               className={
-                submitting || !selectedTime
+                shop.isClaimed === false || submitting || !selectedTime
                   ? 'rounded-full bg-white/10 text-neutral-500 border border-white/[0.08] px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
                   : 'rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-6 py-3 text-sm font-bold transition shrink-0 cursor-pointer'
               }
             >
-              {submitting ? 'Enviando...' : 'Solicitar cita'}
+              {shop.isClaimed === false
+                ? 'Vista previa · Próximamente disponible para citas'
+                : submitting
+                  ? 'Enviando...'
+                  : 'Solicitar cita'}
             </button>
           </div>
         </div>

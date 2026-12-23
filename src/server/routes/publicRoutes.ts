@@ -706,7 +706,11 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       Math.abs(rawLng) <= 180 &&
       !(rawLat === 0 && rawLng === 0);
 
-    const conditions: string[] = ['s.is_published = 1', 's.onboarding_completed = 1'];
+    const conditions: string[] = [
+      's.is_published = 1',
+      's.is_claimed = 1',
+      's.onboarding_completed = 1'
+    ];
     const values: unknown[] = [];
 
     if (qParams.municipality?.trim()) {
@@ -938,11 +942,13 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       longitude: number | null;
       gallery_urls: string | null;
       logo_url: string | null;
+      is_claimed: number;
     }>(
       c.env.DB,
       `SELECT id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality,
               neighborhood, address_line, maps_url, phone_whatsapp, description,
-              slot_interval_min, closed_today_override, latitude, longitude, gallery_urls, logo_url
+              slot_interval_min, closed_today_override, latitude, longitude, gallery_urls, logo_url,
+              is_claimed
        FROM shops
        WHERE slug = ? AND is_published = 1
        LIMIT 1`,
@@ -1061,6 +1067,7 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         category: shop.category,
         planTier: planInfo.effectiveTier,
         isVerified: planInfo.isExpiredDowngrade ? false : Boolean(shop.is_verified),
+        isClaimed: Number(shop.is_claimed ?? 1) !== 0,
         municipality: shop.municipality,
         neighborhood: shop.neighborhood,
         addressLine: shop.address_line,
@@ -1292,14 +1299,21 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       slot_interval_min: number;
       closed_today_override: string | null;
       telegram_chat_id: string | null;
+      is_claimed: number;
     }>(
       c.env.DB,
-      `SELECT id, name, plan_tier, plan_expires_at, slot_interval_min, closed_today_override, telegram_chat_id
+      `SELECT id, name, plan_tier, plan_expires_at, slot_interval_min, closed_today_override, telegram_chat_id, is_claimed
        FROM shops WHERE slug = ?`,
       [slug]
     );
     const shop = shopRes.rows[0];
     if (!shop) return c.json({ error: 'Negocio no encontrado.' }, 404);
+    if (Number(shop.is_claimed ?? 1) === 0) {
+      return c.json(
+        { error: 'Este negocio aún está en proceso de activación en Kortea' },
+        403
+      );
+    }
 
     // Check blocked_phones anti-spam list
     const blockedRes = await query<{ phone: string }>(
