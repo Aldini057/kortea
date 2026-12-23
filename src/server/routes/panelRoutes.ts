@@ -20,6 +20,7 @@ import {
   type CartSaleItemInput,
   type ExtraProductSaleInput
 } from '../services/shopOps.js';
+import { normalizeSocialUrl, sanitizeSocialUrl } from '../lib/social.js';
 
 function csvEscape(val: unknown): string {
   const s = String(val ?? '');
@@ -101,6 +102,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       loyalty_reward_text: string | null;
       gallery_urls: string | null;
       logo_url: string | null;
+      instagram_url: string | null;
+      tiktok_url: string | null;
       onboarding_completed: number;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
@@ -346,6 +349,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         dailyGoalMxn: Number(shop.daily_goal_mxn || 1500),
         galleryUrls: parseGalleryUrls(shop.gallery_urls),
         logoUrl: sanitizeLogoUrl(shop.logo_url),
+        instagramUrl: sanitizeSocialUrl(shop.instagram_url, 'instagram'),
+        tiktokUrl: sanitizeSocialUrl(shop.tiktok_url, 'tiktok'),
         onboardingCompleted: Number(shop.onboarding_completed ?? 1) !== 0,
         onboarding_completed: Number(shop.onboarding_completed ?? 1) === 0 ? 0 : 1
       },
@@ -630,6 +635,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       daily_goal_mxn: number | null;
       gallery_urls: string | null;
       logo_url: string | null;
+      instagram_url: string | null;
+      tiktok_url: string | null;
     }>(c.env.DB, `SELECT * FROM shops WHERE id = ? LIMIT 1`, [auth.shopId]);
 
     const current = currentRes.rows[0];
@@ -657,7 +664,27 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       dailyGoalMxn?: number;
       galleryUrls?: unknown;
       logoUrl?: string | null;
+      instagramUrl?: string | null;
+      tiktokUrl?: string | null;
     };
+
+    let nextInstagramUrl = sanitizeSocialUrl(current.instagram_url, 'instagram');
+    if (body.instagramUrl !== undefined) {
+      const igNorm = normalizeSocialUrl(body.instagramUrl, 'instagram');
+      if (!igNorm.ok) {
+        return c.json({ error: igNorm.error }, 400);
+      }
+      nextInstagramUrl = igNorm.value;
+    }
+
+    let nextTiktokUrl = sanitizeSocialUrl(current.tiktok_url, 'tiktok');
+    if (body.tiktokUrl !== undefined) {
+      const ttNorm = normalizeSocialUrl(body.tiktokUrl, 'tiktok');
+      if (!ttNorm.ok) {
+        return c.json({ error: ttNorm.error }, 400);
+      }
+      nextTiktokUrl = ttNorm.value;
+    }
 
     let nextLogoUrl = sanitizeLogoUrl(current.logo_url);
     if (body.logoUrl !== undefined) {
@@ -795,7 +822,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            address_line = ?, maps_url = ?, phone_whatsapp = ?, description = ?,
            slot_interval_min = ?, loyalty_enabled = ?,
            loyalty_target_visits = ?, loyalty_reward_text = ?,
-           latitude = ?, longitude = ?, daily_goal_mxn = ?, gallery_urls = ?, logo_url = ?
+           latitude = ?, longitude = ?, daily_goal_mxn = ?, gallery_urls = ?, logo_url = ?,
+           instagram_url = ?, tiktok_url = ?
        WHERE id = ?`,
       [
         name,
@@ -815,6 +843,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         dailyGoalMxn,
         JSON.stringify(nextGalleryUrls),
         nextLogoUrl,
+        nextInstagramUrl,
+        nextTiktokUrl,
         auth.shopId
       ]
     );
@@ -825,7 +855,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       longitude: nextLng,
       dailyGoalMxn,
       galleryUrls: nextGalleryUrls,
-      logoUrl: nextLogoUrl
+      logoUrl: nextLogoUrl,
+      instagramUrl: nextInstagramUrl,
+      tiktokUrl: nextTiktokUrl
     });
   });
 

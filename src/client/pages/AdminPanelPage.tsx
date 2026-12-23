@@ -225,6 +225,8 @@ export function AdminPanelPage() {
   const [invNeighborhood, setInvNeighborhood] = useState('Chapultepec / Americana');
   const [invAddress, setInvAddress] = useState('');
   const [invDescription, setInvDescription] = useState('');
+  const [invInstagram, setInvInstagram] = useState('');
+  const [invTiktok, setInvTiktok] = useState('');
   const [invOpenTime, setInvOpenTime] = useState('10:00');
   const [invCloseTime, setInvCloseTime] = useState('20:00');
   const [invOpenDays, setInvOpenDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
@@ -282,6 +284,8 @@ export function AdminPanelPage() {
     setInvNeighborhood('Chapultepec / Americana');
     setInvAddress('');
     setInvDescription('');
+    setInvInstagram('');
+    setInvTiktok('');
     setInvOpenTime('10:00');
     setInvCloseTime('20:00');
     setInvOpenDays([1, 2, 3, 4, 5, 6]);
@@ -321,6 +325,8 @@ export function AdminPanelPage() {
           neighborhood: invNeighborhood,
           addressLine: invAddress,
           description: invDescription,
+          instagramUrl: invInstagram,
+          tiktokUrl: invTiktok,
           openTime: invOpenTime,
           closeTime: invCloseTime,
           openDays: invOpenDays,
@@ -1509,6 +1515,41 @@ export function AdminPanelPage() {
               />
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="inv-instagram"
+                  className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                >
+                  Instagram (@usuario o link)
+                </label>
+                <input
+                  id="inv-instagram"
+                  type="text"
+                  value={invInstagram}
+                  onChange={(e) => setInvInstagram(e.target.value)}
+                  placeholder="@mi_barberia"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="inv-tiktok"
+                  className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                >
+                  TikTok (@usuario o link)
+                </label>
+                <input
+                  id="inv-tiktok"
+                  type="text"
+                  value={invTiktok}
+                  onChange={(e) => setInvTiktok(e.target.value)}
+                  placeholder="@mi_barberia"
+                  className="w-full px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
+                />
+              </div>
+            </div>
+
             {/* Base Schedule */}
             <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1846,7 +1887,7 @@ export function AdminPanelPage() {
                   onChange={(e) => setBulkJsonInput(e.target.value)}
                   rows={8}
                   spellCheck={false}
-                  placeholder={`[\n  {\n    "name": "Barbería Chapultepec",\n    "category": "BARBERSHOP",\n    "slug": "barberia-chapultepec",\n    "phone": "3312345678",\n    "address": "Av. Chapultepec 120",\n    "neighborhood": "Chapultepec / Americana",\n    "municipality": "Guadalajara",\n    "description": "Cortes clásicos y fade",\n    "schedules": [{ "dayOfWeek": 1, "openTime": "10:00", "closeTime": "20:00", "isClosed": false }],\n    "sampleServices": true\n  }\n]`}
+                  placeholder={`[\n  {\n    "name": "Barbería Chapultepec",\n    "category": "BARBERSHOP",\n    "slug": "barberia-chapultepec",\n    "phone": "3312345678",\n    "address": "Av. Chapultepec 120",\n    "neighborhood": "Chapultepec / Americana",\n    "municipality": "Guadalajara",\n    "description": "Cortes clásicos y fade",\n    "instagramUrl": "@barberia_chapultepec",\n    "tiktokUrl": "@barberia_chapultepec",\n    "schedules": [{ "dayOfWeek": 1, "openTime": "10:00", "closeTime": "20:00", "isClosed": false }],\n    "sampleServices": true\n  }\n]`}
                   className="w-full rounded-xl bg-[#0B0B0D] border border-white/[0.10] focus:border-white/30 px-3 py-2.5 text-xs font-mono text-[#FAFAFA] placeholder:text-[#52525B] outline-none resize-y"
                 />
               </div>

@@ -154,6 +154,8 @@ interface OverviewData {
     dailyGoalMxn: number;
     galleryUrls?: string[];
     logoUrl?: string | null;
+    instagramUrl?: string | null;
+    tiktokUrl?: string | null;
     onboardingCompleted?: boolean;
     onboarding_completed?: number;
   };
@@ -538,6 +540,8 @@ export function OwnerPanelPage() {
   const [pushBusy, setPushBusy] = useState(false);
   const [profPhone, setProfPhone] = useState('');
   const [profDesc, setProfDesc] = useState('');
+  const [profInstagramUrl, setProfInstagramUrl] = useState('');
+  const [profTiktokUrl, setProfTiktokUrl] = useState('');
   const [profSlotInterval, setProfSlotInterval] = useState(30);
   const [profLoyaltyEnabled, setProfLoyaltyEnabled] = useState(false);
   const [profLoyaltyTarget, setProfLoyaltyTarget] = useState(9);
@@ -631,6 +635,8 @@ export function OwnerPanelPage() {
       setProfDailyGoal(ov.shop.dailyGoalMxn || 1500);
       setProfPhone(ov.shop.phoneWhatsapp);
       setProfDesc(ov.shop.description || '');
+      setProfInstagramUrl(ov.shop.instagramUrl || '');
+      setProfTiktokUrl(ov.shop.tiktokUrl || '');
       setProfSlotInterval(ov.shop.slotIntervalMin || 30);
       setProfLoyaltyEnabled(ov.shop.loyaltyEnabled);
       setProfGalleryUrls(ov.shop.galleryUrls || []);
@@ -1856,6 +1862,8 @@ export function OwnerPanelPage() {
         mapsUrl: profMapsUrl,
         phoneWhatsapp: profPhone,
         description: profDesc,
+        instagramUrl: profInstagramUrl,
+        tiktokUrl: profTiktokUrl,
         slotIntervalMin: Number(profSlotInterval),
         loyaltyEnabled: profLoyaltyEnabled,
         loyaltyTargetVisits: Number(profLoyaltyTarget),
@@ -5885,6 +5893,41 @@ export function OwnerPanelPage() {
                 onChange={(e) => setProfDesc(e.target.value)}
                 className="w-full min-h-[72px] px-3.5 py-2.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA]"
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="prof-instagram-url"
+                  className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                >
+                  Instagram (@usuario o link)
+                </label>
+                <input
+                  id="prof-instagram-url"
+                  type="text"
+                  value={profInstagramUrl}
+                  onChange={(e) => setProfInstagramUrl(e.target.value)}
+                  placeholder="@mi_barberia"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#52525B]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="prof-tiktok-url"
+                  className="block text-xs font-medium text-[#9A9AA3] mb-1"
+                >
+                  TikTok (@usuario o link)
+                </label>
+                <input
+                  id="prof-tiktok-url"
+                  type="text"
+                  value={profTiktokUrl}
+                  onChange={(e) => setProfTiktokUrl(e.target.value)}
+                  placeholder="@mi_barberia"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.10] text-sm bg-[#0B0B0D] text-[#FAFAFA] placeholder:text-[#52525B]"
+                />
+              </div>
             </div>
 
             {/* Galería de trabajos (Básico y Pro) */}

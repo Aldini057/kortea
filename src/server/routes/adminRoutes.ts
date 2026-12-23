@@ -3,6 +3,7 @@ import { batch, nowIso, query, type Env } from '../db.js';
 import { getJwtSecret, requireAdminAuth, signToken, timingSafeEqualStrings } from '../auth.js';
 import { GRACE_DAYS, normalizePlanTier, resolveEffectivePlan } from '../plans.js';
 import { addDaysToDateStr, getGdlNow } from '../slots.js';
+import { normalizeSocialUrl } from '../lib/social.js';
 
 export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post('/api/admin/login', async (c) => {
@@ -537,6 +538,10 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     neighborhood?: string;
     municipality?: string;
     description?: string;
+    instagramUrl?: string | null;
+    instagram?: string | null;
+    tiktokUrl?: string | null;
+    tiktok?: string | null;
     openTime?: string;
     closeTime?: string;
     openDays?: number[];
@@ -586,6 +591,8 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
           addressLine: string;
           phoneWhatsapp: string;
           description: string | null;
+          instagramUrl: string | null;
+          tiktokUrl: string | null;
           claimCode: string;
           isClaimed: false;
           permanentUrl: string;
@@ -614,6 +621,23 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     const addressLine =
       (body.addressLine ?? body.address ?? '').trim() || `${neighborhood}, ${municipality}, Jal.`;
     const description = body.description?.trim().slice(0, 400) || null;
+
+    const igNormalized = normalizeSocialUrl(
+      body.instagramUrl !== undefined ? body.instagramUrl : body.instagram,
+      'instagram'
+    );
+    if (!igNormalized.ok) {
+      return { ok: false, status: 400, error: igNormalized.error, slug: rawSlug };
+    }
+    const ttNormalized = normalizeSocialUrl(
+      body.tiktokUrl !== undefined ? body.tiktokUrl : body.tiktok,
+      'tiktok'
+    );
+    if (!ttNormalized.ok) {
+      return { ok: false, status: 400, error: ttNormalized.error, slug: rawSlug };
+    }
+    const instagramUrl = igNormalized.value;
+    const tiktokUrl = ttNormalized.value;
 
     if (!name) {
       return { ok: false, status: 400, error: 'Ingresa el nombre del negocio.', slug: rawSlug };
@@ -794,10 +818,10 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       {
         sql: `INSERT INTO shops (
                 id, owner_id, slug, name, category, plan_tier, municipality, neighborhood,
-                address_line, phone_whatsapp, description, is_published, onboarding_completed,
-                is_claimed, claim_code
+                address_line, phone_whatsapp, description, instagram_url, tiktok_url,
+                is_published, onboarding_completed, is_claimed, claim_code
               )
-              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, 1, 0, 0, ?)`,
+              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`,
         params: [
           shopId,
           ownerId,
@@ -809,6 +833,8 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
           addressLine,
           phone,
           description,
+          instagramUrl,
+          tiktokUrl,
           claimCode
         ]
       },
@@ -858,6 +884,8 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
         addressLine,
         phoneWhatsapp: phone,
         description,
+        instagramUrl,
+        tiktokUrl,
         claimCode,
         isClaimed: false,
         permanentUrl: `https://kortea.adgg.uk/${rawSlug}`

@@ -16,7 +16,9 @@ async function isSchemaReadyFastPath(db: D1Database): Promise<boolean> {
          (SELECT id FROM owner_verification_codes LIMIT 1) AS owner_otp_probe,
          (SELECT onboarding_completed FROM shops LIMIT 1) AS onboarding_probe,
          (SELECT is_claimed FROM shops LIMIT 1) AS claimed_probe,
-         (SELECT claim_code FROM shops LIMIT 1) AS claim_code_probe`
+         (SELECT claim_code FROM shops LIMIT 1) AS claim_code_probe,
+         (SELECT instagram_url FROM shops LIMIT 1) AS instagram_probe,
+         (SELECT tiktok_url FROM shops LIMIT 1) AS tiktok_probe`
     );
     return true;
   } catch {
@@ -79,6 +81,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
         onboarding_completed INTEGER NOT NULL DEFAULT 1,
         is_claimed INTEGER NOT NULL DEFAULT 1,
         claim_code TEXT,
+        instagram_url TEXT,
+        tiktok_url TEXT,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     },
@@ -377,6 +381,8 @@ export async function runMigrationsAndSeed(db: D1Database): Promise<void> {
   );
   await ensureColumn('shops', 'is_claimed', 'is_claimed INTEGER NOT NULL DEFAULT 1');
   await ensureColumn('shops', 'claim_code', 'claim_code TEXT');
+  await ensureColumn('shops', 'instagram_url', 'instagram_url TEXT');
+  await ensureColumn('shops', 'tiktok_url', 'tiktok_url TEXT');
   await ensureColumn('products', 'description', 'description TEXT');
 
   // Pre-seed QR codes 001..020

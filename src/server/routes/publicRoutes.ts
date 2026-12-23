@@ -22,6 +22,7 @@ import {
   type BusyApptRow,
   type ScheduleRow
 } from '../slots.js';
+import { sanitizeSocialUrl } from '../lib/social.js';
 
 function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -943,12 +944,14 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       gallery_urls: string | null;
       logo_url: string | null;
       is_claimed: number;
+      instagram_url: string | null;
+      tiktok_url: string | null;
     }>(
       c.env.DB,
       `SELECT id, slug, name, category, plan_tier, plan_expires_at, is_verified, municipality,
               neighborhood, address_line, maps_url, phone_whatsapp, description,
               slot_interval_min, closed_today_override, latitude, longitude, gallery_urls, logo_url,
-              is_claimed
+              is_claimed, instagram_url, tiktok_url
        FROM shops
        WHERE slug = ? AND is_published = 1
        LIMIT 1`,
@@ -1078,6 +1081,8 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         closedTodayOverride: shop.closed_today_override,
         galleryUrls,
         logoUrl: sanitizeLogoUrl(shop.logo_url),
+        instagramUrl: sanitizeSocialUrl(shop.instagram_url, 'instagram'),
+        tiktokUrl: sanitizeSocialUrl(shop.tiktok_url, 'tiktok'),
         latitude:
           shop.latitude !== null && shop.latitude !== undefined ? Number(shop.latitude) : null,
         longitude:

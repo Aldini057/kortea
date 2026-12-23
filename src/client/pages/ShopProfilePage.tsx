@@ -54,6 +54,8 @@ interface ShopDetail {
   closedTodayOverride?: string | null;
   galleryUrls?: string[];
   logoUrl?: string | null;
+  instagramUrl?: string | null;
+  tiktokUrl?: string | null;
 }
 
 interface ServiceItem {
@@ -1239,7 +1241,11 @@ export function ShopProfilePage() {
             </p>
           )}
 
-          {(formattedLocation || formattedPhone || shop.mapsUrl) && (
+          {(formattedLocation ||
+            formattedPhone ||
+            shop.mapsUrl ||
+            shop.instagramUrl ||
+            shop.tiktokUrl) && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-neutral-400 pt-1">
               {formattedLocation && (
                 <span className="inline-flex items-center gap-1.5">
@@ -1265,6 +1271,54 @@ export function ShopProfilePage() {
                 >
                   Abrir mapa <ExternalLink className="w-3 h-3" />
                 </a>
+              )}
+              {(shop.instagramUrl || shop.tiktokUrl) && (
+                <div className="inline-flex flex-wrap items-center gap-2">
+                  {shop.instagramUrl && (
+                    <a
+                      href={shop.instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Instagram de ${shop.name}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-neutral-200 hover:text-white font-medium transition"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="w-3.5 h-3.5 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <rect x="2.5" y="2.5" width="19" height="19" rx="5" />
+                        <circle cx="12" cy="12" r="4.2" />
+                        <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+                      </svg>
+                      <span>Instagram</span>
+                    </a>
+                  )}
+                  {shop.tiktokUrl && (
+                    <a
+                      href={shop.tiktokUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`TikTok de ${shop.name}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-neutral-200 hover:text-white font-medium transition"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        className="w-3.5 h-3.5 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.27 6.27 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z" />
+                      </svg>
+                      <span>TikTok</span>
+                    </a>
+                  )}
+                </div>
               )}
             </div>
           )}

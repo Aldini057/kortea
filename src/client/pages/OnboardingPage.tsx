@@ -34,6 +34,8 @@ interface OverviewResponse {
     planTier: string;
     description: string | null;
     logoUrl?: string | null;
+    instagramUrl?: string | null;
+    tiktokUrl?: string | null;
     galleryUrls?: string[];
     isClosedRestOfToday?: boolean;
     onboardingCompleted?: boolean;
@@ -167,6 +169,8 @@ export function OnboardingPage() {
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logoUploading, setLogoUploading] = useState(false);
   const [description, setDescription] = useState('');
+  const [instagramUrl, setInstagramUrl] = useState('');
+  const [tiktokUrl, setTiktokUrl] = useState('');
   const [savingIdentity, setSavingIdentity] = useState(false);
 
   const [services, setServices] = useState<ServiceRow[]>([]);
@@ -230,6 +234,8 @@ export function OnboardingPage() {
         setShop(ov.shop);
         setLogoUrl(ov.shop.logoUrl || null);
         setDescription(ov.shop.description || '');
+        setInstagramUrl(ov.shop.instagramUrl || '');
+        setTiktokUrl(ov.shop.tiktokUrl || '');
         setGalleryUrls((ov.shop.galleryUrls || []).slice(0, 3));
         setServices(svRes.services);
         setSchedules(buildWeekSchedules(scRes.schedules));
@@ -344,21 +350,46 @@ export function OnboardingPage() {
   async function handleIdentityNext() {
     const cleanDesc = description.trim();
     const prevDesc = (shop?.description || '').trim();
-    if (cleanDesc !== prevDesc) {
+    const cleanIg = instagramUrl.trim();
+    const prevIg = (shop?.instagramUrl || '').trim();
+    const cleanTt = tiktokUrl.trim();
+    const prevTt = (shop?.tiktokUrl || '').trim();
+    if (cleanDesc !== prevDesc || cleanIg !== prevIg || cleanTt !== prevTt) {
       setSavingIdentity(true);
       clearAlerts();
       try {
-        await apiRequest(
+        const res = await apiRequest<{
+          ok: boolean;
+          instagramUrl?: string | null;
+          tiktokUrl?: string | null;
+        }>(
           '/api/panel/profile',
           {
             method: 'PUT',
-            body: JSON.stringify({ description: cleanDesc || '' })
+            body: JSON.stringify({
+              description: cleanDesc || '',
+              instagramUrl: cleanIg || null,
+              tiktokUrl: cleanTt || null
+            })
           },
           'owner'
         );
-        setShop((prev) => (prev ? { ...prev, description: cleanDesc || null } : prev));
+        const savedIg = res.instagramUrl ?? null;
+        const savedTt = res.tiktokUrl ?? null;
+        setInstagramUrl(savedIg || '');
+        setTiktokUrl(savedTt || '');
+        setShop((prev) =>
+          prev
+            ? {
+                ...prev,
+                description: cleanDesc || null,
+                instagramUrl: savedIg,
+                tiktokUrl: savedTt
+              }
+            : prev
+        );
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'No se pudo guardar la descripción.');
+        setError(err instanceof Error ? err.message : 'No se pudieron guardar los datos.');
         setSavingIdentity(false);
         return;
       } finally {
@@ -834,6 +865,35 @@ export function OnboardingPage() {
               className={`${INPUT_CLASS} min-h-[92px] resize-none`}
             />
             <p className="text-[11px] text-[#9A9AA3] text-right">{description.length}/280</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor="onb-instagram" className="block text-xs font-semibold text-[#FAFAFA]">
+                Instagram (@usuario o link)
+              </label>
+              <input
+                id="onb-instagram"
+                type="text"
+                value={instagramUrl}
+                onChange={(e) => setInstagramUrl(e.target.value)}
+                placeholder="@mi_barberia"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="onb-tiktok" className="block text-xs font-semibold text-[#FAFAFA]">
+                TikTok (@usuario o link)
+              </label>
+              <input
+                id="onb-tiktok"
+                type="text"
+                value={tiktokUrl}
+                onChange={(e) => setTiktokUrl(e.target.value)}
+                placeholder="@mi_barberia"
+                className={INPUT_CLASS}
+              />
+            </div>
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2">
