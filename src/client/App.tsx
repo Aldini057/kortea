@@ -170,7 +170,12 @@ function AppHeader({
     'pause' | 'cancel-all' | null
   >(null);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [ownerLogoFailed, setOwnerLogoFailed] = useState(false);
   const ownerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setOwnerLogoFailed(false);
+  }, [ownerShop?.logoUrl]);
 
   const loadCloseTodaySummary = useCallback(async (isActive: () => boolean) => {
     setCloseTodaySummaryLoading(true);
@@ -353,10 +358,11 @@ function AppHeader({
                   onClick={() => setOwnerMenuOpen((v) => !v)}
                   className="h-9 sm:h-10 pl-1.5 pr-2.5 sm:pl-2 sm:pr-3 rounded-full bg-[#141417] border border-white/[0.12] hover:border-white/[0.25] text-[#FAFAFA] inline-flex items-center gap-1.5 transition relative shrink-0"
                 >
-                  {ownerShop.logoUrl ? (
+                  {ownerShop.logoUrl && !ownerLogoFailed ? (
                     <img
                       src={ownerShop.logoUrl}
                       alt={ownerShop.name}
+                      onError={() => setOwnerLogoFailed(true)}
                       className="w-6 h-6 rounded-full object-cover border border-white/[0.12] shrink-0"
                     />
                   ) : (

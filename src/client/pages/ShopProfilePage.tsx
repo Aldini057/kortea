@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   MapPin,
+  Phone,
   Clock,
   CheckCircle2,
   ArrowLeft,
@@ -179,23 +180,42 @@ function formatShopLocation(shop: ShopDetail): string {
   const neighborhood = (shop.neighborhood || '').trim();
   const municipality = (shop.municipality || '').trim();
 
-  if (!address) {
-    if (!neighborhood) return municipality;
-    if (!municipality) return neighborhood;
-    return normalizeLocationText(neighborhood).includes(normalizeLocationText(municipality))
-      ? neighborhood
-      : `${neighborhood}, ${municipality}`;
+  const parts: string[] = [];
+  if (address) parts.push(address);
+
+  const joinedNormalized = () => normalizeLocationText(parts.join(', '));
+
+  if (neighborhood) {
+    const coreNeighborhood = normalizeLocationText(neighborhood)
+      .replace(/^(?:col\.?|colonia)\s+/, '')
+      .trim();
+    if (!coreNeighborhood || !joinedNormalized().includes(coreNeighborhood)) {
+      parts.push(neighborhood);
+    }
   }
 
-  if (!neighborhood) return address;
-  const normalizedAddress = normalizeLocationText(address);
-  const coreNeighborhood = normalizeLocationText(neighborhood)
-    .replace(/^(?:col\.?|colonia)\s+/, '')
-    .trim();
-  if (coreNeighborhood && normalizedAddress.includes(coreNeighborhood)) {
-    return address;
+  if (municipality) {
+    const normalizedMunicipality = normalizeLocationText(municipality);
+    if (normalizedMunicipality && !joinedNormalized().includes(normalizedMunicipality)) {
+      parts.push(municipality);
+    }
   }
-  return `${address}, ${neighborhood}`;
+
+  return parts.join(', ');
+}
+
+function formatPhoneMx(raw: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  const local10 =
+    digits.length === 12 && digits.startsWith('52')
+      ? digits.slice(2)
+      : digits.length === 13 && digits.startsWith('521')
+        ? digits.slice(3)
+        : digits;
+  if (local10.length === 10) {
+    return `${local10.slice(0, 2)} ${local10.slice(2, 6)} ${local10.slice(6)}`;
+  }
+  return (raw || '').trim();
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -241,7 +261,8 @@ export function ShopProfilePage() {
   const [todayGdl, setTodayGdl] = useState('');
 
   const effectivePlanTier = (shop?.planTier || 'FREE').trim().toUpperCase();
-  const showKorteaPromoBanner = Boolean(shop) && effectivePlanTier !== 'PRO';
+  const showKorteaPromoBanner =
+    Boolean(shop) && shop?.isClaimed !== false && effectivePlanTier !== 'PRO';
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedPromoId, setSelectedPromoId] = useState('');
@@ -1027,6 +1048,7 @@ export function ShopProfilePage() {
   const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
   const activeHeroIdx = galleryPhotos.length > 0 ? heroSlideIdx % galleryPhotos.length : 0;
   const formattedLocation = formatShopLocation(shop);
+  const formattedPhone = formatPhoneMx(shop.phoneWhatsapp || '');
   const galleryGridClass =
     galleryPhotos.length === 1
       ? 'grid-cols-1 max-w-xs'
@@ -1176,6 +1198,12 @@ export function ShopProfilePage() {
                   <span className="bg-white/[0.06] text-neutral-300 border border-white/[0.08] rounded-full px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider">
                     {CATEGORY_LABELS[shop.category] || 'Barbería'}
                   </span>
+                  {shop.isClaimed === false && (
+                    <span className="bg-[#0B0B0D]/80 border border-white/[0.12] text-neutral-300 rounded-full px-2.5 py-0.5 text-[11px] font-medium inline-flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-neutral-400" />
+                      Vista previa · En activación
+                    </span>
+                  )}
                   {shop.isVerified && (
                     <span className="bg-white/[0.06] text-neutral-200 border border-white/[0.08] rounded-full px-2.5 py-0.5 text-[11px] font-medium inline-flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3 text-white/80" /> Verificado
@@ -1193,22 +1221,16 @@ export function ShopProfilePage() {
               </div>
             </div>
 
-            <span className="self-start sm:self-auto bg-[#0B0B0D]/80 border border-white/[0.08] text-neutral-300 rounded-full px-3 py-1 text-xs font-medium inline-flex items-center gap-2 shrink-0">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  shop.isClaimed === false
-                    ? 'bg-neutral-400'
-                    : shop.isClosedRestOfToday
-                      ? 'bg-neutral-500'
-                      : 'bg-emerald-400/80'
-                }`}
-              />
-              {shop.isClaimed === false
-                ? 'Vista previa · En activación'
-                : shop.isClosedRestOfToday
-                  ? 'Cerrado el resto de hoy'
-                  : 'Recibiendo solicitudes'}
-            </span>
+            {shop.isClaimed !== false && (
+              <span className="self-start sm:self-auto bg-[#0B0B0D]/80 border border-white/[0.08] text-neutral-300 rounded-full px-3 py-1 text-xs font-medium inline-flex items-center gap-2 shrink-0">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    shop.isClosedRestOfToday ? 'bg-neutral-500' : 'bg-emerald-400/80'
+                  }`}
+                />
+                {shop.isClosedRestOfToday ? 'Cerrado el resto de hoy' : 'Recibiendo solicitudes'}
+              </span>
+            )}
           </div>
 
           {shop.description && (
@@ -1217,13 +1239,22 @@ export function ShopProfilePage() {
             </p>
           )}
 
-          {(formattedLocation || shop.mapsUrl) && (
+          {(formattedLocation || formattedPhone || shop.mapsUrl) && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-neutral-400 pt-1">
               {formattedLocation && (
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
                   <span>{formattedLocation}</span>
                 </span>
+              )}
+              {formattedPhone && (
+                <a
+                  href={`tel:${shop.phoneWhatsapp.replace(/\D/g, '')}`}
+                  className="inline-flex items-center gap-1.5 text-neutral-300 hover:text-white transition tabular-nums"
+                >
+                  <Phone className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                  <span>{formattedPhone}</span>
+                </a>
               )}
               {shop.mapsUrl && (
                 <a
@@ -1718,160 +1749,162 @@ export function ShopProfilePage() {
             </span>
           </div>
 
-          {clientMe ? (
-            <div className="p-4 rounded-2xl bg-[#141417] border border-white/[0.08] flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-3 text-neutral-300 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0">
-                  <UserCheck className="w-4 h-4 text-white" />
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#141417] border border-white/[0.08] space-y-4">
+            {clientMe ? (
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3 text-neutral-300 min-w-0">
+                  <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0">
+                    <UserCheck className="w-4 h-4 text-white" />
+                  </div>
+                  <span className="truncate">
+                    Agendando como <strong className="text-white">{clientMe.fullName}</strong>{' '}
+                    {clientMe.phone ? `(${clientMe.phone})` : ''}
+                  </span>
                 </div>
-                <span className="truncate">
-                  Agendando como <strong className="text-white">{clientMe.fullName}</strong>{' '}
-                  {clientMe.phone ? `(${clientMe.phone})` : ''}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClientToken(null);
+                    setClientMe(null);
+                  }}
+                  className="font-medium text-neutral-300 hover:text-white underline underline-offset-2 shrink-0 transition"
+                >
+                  Cambiar cuenta
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setClientToken(null);
-                  setClientMe(null);
-                }}
-                className="font-medium text-neutral-300 hover:text-white underline underline-offset-2 shrink-0 transition"
-              >
-                Cambiar cuenta
-              </button>
-            </div>
-          ) : (
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#141417] border border-white/[0.08] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex rounded-full bg-[#0B0B0D] border border-white/[0.08] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setAuthTab('register')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
-                      authTab === 'register'
-                        ? 'bg-[#FFFFFF] text-[#0B0B0D]'
-                        : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    Soy nuevo (Cuenta rápida)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthTab('login')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
-                      authTab === 'login'
-                        ? 'bg-[#FFFFFF] text-[#0B0B0D]'
-                        : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    Ya tengo cuenta
-                  </button>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex rounded-full bg-[#0B0B0D] border border-white/[0.08] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setAuthTab('register')}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+                        authTab === 'register'
+                          ? 'bg-[#FFFFFF] text-[#0B0B0D]'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Soy nuevo (Cuenta rápida)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthTab('login')}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+                        authTab === 'login'
+                          ? 'bg-[#FFFFFF] text-[#0B0B0D]'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Ya tengo cuenta
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              {authTab === 'register' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Tu nombre
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      placeholder="Ej. Carlos Pérez"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
-                    />
+                {authTab === 'register' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                        Tu nombre
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={clientName}
+                        onChange={(e) => setClientName(e.target.value)}
+                        placeholder="Ej. Carlos Pérez"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                        Celular (10 dígitos)
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={clientPhone}
+                        onChange={(e) => setClientPhone(e.target.value)}
+                        placeholder="33 1234 5678"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                        Crea una contraseña
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={clientPassword}
+                        onChange={(e) => setClientPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                      />
+                      <PasswordChecklist password={clientPassword} layout="grid" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                        Correo (opcional)
+                      </label>
+                      <input
+                        type="email"
+                        value={clientEmail}
+                        onChange={(e) => setClientEmail(e.target.value)}
+                        placeholder="tu@correo.com"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Celular (10 dígitos)
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={clientPhone}
-                      onChange={(e) => setClientPhone(e.target.value)}
-                      placeholder="33 1234 5678"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
-                    />
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                        Celular o Correo
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={loginIdentifier}
+                        onChange={(e) => setLoginIdentifier(e.target.value)}
+                        placeholder="tu@correo.com o 33 1234 5678"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                        Contraseña
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="••••••"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Crea una contraseña
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={clientPassword}
-                      onChange={(e) => setClientPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
-                    />
-                    <PasswordChecklist password={clientPassword} />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Correo (opcional)
-                    </label>
-                    <input
-                      type="email"
-                      value={clientEmail}
-                      onChange={(e) => setClientEmail(e.target.value)}
-                      placeholder="tu@correo.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Celular o Correo
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={loginIdentifier}
-                      onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="tu@correo.com o 33 1234 5678"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                      Contraseña
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </>
+            )}
 
-          <div>
-            <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-              {isSalon ? 'Nota opcional para tu estilista' : 'Nota opcional para el barbero'}
-            </label>
-            <input
-              type="text"
-              value={clientNotes}
-              onChange={(e) => setClientNotes(e.target.value)}
-              placeholder={
-                isSalon
-                  ? 'Ej. Corte en capas, peinado o llego 5 min antes'
-                  : 'Ej. Fade medio con navaja, o llego 5 min antes'
-              }
-              className="w-full px-3.5 py-3 rounded-xl border border-white/[0.08] bg-[#141417] text-white placeholder:text-neutral-500 text-sm focus:outline-none focus:border-white/30 transition"
-            />
+            <div className="pt-3 border-t border-white/[0.08]">
+              <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                {isSalon ? 'Nota opcional para tu estilista' : 'Nota opcional para el barbero'}
+              </label>
+              <input
+                type="text"
+                value={clientNotes}
+                onChange={(e) => setClientNotes(e.target.value)}
+                placeholder={
+                  isSalon
+                    ? 'Ej. Corte en capas, peinado o llego 5 min antes'
+                    : 'Ej. Fade medio con navaja, o llego 5 min antes'
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-500 text-sm focus:outline-none focus:border-white/30 transition"
+              />
+            </div>
           </div>
         </section>
 
@@ -1932,9 +1965,11 @@ export function ShopProfilePage() {
               type="submit"
               disabled={shop.isClaimed === false || submitting || !selectedTime}
               className={
-                shop.isClaimed === false || submitting || !selectedTime
-                  ? 'rounded-full bg-white/10 text-neutral-500 border border-white/[0.08] px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
-                  : 'rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-6 py-3 text-sm font-bold transition shrink-0 cursor-pointer'
+                shop.isClaimed === false
+                  ? 'rounded-full bg-[#222228] text-[#E5E5EA] border border-white/15 px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
+                  : submitting || !selectedTime
+                    ? 'rounded-full bg-white/10 text-neutral-500 border border-white/[0.08] px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
+                    : 'rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-6 py-3 text-sm font-bold transition shrink-0 cursor-pointer'
               }
             >
               {shop.isClaimed === false

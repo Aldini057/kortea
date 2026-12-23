@@ -510,19 +510,19 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     Array<{ name: string; durationMin: number; priceMxn: number; description?: string }>
   > = {
     BARBERSHOP: [
-      { name: 'Corte clásico / Fade', durationMin: 30, priceMxn: 180 },
-      { name: 'Corte + Perfilado de barba', durationMin: 45, priceMxn: 260 },
-      { name: 'Afeitado / Barba con toalla caliente', durationMin: 25, priceMxn: 130 }
+      { name: 'Corte Clásico / Fade', durationMin: 30, priceMxn: 150 },
+      { name: 'Corte + Barba', durationMin: 45, priceMxn: 220 },
+      { name: 'Delineado de Barba', durationMin: 20, priceMxn: 100 }
     ],
     SALON: [
-      { name: 'Corte de dama y estilizado', durationMin: 45, priceMxn: 260 },
-      { name: 'Peinado / Alaciado express', durationMin: 40, priceMxn: 280 },
-      { name: 'Retoque de color / Tinte', durationMin: 60, priceMxn: 550 }
+      { name: 'Corte y Estilizado', durationMin: 45, priceMxn: 250 },
+      { name: 'Peinado y Secado', durationMin: 40, priceMxn: 280 },
+      { name: 'Retoque de Color', durationMin: 60, priceMxn: 450 }
     ],
     UNISEX: [
-      { name: 'Corte caballero / Fade', durationMin: 30, priceMxn: 180 },
-      { name: 'Corte dama', durationMin: 45, priceMxn: 240 },
-      { name: 'Peinado y arreglo express', durationMin: 35, priceMxn: 250 }
+      { name: 'Corte Clásico / Fade', durationMin: 30, priceMxn: 150 },
+      { name: 'Corte y Estilizado', durationMin: 45, priceMxn: 250 },
+      { name: 'Peinado y Secado', durationMin: 40, priceMxn: 280 }
     ]
   };
 
@@ -549,6 +549,9 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       close?: string;
       isClosed?: boolean;
       closed?: boolean;
+      isOpen?: boolean;
+      is_open?: boolean | number;
+      is_closed?: boolean | number;
     }>;
     services?: Array<{
       name?: string;
@@ -680,10 +683,11 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const scheduleMap = new Map<number, { openTime: string; closeTime: string; isClosed: boolean }>();
     for (let d = 0; d <= 6; d++) {
+      const closedByDefault = !openDaysSet.has(d);
       scheduleMap.set(d, {
-        openTime: baseOpen,
-        closeTime: baseClose,
-        isClosed: !openDaysSet.has(d)
+        openTime: closedByDefault ? '00:00' : baseOpen,
+        closeTime: closedByDefault ? '00:00' : baseClose,
+        isClosed: closedByDefault
       });
     }
     if (Array.isArray(body.schedules)) {
@@ -696,49 +700,90 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
         if (Number.isInteger(day) && day >= 0 && day <= 6) {
           const openCandidate = sc.openTime ?? sc.open ?? '';
           const closeCandidate = sc.closeTime ?? sc.close ?? '';
+          const isClosed =
+            sc.isClosed !== undefined
+              ? Boolean(sc.isClosed)
+              : sc.closed !== undefined
+                ? Boolean(sc.closed)
+                : sc.is_closed !== undefined
+                  ? Boolean(Number(sc.is_closed))
+                  : sc.isOpen !== undefined
+                    ? !Boolean(sc.isOpen)
+                    : sc.is_open !== undefined
+                      ? !Boolean(Number(sc.is_open))
+                      : false;
           scheduleMap.set(day, {
-            openTime: timeRe.test(openCandidate) ? openCandidate : baseOpen,
-            closeTime: timeRe.test(closeCandidate) ? closeCandidate : baseClose,
-            isClosed: Boolean(sc.isClosed ?? sc.closed)
+            openTime: isClosed
+              ? timeRe.test(openCandidate)
+                ? openCandidate
+                : '00:00'
+              : timeRe.test(openCandidate)
+                ? openCandidate
+                : baseOpen,
+            closeTime: isClosed
+              ? timeRe.test(closeCandidate)
+                ? closeCandidate
+                : '00:00'
+              : timeRe.test(closeCandidate)
+                ? closeCandidate
+                : baseClose,
+            isClosed
           });
         }
       }
     }
 
-    const rawServices: Array<{
+    const fallbackSamples =
+      BULK_SAMPLE_SERVICES_BY_CATEGORY[category] || BULK_SAMPLE_SERVICES_BY_CATEGORY.BARBERSHOP;
+
+    const providedServices: Array<{
       name?: string;
       durationMin?: number | string;
       duration?: number | string;
       priceMxn?: number | string;
       price?: number | string;
       description?: string;
-    }> = Array.isArray(body.services)
-      ? body.services
-      : Array.isArray(body.sampleServices)
-        ? body.sampleServices
-        : body.sampleServices === true
-          ? BULK_SAMPLE_SERVICES_BY_CATEGORY[category] || BULK_SAMPLE_SERVICES_BY_CATEGORY.BARBERSHOP
+    }> =
+      Array.isArray(body.services) && body.services.length > 0
+        ? body.services
+        : Array.isArray(body.sampleServices) && body.sampleServices.length > 0
+          ? body.sampleServices
           : [];
 
-    const cleanServices = rawServices
-      .map((sv) => {
-        const rawDuration = Number(sv.durationMin ?? sv.duration);
-        const rawPrice = Number(sv.priceMxn ?? sv.price);
-        return {
-          name: String(sv.name || '').trim().slice(0, 80),
-          description: String(sv.description || '').trim().slice(0, 200) || null,
-          durationMin: Math.min(
-            240,
-            Math.max(
-              10,
-              Math.round(Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 30)
-            )
-          ),
-          priceMxn: Math.max(0, Math.round(Number.isFinite(rawPrice) ? rawPrice : 0))
-        };
-      })
-      .filter((sv) => sv.name.length > 0)
-      .slice(0, 6);
+    const mapServiceList = (
+      list: Array<{
+        name?: string;
+        durationMin?: number | string;
+        duration?: number | string;
+        priceMxn?: number | string;
+        price?: number | string;
+        description?: string;
+      }>
+    ) =>
+      list
+        .map((sv) => {
+          const rawDuration = Number(sv.durationMin ?? sv.duration);
+          const rawPrice = Number(sv.priceMxn ?? sv.price);
+          return {
+            name: String(sv.name || '').trim().slice(0, 80),
+            description: String(sv.description || '').trim().slice(0, 200) || null,
+            durationMin: Math.min(
+              240,
+              Math.max(
+                10,
+                Math.round(Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 30)
+              )
+            ),
+            priceMxn: Math.max(0, Math.round(Number.isFinite(rawPrice) ? rawPrice : 0))
+          };
+        })
+        .filter((sv) => sv.name.length > 0)
+        .slice(0, 6);
+
+    let cleanServices = mapServiceList(providedServices);
+    if (cleanServices.length === 0 && body.sampleServices !== false) {
+      cleanServices = mapServiceList(fallbackSamples);
+    }
 
     const shopId = crypto.randomUUID();
     const staffId = crypto.randomUUID();

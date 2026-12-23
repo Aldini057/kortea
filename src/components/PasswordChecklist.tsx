@@ -4,9 +4,14 @@ import { checkPasswordStrength } from '../shared/password.js';
 interface PasswordChecklistProps {
   password: string;
   className?: string;
+  layout?: 'wrap' | 'grid';
 }
 
-export function PasswordChecklist({ password, className = '' }: PasswordChecklistProps) {
+export function PasswordChecklist({
+  password,
+  className = '',
+  layout = 'wrap'
+}: PasswordChecklistProps) {
   const checks = checkPasswordStrength(password);
   const items = [
     { key: 'minLength', label: '8+ caracteres', met: checks.minLength },
@@ -17,7 +22,9 @@ export function PasswordChecklist({ password, className = '' }: PasswordChecklis
 
   return (
     <div
-      className={`flex flex-wrap gap-1.5 mt-2 ${className}`.trim()}
+      className={`${
+        layout === 'grid' ? 'grid grid-cols-2 gap-1.5' : 'flex flex-wrap gap-1.5'
+      } mt-2 ${className}`.trim()}
       aria-live="polite"
       aria-label="Requisitos de contraseña"
     >
