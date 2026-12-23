@@ -34,7 +34,6 @@ import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.j
 import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { NotFoundPage } from '../../components/NotFoundPage.js';
-import { KorteaPromoBanner } from '../../components/KorteaPromoBanner.js';
 
 interface ShopDetail {
   id: string;
@@ -263,8 +262,8 @@ export function ShopProfilePage() {
   const [todayGdl, setTodayGdl] = useState('');
 
   const effectivePlanTier = (shop?.planTier || 'FREE').trim().toUpperCase();
-  const showKorteaPromoBanner =
-    Boolean(shop) && shop?.isClaimed !== false && effectivePlanTier !== 'PRO';
+  const showDiscreetKorteaSignature =
+    Boolean(shop) && shop?.isClaimed === true && effectivePlanTier === 'FREE';
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedPromoId, setSelectedPromoId] = useState('');
@@ -1356,11 +1355,6 @@ export function ShopProfilePage() {
         </section>
       )}
 
-      {/* Rotating Kortea Promo Banner on FREE / BASIC shops */}
-      {showKorteaPromoBanner && shop && (
-        <KorteaPromoBanner key={shop.id} variant="public" />
-      )}
-
       {/* Booking Form (Open editorial layout directly on #0B0B0D canvas) */}
       <form onSubmit={handleSubmit} className="space-y-10">
         {/* Optional PRO Combos / Promotions */}
@@ -2074,6 +2068,18 @@ export function ShopProfilePage() {
           })}
         </div>
       </section>
+
+      {/* Discreet Kortea signature on FREE claimed shops only (hidden on BASIC and PRO) */}
+      {showDiscreetKorteaSignature && (
+        <div className="pt-2 text-center">
+          <Link
+            to="/registro"
+            className="inline-block text-[11px] text-neutral-500 hover:text-neutral-300 transition"
+          >
+            Agenda impulsada por Kortea · ¿Tienes negocio? Regístralo gratis →
+          </Link>
+        </div>
+      )}
 
       {detailProduct && typeof document !== 'undefined' && (() => {
         const modalQty = productCart[detailProduct.id] || 0;

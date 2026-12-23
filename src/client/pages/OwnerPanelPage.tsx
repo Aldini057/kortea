@@ -2211,7 +2211,7 @@ export function OwnerPanelPage() {
       )}
 
       {/* Rotating Kortea Promo Banner on FREE / BASIC accounts (hidden on PRO) */}
-      {(overview.shop.planTier || 'FREE').trim().toUpperCase() !== 'PRO' && (
+      {['FREE', 'BASIC'].includes((overview.shop.planTier || 'FREE').trim().toUpperCase()) && (
         <KorteaPromoBanner
           variant="panel"
           onCtaClick={() => setSettingsTab('TEAM')}
