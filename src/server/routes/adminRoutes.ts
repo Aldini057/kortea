@@ -552,16 +552,20 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     }>;
     services?: Array<{
       name?: string;
-      durationMin?: number;
-      priceMxn?: number;
+      durationMin?: number | string;
+      duration?: number | string;
+      priceMxn?: number | string;
+      price?: number | string;
       description?: string;
     }>;
     sampleServices?:
       | boolean
       | Array<{
           name?: string;
-          durationMin?: number;
-          priceMxn?: number;
+          durationMin?: number | string;
+          duration?: number | string;
+          priceMxn?: number | string;
+          price?: number | string;
           description?: string;
         }>;
   }
@@ -667,11 +671,12 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
     const baseOpen = timeRe.test(body.openTime || '') ? body.openTime! : '10:00';
     const baseClose = timeRe.test(body.closeTime || '') ? body.closeTime! : '20:00';
-    const openDaysSet = new Set(
-      Array.isArray(body.openDays) && body.openDays.length > 0
-        ? body.openDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-        : [1, 2, 3, 4, 5, 6]
-    );
+    const parsedOpenDays = Array.isArray(body.openDays)
+      ? body.openDays
+          .map((d) => Number(d))
+          .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      : [];
+    const openDaysSet = new Set(parsedOpenDays.length > 0 ? parsedOpenDays : [1, 2, 3, 4, 5, 6]);
 
     const scheduleMap = new Map<number, { openTime: string; closeTime: string; isClosed: boolean }>();
     for (let d = 0; d <= 6; d++) {
@@ -683,8 +688,12 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     if (Array.isArray(body.schedules)) {
       for (const sc of body.schedules) {
-        const day = sc.dayOfWeek ?? sc.day;
-        if (typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6) {
+        const rawDay = sc.dayOfWeek ?? sc.day;
+        const day =
+          rawDay === undefined || rawDay === null || String(rawDay).trim() === ''
+            ? NaN
+            : Number(rawDay);
+        if (Number.isInteger(day) && day >= 0 && day <= 6) {
           const openCandidate = sc.openTime ?? sc.open ?? '';
           const closeCandidate = sc.closeTime ?? sc.close ?? '';
           scheduleMap.set(day, {
@@ -696,7 +705,14 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       }
     }
 
-    const rawServices = Array.isArray(body.services)
+    const rawServices: Array<{
+      name?: string;
+      durationMin?: number | string;
+      duration?: number | string;
+      priceMxn?: number | string;
+      price?: number | string;
+      description?: string;
+    }> = Array.isArray(body.services)
       ? body.services
       : Array.isArray(body.sampleServices)
         ? body.sampleServices
@@ -705,12 +721,22 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
           : [];
 
     const cleanServices = rawServices
-      .map((sv) => ({
-        name: (sv.name || '').trim().slice(0, 80),
-        description: (sv.description || '').trim().slice(0, 200) || null,
-        durationMin: Math.min(240, Math.max(10, Math.round(Number(sv.durationMin) || 30))),
-        priceMxn: Math.max(0, Math.round(Number(sv.priceMxn) || 0))
-      }))
+      .map((sv) => {
+        const rawDuration = Number(sv.durationMin ?? sv.duration);
+        const rawPrice = Number(sv.priceMxn ?? sv.price);
+        return {
+          name: String(sv.name || '').trim().slice(0, 80),
+          description: String(sv.description || '').trim().slice(0, 200) || null,
+          durationMin: Math.min(
+            240,
+            Math.max(
+              10,
+              Math.round(Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 30)
+            )
+          ),
+          priceMxn: Math.max(0, Math.round(Number.isFinite(rawPrice) ? rawPrice : 0))
+        };
+      })
       .filter((sv) => sv.name.length > 0)
       .slice(0, 6);
 
@@ -751,16 +777,9 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     for (let day = 0; day <= 6; day++) {
       const sc = scheduleMap.get(day)!;
       statements.push({
-        sql: `INSERT INTO shop_schedules (id, shop_id, day_of_week, open_time, close_time, is_closed)
-              VALUES (?, ?, ?, ?, ?, ?)`,
-        params: [
-          crypto.randomUUID(),
-          shopId,
-          day,
-          sc.openTime,
-          sc.closeTime,
-          sc.isClosed ? 1 : 0
-        ]
+        sql: `INSERT INTO shop_schedules (shop_id, day_of_week, open_time, close_time, is_closed)
+              VALUES (?, ?, ?, ?, ?)`,
+        params: [shopId, Number(day), sc.openTime, sc.closeTime, sc.isClosed ? 1 : 0]
       });
     }
 
@@ -773,9 +792,9 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
           shopId,
           sv.name,
           sv.description,
-          sv.durationMin,
-          sv.priceMxn,
-          idx
+          Number(sv.durationMin),
+          Number(sv.priceMxn),
+          Number(idx)
         ]
       });
     });
