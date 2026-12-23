@@ -505,77 +505,148 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     return `KRT${suffix}`;
   }
 
-  app.post('/api/admin/claim-invites', async (c) => {
-    const authRes = await requireAdminAuth(c);
-    if (!authRes.ok) return authRes.res;
+  const BULK_SAMPLE_SERVICES_BY_CATEGORY: Record<
+    string,
+    Array<{ name: string; durationMin: number; priceMxn: number; description?: string }>
+  > = {
+    BARBERSHOP: [
+      { name: 'Corte clásico / Fade', durationMin: 30, priceMxn: 180 },
+      { name: 'Corte + Perfilado de barba', durationMin: 45, priceMxn: 260 },
+      { name: 'Afeitado / Barba con toalla caliente', durationMin: 25, priceMxn: 130 }
+    ],
+    SALON: [
+      { name: 'Corte de dama y estilizado', durationMin: 45, priceMxn: 260 },
+      { name: 'Peinado / Alaciado express', durationMin: 40, priceMxn: 280 },
+      { name: 'Retoque de color / Tinte', durationMin: 60, priceMxn: 550 }
+    ],
+    UNISEX: [
+      { name: 'Corte caballero / Fade', durationMin: 30, priceMxn: 180 },
+      { name: 'Corte dama', durationMin: 45, priceMxn: 240 },
+      { name: 'Peinado y arreglo express', durationMin: 35, priceMxn: 250 }
+    ]
+  };
 
-    const body = (await c.req.json().catch(() => ({}))) as {
-      name?: string;
-      category?: string;
-      slug?: string;
-      phoneWhatsapp?: string;
-      addressLine?: string;
-      neighborhood?: string;
-      municipality?: string;
-      description?: string;
+  interface ClaimInvitePayload {
+    name?: string;
+    category?: string;
+    slug?: string;
+    phoneWhatsapp?: string;
+    phone?: string;
+    addressLine?: string;
+    address?: string;
+    neighborhood?: string;
+    municipality?: string;
+    description?: string;
+    openTime?: string;
+    closeTime?: string;
+    openDays?: number[];
+    schedules?: Array<{
+      dayOfWeek?: number;
+      day?: number;
       openTime?: string;
       closeTime?: string;
-      openDays?: number[];
-      schedules?: Array<{
-        dayOfWeek: number;
-        openTime?: string;
-        closeTime?: string;
-        isClosed?: boolean;
-      }>;
-      services?: Array<{
-        name?: string;
-        durationMin?: number;
-        priceMxn?: number;
-        description?: string;
-      }>;
-    };
+      open?: string;
+      close?: string;
+      isClosed?: boolean;
+      closed?: boolean;
+    }>;
+    services?: Array<{
+      name?: string;
+      durationMin?: number;
+      priceMxn?: number;
+      description?: string;
+    }>;
+    sampleServices?:
+      | boolean
+      | Array<{
+          name?: string;
+          durationMin?: number;
+          priceMxn?: number;
+          description?: string;
+        }>;
+  }
 
+  type CreateClaimInviteResult =
+    | {
+        ok: true;
+        shop: {
+          id: string;
+          slug: string;
+          name: string;
+          category: string;
+          municipality: string;
+          neighborhood: string;
+          addressLine: string;
+          phoneWhatsapp: string;
+          description: string | null;
+          claimCode: string;
+          isClaimed: false;
+          permanentUrl: string;
+        };
+      }
+    | {
+        ok: false;
+        status: 400 | 409 | 500;
+        error: string;
+        slug: string;
+      };
+
+  async function createClaimInviteRecord(
+    db: Env['DB'],
+    ownerId: string,
+    body: ClaimInvitePayload
+  ): Promise<CreateClaimInviteResult> {
     const name = body.name?.trim() || '';
     const category = ['BARBERSHOP', 'SALON', 'UNISEX'].includes(body.category || '')
       ? body.category!
       : 'BARBERSHOP';
     const rawSlug = body.slug?.trim() ? slugifyInvite(body.slug) : slugifyInvite(name);
-    const phone = normalizeInvitePhone(body.phoneWhatsapp || '');
+    const phone = normalizeInvitePhone(body.phoneWhatsapp ?? body.phone ?? '');
     const municipality = body.municipality?.trim() || 'Guadalajara';
     const neighborhood = body.neighborhood?.trim() || 'Centro Histórico';
-    const addressLine = body.addressLine?.trim() || `${neighborhood}, ${municipality}, Jal.`;
+    const addressLine =
+      (body.addressLine ?? body.address ?? '').trim() || `${neighborhood}, ${municipality}, Jal.`;
     const description = body.description?.trim().slice(0, 400) || null;
 
     if (!name) {
-      return c.json({ error: 'Ingresa el nombre del negocio.' }, 400);
+      return { ok: false, status: 400, error: 'Ingresa el nombre del negocio.', slug: rawSlug };
     }
     if (!rawSlug || rawSlug.length < 3 || RESERVED_SLUGS.has(rawSlug)) {
-      return c.json(
-        { error: 'Ingresa un slug válido de al menos 3 caracteres (sin usar rutas reservadas).' },
-        400
-      );
+      return {
+        ok: false,
+        status: 400,
+        error: 'Ingresa un slug válido de al menos 3 caracteres (sin usar rutas reservadas).',
+        slug: rawSlug
+      };
     }
     if (phone.length !== 10) {
-      return c.json({ error: 'Ingresa un teléfono / WhatsApp válido a 10 dígitos.' }, 400);
+      return {
+        ok: false,
+        status: 400,
+        error: 'Ingresa un teléfono / WhatsApp válido a 10 dígitos.',
+        slug: rawSlug
+      };
     }
 
     const existingSlug = await query<{ id: string }>(
-      c.env.DB,
+      db,
       `SELECT id FROM shops WHERE slug = ? LIMIT 1`,
       [rawSlug]
     );
     if (existingSlug.rows.length > 0) {
-      return c.json(
-        { error: `El slug "/${rawSlug}" ya está en uso. Elige otro slug único.` },
-        409
-      );
+      return {
+        ok: false,
+        status: 409,
+        error: `El slug "/${rawSlug}" ya está en uso. Elige otro slug único.`,
+        slug: rawSlug
+      };
     }
 
     let claimCode = '';
     for (let attempt = 0; attempt < 25; attempt++) {
       const candidate = randomClaimCode(attempt >= 12);
       const exists = await query<{ id: string }>(
-        c.env.DB,
+        db,
         `SELECT id FROM shops WHERE UPPER(claim_code) = ? LIMIT 1`,
         [candidate]
       );
@@ -585,7 +656,12 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       }
     }
     if (!claimCode) {
-      return c.json({ error: 'No se pudo generar un código de invitación único. Reintenta.' }, 500);
+      return {
+        ok: false,
+        status: 500,
+        error: 'No se pudo generar un código de invitación único. Reintenta.',
+        slug: rawSlug
+      };
     }
 
     const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -607,27 +683,36 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     if (Array.isArray(body.schedules)) {
       for (const sc of body.schedules) {
-        if (Number.isInteger(sc.dayOfWeek) && sc.dayOfWeek >= 0 && sc.dayOfWeek <= 6) {
-          scheduleMap.set(sc.dayOfWeek, {
-            openTime: timeRe.test(sc.openTime || '') ? sc.openTime! : baseOpen,
-            closeTime: timeRe.test(sc.closeTime || '') ? sc.closeTime! : baseClose,
-            isClosed: Boolean(sc.isClosed)
+        const day = sc.dayOfWeek ?? sc.day;
+        if (typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6) {
+          const openCandidate = sc.openTime ?? sc.open ?? '';
+          const closeCandidate = sc.closeTime ?? sc.close ?? '';
+          scheduleMap.set(day, {
+            openTime: timeRe.test(openCandidate) ? openCandidate : baseOpen,
+            closeTime: timeRe.test(closeCandidate) ? closeCandidate : baseClose,
+            isClosed: Boolean(sc.isClosed ?? sc.closed)
           });
         }
       }
     }
 
-    const cleanServices = Array.isArray(body.services)
+    const rawServices = Array.isArray(body.services)
       ? body.services
-          .map((sv) => ({
-            name: (sv.name || '').trim().slice(0, 80),
-            description: (sv.description || '').trim().slice(0, 200) || null,
-            durationMin: Math.min(240, Math.max(10, Math.round(Number(sv.durationMin) || 30))),
-            priceMxn: Math.max(0, Math.round(Number(sv.priceMxn) || 0))
-          }))
-          .filter((sv) => sv.name.length > 0)
-          .slice(0, 6)
-      : [];
+      : Array.isArray(body.sampleServices)
+        ? body.sampleServices
+        : body.sampleServices === true
+          ? BULK_SAMPLE_SERVICES_BY_CATEGORY[category] || BULK_SAMPLE_SERVICES_BY_CATEGORY.BARBERSHOP
+          : [];
+
+    const cleanServices = rawServices
+      .map((sv) => ({
+        name: (sv.name || '').trim().slice(0, 80),
+        description: (sv.description || '').trim().slice(0, 200) || null,
+        durationMin: Math.min(240, Math.max(10, Math.round(Number(sv.durationMin) || 30))),
+        priceMxn: Math.max(0, Math.round(Number(sv.priceMxn) || 0))
+      }))
+      .filter((sv) => sv.name.length > 0)
+      .slice(0, 6);
 
     const shopId = crypto.randomUUID();
     const staffId = crypto.randomUUID();
@@ -644,7 +729,7 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
               VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, 1, 0, 0, ?)`,
         params: [
           shopId,
-          authRes.auth.userId,
+          ownerId,
           rawSlug,
           name,
           category,
@@ -695,28 +780,115 @@ export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
       });
     });
 
-    await batch(c.env.DB, statements);
+    await batch(db, statements);
+
+    return {
+      ok: true,
+      shop: {
+        id: shopId,
+        slug: rawSlug,
+        name,
+        category,
+        municipality,
+        neighborhood,
+        addressLine,
+        phoneWhatsapp: phone,
+        description,
+        claimCode,
+        isClaimed: false,
+        permanentUrl: `https://kortea.adgg.uk/${rawSlug}`
+      }
+    };
+  }
+
+  app.post('/api/admin/claim-invites', async (c) => {
+    const authRes = await requireAdminAuth(c);
+    if (!authRes.ok) return authRes.res;
+
+    const body = (await c.req.json().catch(() => ({}))) as ClaimInvitePayload;
+    const result = await createClaimInviteRecord(c.env.DB, authRes.auth.userId, body);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
 
     return c.json(
       {
         ok: true,
-        shop: {
-          id: shopId,
-          slug: rawSlug,
-          name,
-          category,
-          municipality,
-          neighborhood,
-          addressLine,
-          phoneWhatsapp: phone,
-          description,
-          claimCode,
-          isClaimed: false,
-          permanentUrl: `https://kortea.adgg.uk/${rawSlug}`
-        }
+        shop: result.shop
       },
       201
     );
+  });
+
+  app.post('/api/admin/claim-invites/bulk', async (c) => {
+    const authRes = await requireAdminAuth(c);
+    if (!authRes.ok) return authRes.res;
+
+    const rawBody = (await c.req.json().catch(() => null)) as
+      | { items?: ClaimInvitePayload[] }
+      | ClaimInvitePayload[]
+      | null;
+    const items = Array.isArray(rawBody)
+      ? rawBody
+      : rawBody && Array.isArray(rawBody.items)
+        ? rawBody.items
+        : null;
+
+    if (!items || items.length === 0) {
+      return c.json(
+        { error: 'Envía un arreglo válido en "items" con al menos un negocio.' },
+        400
+      );
+    }
+    if (items.length > 100) {
+      return c.json(
+        { error: 'Máximo 100 negocios por lote. Divide el archivo en lotes más pequeños.' },
+        400
+      );
+    }
+
+    const created: Array<{
+      id: string;
+      name: string;
+      slug: string;
+      url: string;
+      claimCode: string;
+    }> = [];
+    const skipped: Array<{
+      slug: string;
+      name: string;
+      reason: string;
+    }> = [];
+
+    for (const item of items) {
+      const payload = item && typeof item === 'object' ? item : {};
+      try {
+        const result = await createClaimInviteRecord(c.env.DB, authRes.auth.userId, payload);
+        if (result.ok) {
+          created.push({
+            id: result.shop.id,
+            name: result.shop.name,
+            slug: result.shop.slug,
+            url: result.shop.permanentUrl,
+            claimCode: result.shop.claimCode
+          });
+        } else {
+          skipped.push({
+            slug: result.slug || (typeof payload.slug === 'string' ? payload.slug : ''),
+            name: typeof payload.name === 'string' ? payload.name.trim() : '',
+            reason: result.error
+          });
+        }
+      } catch (err) {
+        skipped.push({
+          slug: typeof payload.slug === 'string' ? payload.slug : '',
+          name: typeof payload.name === 'string' ? payload.name.trim() : '',
+          reason: err instanceof Error ? err.message : 'Error inesperado al crear invitación.'
+        });
+      }
+    }
+
+    return c.json({ ok: true, created, skipped });
   });
 
   app.post('/api/admin/banners', async (c) => {

@@ -43,6 +43,25 @@ interface InviteCardData {
   permanentUrl: string;
 }
 
+interface BulkInviteCreatedItem {
+  id: string;
+  name: string;
+  slug: string;
+  url: string;
+  claimCode: string;
+}
+
+interface BulkInviteSkippedItem {
+  slug: string;
+  name: string;
+  reason: string;
+}
+
+interface BulkInviteResult {
+  created: BulkInviteCreatedItem[];
+  skipped: BulkInviteSkippedItem[];
+}
+
 const INVITE_DAY_OPTIONS = [
   { day: 1, label: 'Lun' },
   { day: 2, label: 'Mar' },
@@ -220,6 +239,14 @@ export function AdminPanelPage() {
   const [inviteQrDataUrl, setInviteQrDataUrl] = useState('');
   const [copiedField, setCopiedField] = useState<'link' | 'code' | 'qr' | null>(null);
 
+  // Bulk claim invite import modal state
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkJsonInput, setBulkJsonInput] = useState('');
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [bulkResult, setBulkResult] = useState<BulkInviteResult | null>(null);
+  const [bulkCopiedKey, setBulkCopiedKey] = useState<string | null>(null);
+
   const inviteNeighborhoods =
     ZMG_ZONES.find((z) => z.municipality === invMunicipality)?.neighborhoods || [];
 
@@ -358,6 +385,92 @@ export function AdminPanelPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  }
+
+  function openBulkInviteModal() {
+    setBulkJsonInput('');
+    setBulkError('');
+    setBulkResult(null);
+    setBulkCopiedKey(null);
+    setBulkModalOpen(true);
+  }
+
+  async function submitBulkInvites(e: FormEvent) {
+    e.preventDefault();
+    setBulkError('');
+    setBulkResult(null);
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(bulkJsonInput);
+    } catch {
+      setBulkError('El JSON no es válido. Revisa la sintaxis e inténtalo de nuevo.');
+      return;
+    }
+
+    const items = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
+        ? (parsed as { items: unknown[] }).items
+        : null;
+
+    if (!items || items.length === 0) {
+      setBulkError('Pega un arreglo JSON ([...]) con al menos un negocio.');
+      return;
+    }
+
+    setBulkSubmitting(true);
+    try {
+      const res = await adminApiRequest<{
+        ok: boolean;
+        created: BulkInviteCreatedItem[];
+        skipped: BulkInviteSkippedItem[];
+      }>('/api/admin/claim-invites/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ items })
+      });
+      setBulkResult({ created: res.created || [], skipped: res.skipped || [] });
+      setMsg(
+        `Lote procesado: ${res.created.length} invitación(es) creada(s)${
+          res.skipped.length > 0 ? `, ${res.skipped.length} omitida(s)` : ''
+        }.`
+      );
+      await loadOverview();
+    } catch (err) {
+      setBulkError(
+        err instanceof Error ? err.message : 'No pudimos procesar el lote de invitaciones.'
+      );
+    } finally {
+      setBulkSubmitting(false);
+    }
+  }
+
+  async function downloadBulkQrPng(slug: string, url: string) {
+    try {
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 640,
+        margin: 2,
+        color: { dark: '#0B0B0D', light: '#FFFFFF' }
+      });
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `kortea-qr-${slug}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch {
+      setBulkError('No pudimos generar el QR PNG.');
+    }
+  }
+
+  async function copyBulkText(value: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setBulkCopiedKey(key);
+      window.setTimeout(() => setBulkCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
   }
 
   async function loadOverview() {
@@ -614,6 +727,13 @@ export function AdminPanelPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-semibold transition cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" /> Crear perfil de invitación (QR)
+          </button>
+          <button
+            type="button"
+            onClick={openBulkInviteModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.12] text-[#FAFAFA] text-xs font-semibold transition cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" /> Importar lote (JSON)
           </button>
           <button
             type="button"
@@ -1678,6 +1798,174 @@ export function AdminPanelPage() {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Claim Invites JSON Import Modal */}
+      {bulkModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Importar lote (JSON)"
+        >
+          <div className="w-full max-w-2xl bg-[#141417] border border-white/[0.12] rounded-2xl p-5 sm:p-6 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#FAFAFA] flex items-center gap-2">
+                  <Upload className="w-4 h-4 text-[#FAFAFA]" />
+                  Importar lote (JSON)
+                </h2>
+                <p className="text-xs text-[#9A9AA3] mt-0.5">
+                  Pega un arreglo JSON de negocios para generar múltiples perfiles de invitación,
+                  códigos y QRs en 1 clic.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(false)}
+                aria-label="Cerrar modal de importación"
+                className="p-1.5 rounded-lg text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={submitBulkInvites} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="bulk-invites-json"
+                  className="block text-[11px] font-semibold text-[#9A9AA3] mb-1.5"
+                >
+                  Arreglo JSON de negocios
+                </label>
+                <textarea
+                  id="bulk-invites-json"
+                  value={bulkJsonInput}
+                  onChange={(e) => setBulkJsonInput(e.target.value)}
+                  rows={8}
+                  spellCheck={false}
+                  placeholder={`[\n  {\n    "name": "Barbería Chapultepec",\n    "category": "BARBERSHOP",\n    "slug": "barberia-chapultepec",\n    "phone": "3312345678",\n    "address": "Av. Chapultepec 120",\n    "neighborhood": "Chapultepec / Americana",\n    "municipality": "Guadalajara",\n    "description": "Cortes clásicos y fade",\n    "schedules": [{ "dayOfWeek": 1, "openTime": "10:00", "closeTime": "20:00", "isClosed": false }],\n    "sampleServices": true\n  }\n]`}
+                  className="w-full rounded-xl bg-[#0B0B0D] border border-white/[0.10] focus:border-white/30 px-3 py-2.5 text-xs font-mono text-[#FAFAFA] placeholder:text-[#52525B] outline-none resize-y"
+                />
+              </div>
+
+              {bulkError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-300">
+                  {bulkError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkModalOpen(false)}
+                  className="px-4 py-2 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition cursor-pointer"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="submit"
+                  disabled={bulkSubmitting || !bulkJsonInput.trim()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  {bulkSubmitting ? 'Creando invitaciones...' : 'Crear invitaciones'}
+                </button>
+              </div>
+            </form>
+
+            {bulkResult && (
+              <div className="pt-3 border-t border-white/[0.08] space-y-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {bulkResult.created.length} creado(s)
+                  </span>
+                  {bulkResult.skipped.length > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 font-semibold">
+                      {bulkResult.skipped.length} omitido(s)
+                    </span>
+                  )}
+                </div>
+
+                {bulkResult.created.length > 0 && (
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {bulkResult.created.map((item) => (
+                      <div
+                        key={item.slug}
+                        className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-xs font-bold text-[#FAFAFA] truncate">
+                            {item.name || item.slug}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            <a
+                              href={`/${item.slug}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-mono text-[#A1A1AA] hover:text-[#FAFAFA] hover:underline inline-flex items-center gap-1 truncate max-w-xs"
+                            >
+                              {item.url}
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                            </a>
+                            <span className="px-2 py-0.5 rounded-md bg-white/[0.08] font-mono font-bold tracking-wider text-[#FAFAFA]">
+                              {item.claimCode}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void copyBulkText(item.claimCode, `code-${item.slug}`)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.10] text-[11px] font-semibold text-[#FAFAFA] cursor-pointer"
+                          >
+                            {bulkCopiedKey === `code-${item.slug}` ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" /> Código
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" /> Código
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void downloadBulkQrPng(item.slug, item.url)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-[11px] font-bold cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" /> Descargar QR PNG
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {bulkResult.skipped.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-amber-200">Omitidos</div>
+                    <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
+                      {bulkResult.skipped.map((sk, idx) => (
+                        <div
+                          key={`${sk.slug || sk.name || 'item'}-${idx}`}
+                          className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 text-[11px] text-amber-200 flex items-center justify-between gap-2"
+                        >
+                          <span className="font-mono font-semibold truncate">
+                            {sk.slug ? `/${sk.slug}` : sk.name || `Elemento #${idx + 1}`}
+                          </span>
+                          <span className="text-amber-100/80 text-right">{sk.reason}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
