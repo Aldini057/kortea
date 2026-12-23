@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiRequest, setAuthToken } from '../api.js';
 import { matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
-import { isAllowedGoogleMapsUrl } from '../../shared/geo.js';
+import { extractFirstUrl, isAllowedGoogleMapsUrl } from '../../shared/geo.js';
 import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
 import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 
@@ -37,6 +37,7 @@ interface OtpResponse {
 }
 
 interface ResolvedMapsLink {
+  ok?: boolean;
   name?: string;
   address?: string;
   neighborhood?: string;
@@ -182,7 +183,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   async function resolveMapsLink(overrideUrl?: string) {
     const target = (overrideUrl ?? mapsUrl).trim();
     if (!target || mapsResolving) return;
-    if (!isAllowedGoogleMapsUrl(target)) {
+    const extractedUrl = extractFirstUrl(target);
+    if (!extractedUrl || !isAllowedGoogleMapsUrl(extractedUrl)) {
       setMapsStatus({
         type: 'warn',
         text: 'Pega un enlace válido de Google Maps (maps.app.goo.gl, goo.gl/maps o google.com/maps).'
@@ -192,7 +194,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
     setMapsResolving(true);
     setMapsStatus(null);
-    lastResolvedUrlRef.current = target;
+    lastResolvedUrlRef.current = extractedUrl;
     try {
       const res = await apiRequest<ResolvedMapsLink>('/api/public/resolve-maps-link', {
         method: 'POST',
@@ -963,7 +965,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           <input
             id="reg-maps-url"
             name="mapsUrl"
-            type="url"
+            type="text"
+            inputMode="url"
             value={mapsUrl}
             onChange={(e) => {
               setMapsUrl(e.target.value);
@@ -971,8 +974,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             }}
             onPaste={(e) => {
               const pasted = e.clipboardData.getData('text').trim();
-              if (isAllowedGoogleMapsUrl(pasted)) {
-                setMapsUrl(pasted);
+              const extracted = extractFirstUrl(pasted);
+              if (extracted && isAllowedGoogleMapsUrl(extracted)) {
+                e.preventDefault();
+                setMapsUrl(extracted);
                 void resolveMapsLink(pasted);
               }
             }}

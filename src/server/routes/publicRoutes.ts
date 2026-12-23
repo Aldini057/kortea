@@ -6,7 +6,10 @@ import { notifyShopNewAppointmentTelegram } from '../telegram.js';
 import { notifyShopPush } from '../webpush.js';
 import {
   extractCoordsFromMapsUrl,
+  extractFirstUrl,
+  extractPinCoordsFromMapsUrl,
   extractPlaceNameFromMapsUrl,
+  extractPlaceQueryFromMapsUrl,
   haversineDistanceKm,
   isAllowedGoogleMapsUrl
 } from '../../shared/geo.js';
@@ -76,11 +79,12 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.post('/api/public/resolve-maps-link', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { url?: string };
-    const rawUrl = (body.url || '').trim();
+    const cleanedUrl = extractFirstUrl(body.url);
 
-    if (!isAllowedGoogleMapsUrl(rawUrl)) {
+    if (!cleanedUrl || !isAllowedGoogleMapsUrl(cleanedUrl)) {
       return c.json(
         {
+          ok: false,
           error:
             'Pega un enlace válido de Google Maps (maps.app.goo.gl, goo.gl/maps o google.com/maps).'
         },
@@ -88,170 +92,401 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
       );
     }
 
-    let finalUrl = rawUrl;
-    let coords = extractCoordsFromMapsUrl(finalUrl);
-    let placeName = extractPlaceNameFromMapsUrl(finalUrl);
+    type Coords = { lat: number; lng: number };
+    type NominatimResponse = {
+      name?: string;
+      display_name?: string;
+      lat?: string;
+      lon?: string;
+      address?: {
+        road?: string;
+        pedestrian?: string;
+        footway?: string;
+        path?: string;
+        house_number?: string;
+        neighbourhood?: string;
+        suburb?: string;
+        quarter?: string;
+        residential?: string;
+        hamlet?: string;
+        municipality?: string;
+        city?: string;
+        town?: string;
+        county?: string;
+        city_district?: string;
+        village?: string;
+      };
+    };
+
+    let coords: Coords | null = null;
+    let hasExactPinCoords = false;
+    let placeQuery: string | null = null;
+    let placeName: string | null = null;
+    let ogAddressText: string | null = null;
+    let ogDescriptionText: string | null = null;
+    let lastMapsUrl = cleanedUrl;
+    let hitConsent = false;
+    let fetchedHtml = false;
+
+    const decodeHtmlEntities = (raw: string): string =>
+      raw
+        .replace(/&amp;/gi, '&')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;|&#x27;/gi, "'")
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&middot;|&#183;/gi, '·')
+        .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+          const code = Number.parseInt(hex, 16);
+          return Number.isFinite(code) && code > 0 && code < 0x110000
+            ? String.fromCodePoint(code)
+            : '';
+        })
+        .replace(/&#(\d+);/g, (_, dec) => {
+          const code = Number.parseInt(dec, 10);
+          return Number.isFinite(code) && code > 0 && code < 0x110000
+            ? String.fromCodePoint(code)
+            : '';
+        });
+
+    const isGenericMapsText = (text: string): boolean => {
+      const t = text.trim();
+      if (!t) return true;
+      if (/^google maps$/i.test(t)) return true;
+      if (/^(?:find local businesses|busca negocios locales|encuentra negocios locales)/i.test(t)) {
+        return true;
+      }
+      if (/^[★☆⭐\s·\d.,]+(?:\s*·\s*[^,]+)?$/.test(t)) return true;
+      return false;
+    };
+
+    const cleanBusinessName = (rawTitle: string): string | null => {
+      const base = decodeHtmlEntities(rawTitle)
+        .replace(/\s*[-–|·]\s*Google Maps.*$/i, '')
+        .split('·')[0]
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!base || isGenericMapsText(base)) return null;
+
+      let candidate = base;
+      if (candidate.includes(',')) {
+        const firstSeg = candidate.split(',')[0]?.trim() || '';
+        const looksLikeStreet =
+          /^(?:av\.?|avenida|calle|c\.|blvd\.?|boulevard|calz\.?|calzada|prol\.?|perif[eé]rico|priv\.?)\b/i.test(
+            firstSeg
+          );
+        if (firstSeg && !looksLikeStreet) {
+          candidate = firstSeg;
+        }
+      }
+
+      if (!candidate || isGenericMapsText(candidate)) return null;
+      if (/^-?\d+(?:\.\d+)?[°,\s]/.test(candidate)) return null;
+      if (/\b\d{5}\b/.test(candidate)) return null;
+      return candidate.slice(0, 100);
+    };
+
+    const isConsentHost = (urlStr: string): boolean => {
+      try {
+        const host = new URL(urlStr).hostname.toLowerCase().replace(/\.$/, '');
+        return host === 'consent.google.com' || host.endsWith('.consent.google.com');
+      } catch {
+        return false;
+      }
+    };
+
+    const inspectUrl = (candidate: string): void => {
+      if (!candidate) return;
+      const pinCoords = extractPinCoordsFromMapsUrl(candidate);
+      if (pinCoords) {
+        coords = pinCoords;
+        hasExactPinCoords = true;
+      } else if (!coords) {
+        const parsed = extractCoordsFromMapsUrl(candidate);
+        if (parsed) coords = parsed;
+      }
+
+      const q = extractPlaceQueryFromMapsUrl(candidate);
+      if (q && (!placeQuery || q.length > placeQuery.length)) {
+        placeQuery = q;
+      }
+
+      if (!placeName) {
+        const nameFromPath = extractPlaceNameFromMapsUrl(candidate);
+        const nameFromQuery = q ? cleanBusinessName(q) : null;
+        if (nameFromPath) placeName = nameFromPath;
+        else if (nameFromQuery) placeName = nameFromQuery;
+      }
+    };
+
+    const extractMetaContent = (html: string, key: string): string | null => {
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reA = new RegExp(
+        `<meta[^>]+(?:property|name|itemprop)=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+        'i'
+      );
+      const reB = new RegExp(
+        `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name|itemprop)=["']${escaped}["']`,
+        'i'
+      );
+      const match = html.match(reA) || html.match(reB);
+      return match ? decodeHtmlEntities(match[1]).trim() : null;
+    };
+
+    const extractFromMapsHtml = (html: string): void => {
+      const ogImage = extractMetaContent(html, 'og:image') || extractMetaContent(html, 'image');
+      const ogTitle = extractMetaContent(html, 'og:title') || extractMetaContent(html, 'name');
+      const ogDesc =
+        extractMetaContent(html, 'og:description') || extractMetaContent(html, 'description');
+
+      if (!coords || !hasExactPinCoords) {
+        if (ogImage && !coords) {
+          const imgCenter = ogImage.match(
+            /center=(-?\d{1,2}\.\d+)(?:%2C|,)(-?\d{1,3}\.\d+)/i
+          );
+          if (imgCenter) {
+            coords = extractCoordsFromMapsUrl(`${imgCenter[1]},${imgCenter[2]}`);
+          } else {
+            coords = extractCoordsFromMapsUrl(ogImage);
+          }
+        }
+
+        const pinHtml = html.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+        if (pinHtml) {
+          const parsedPin = extractCoordsFromMapsUrl(`${pinHtml[1]},${pinHtml[2]}`);
+          if (parsedPin) {
+            coords = parsedPin;
+            hasExactPinCoords = true;
+          }
+        } else if (!coords) {
+          const centerHtml = html.match(
+            /[?&]center=(-?\d{1,2}\.\d+)(?:%2C|,)(-?\d{1,3}\.\d+)/i
+          );
+          const atHtml = html.match(/\/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+          const found = centerHtml || atHtml;
+          if (found) {
+            coords = extractCoordsFromMapsUrl(`${found[1]},${found[2]}`);
+          }
+        }
+      }
+
+      if (ogTitle) {
+        const cleanedTitle = ogTitle.replace(/\s*[-–|·]\s*Google Maps.*$/i, '').trim();
+        if (cleanedTitle && !isGenericMapsText(cleanedTitle)) {
+          if (cleanedTitle.includes('·')) {
+            const parts = cleanedTitle
+              .split('·')
+              .map((p) => p.trim())
+              .filter(Boolean);
+            const left = parts[0] || '';
+            const right = parts.slice(1).join(', ').trim();
+            if (!placeName && left) {
+              placeName = cleanBusinessName(left);
+            }
+            if (right && !isGenericMapsText(right) && !ogAddressText) {
+              ogAddressText = right.slice(0, 200);
+            }
+          } else {
+            if (!placeName) {
+              placeName = cleanBusinessName(cleanedTitle);
+            }
+            if (!placeQuery) {
+              placeQuery = cleanedTitle.slice(0, 200);
+            }
+          }
+        }
+      }
+
+      if (ogDesc && !isGenericMapsText(ogDesc)) {
+        const stripped = ogDesc.replace(/^[★☆⭐\s\d.,]+·\s*/, '').trim();
+        if (
+          stripped &&
+          !isGenericMapsText(stripped) &&
+          (stripped.includes(',') || /\d/.test(stripped) || stripped.length > 5) &&
+          !/^(?:barber[ií]a|est[eé]tica|peluquer[ií]a|sal[oó]n|spa|negocio)$/i.test(stripped)
+        ) {
+          ogDescriptionText = stripped.slice(0, 240);
+          if (stripped.includes('·')) {
+            const dParts = stripped
+              .split('·')
+              .map((p) => p.trim())
+              .filter(Boolean);
+            const dLeft = dParts[0] || '';
+            const dRight = dParts.slice(1).join(', ').trim();
+            if (!placeName && dLeft && !isGenericMapsText(dLeft)) {
+              placeName = cleanBusinessName(dLeft);
+            }
+            if (!ogAddressText && dRight && !isGenericMapsText(dRight)) {
+              ogAddressText = dRight.slice(0, 200);
+            }
+          }
+        }
+      }
+    };
+
+    const readHtmlSnippet = async (res: Response): Promise<string> => {
+      if (!res.body) return '';
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let html = '';
+      let bytesRead = 0;
+      const maxBytes = 256 * 1024;
+      while (bytesRead < maxBytes) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytesRead += chunk.value.byteLength;
+        html += decoder.decode(chunk.value, { stream: true });
+      }
+      await reader.cancel().catch(() => {});
+      return html;
+    };
+
+    inspectUrl(cleanedUrl);
 
     let isShortLink = false;
     try {
-      const host = new URL(finalUrl).hostname.toLowerCase().replace(/\.$/, '');
+      const host = new URL(cleanedUrl).hostname.toLowerCase().replace(/\.$/, '');
       isShortLink = host === 'maps.app.goo.gl' || host === 'goo.gl';
     } catch {
       isShortLink = false;
     }
 
-    const cleanOgTitle = (rawTitle: string): string | null => {
-      const decoded = rawTitle
-        .replace(/&amp;/g, '&')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/\s*[-–|·]\s*Google Maps.*$/i, '')
-        .split('·')[0]
-        .trim();
-      if (!decoded || /^google maps$/i.test(decoded)) return null;
-      if (/^-?\d+(?:\.\d+)?[°,\s]/.test(decoded)) return null;
-      if (/\b\d{5}\b/.test(decoded)) return null;
-      return decoded.slice(0, 100);
+    const browserHeaders = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept-Language': 'es-MX,es;q=0.9',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
     };
 
     if (isShortLink || !coords) {
+      let currentUrl = cleanedUrl;
       try {
-        const res = await fetch(finalUrl, {
-          method: 'GET',
-          redirect: 'follow',
-          headers: {
-            'User-Agent': 'Kortea-GDL/1.0',
-            'Accept-Language': 'es-MX,es;q=0.9'
-          },
-          signal: AbortSignal.timeout(8000)
-        });
+        for (let hop = 0; hop < 5; hop++) {
+          if (!isAllowedGoogleMapsUrl(currentUrl) || isConsentHost(currentUrl)) break;
 
-        let candidateUrl = res.url || finalUrl;
-        try {
-          const parsedRedirect = new URL(candidateUrl);
-          if (parsedRedirect.hostname.toLowerCase() === 'consent.google.com') {
-            const cont = parsedRedirect.searchParams.get('continue');
-            if (cont && isAllowedGoogleMapsUrl(cont)) {
-              candidateUrl = cont;
-            }
+          const res = await fetch(currentUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            headers: browserHeaders,
+            signal: AbortSignal.timeout(7000)
+          });
+
+          if (res.url) {
+            inspectUrl(res.url);
           }
-        } catch {
-          // ignore malformed redirect URL
+
+          if (res.status >= 300 && res.status < 400) {
+            const loc = res.headers.get('location');
+            await res.body?.cancel().catch(() => {});
+            if (!loc) break;
+
+            inspectUrl(loc);
+            let nextUrl: string;
+            try {
+              nextUrl = new URL(loc, currentUrl).toString();
+            } catch {
+              break;
+            }
+            inspectUrl(nextUrl);
+
+            if (isConsentHost(nextUrl)) {
+              try {
+                const cont = new URL(nextUrl).searchParams.get('continue');
+                if (cont) {
+                  inspectUrl(cont);
+                  if (isAllowedGoogleMapsUrl(cont)) {
+                    lastMapsUrl = cont;
+                  }
+                }
+              } catch {
+                // ignore malformed consent URL
+              }
+              hitConsent = true;
+              break;
+            }
+
+            if (!isAllowedGoogleMapsUrl(nextUrl)) {
+              if (hop === 0 && !coords && !placeQuery) {
+                return c.json(
+                  { ok: false, error: 'El enlace redirigió fuera de Google Maps. Verifica el link.' },
+                  400
+                );
+              }
+              break;
+            }
+
+            currentUrl = nextUrl;
+            lastMapsUrl = nextUrl;
+            continue;
+          }
+
+          fetchedHtml = true;
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (
+            (!coords || (!placeName && !placeQuery)) &&
+            !isConsentHost(currentUrl) &&
+            (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) &&
+            res.body
+          ) {
+            const html = await readHtmlSnippet(res);
+            extractFromMapsHtml(html);
+          } else {
+            await res.body?.cancel().catch(() => {});
+          }
+          break;
         }
 
-        if (!isAllowedGoogleMapsUrl(candidateUrl)) {
-          await res.body?.cancel();
-          return c.json(
-            { error: 'El enlace redirigió fuera de Google Maps. Verifica el link.' },
-            400
-          );
-        }
-
-        finalUrl = candidateUrl;
-        coords = extractCoordsFromMapsUrl(finalUrl) || coords;
-        placeName = extractPlaceNameFromMapsUrl(finalUrl) || placeName;
-
-        const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (!coords && contentType.includes('text/html') && res.body) {
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let html = '';
-          let bytesRead = 0;
-          const maxBytes = 200 * 1024;
-          while (bytesRead < maxBytes) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            bytesRead += chunk.value.byteLength;
-            html += decoder.decode(chunk.value, { stream: true });
+        if (
+          !fetchedHtml &&
+          !hitConsent &&
+          !coords &&
+          isAllowedGoogleMapsUrl(currentUrl) &&
+          !isConsentHost(currentUrl)
+        ) {
+          const finalRes = await fetch(currentUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            headers: browserHeaders,
+            signal: AbortSignal.timeout(7000)
+          });
+          const contentType = (finalRes.headers.get('content-type') || '').toLowerCase();
+          if (
+            finalRes.status >= 200 &&
+            finalRes.status < 300 &&
+            (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) &&
+            finalRes.body
+          ) {
+            const html = await readHtmlSnippet(finalRes);
+            extractFromMapsHtml(html);
+          } else {
+            await finalRes.body?.cancel().catch(() => {});
           }
-          await reader.cancel().catch(() => {});
-
-          const pinHtml = html.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
-          const atHtml = html.match(/\/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
-          const centerHtml = html.match(/center=(-?\d{1,2}\.\d+)(?:%2C|,)(-?\d{1,3}\.\d+)/i);
-          const found = pinHtml || atHtml || centerHtml;
-          if (found) {
-            coords = extractCoordsFromMapsUrl(`${found[1]},${found[2]}`);
-          }
-
-          if (!placeName) {
-            const ogMatch = html.match(
-              /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
-            );
-            if (ogMatch) {
-              placeName = cleanOgTitle(ogMatch[1]);
-            }
-          }
-        } else {
-          await res.body?.cancel();
         }
       } catch {
-        // Fall through to coordinate check
+        // Fall through to geocoding / error handling
       }
     }
 
-    if (!coords) {
-      return c.json(
-        {
-          error:
-            'No encontramos coordenadas en ese link de Google Maps. Puedes llenar tu ubicación manualmente.'
-        },
-        422
-      );
-    }
-
+    const finalCoords = coords as Coords | null;
     const mapsUrl =
-      rawUrl.length <= 500 ? rawUrl : `https://www.google.com/maps?q=${coords.lat},${coords.lng}`;
+      cleanedUrl.length <= 500
+        ? cleanedUrl
+        : lastMapsUrl.length <= 500
+          ? lastMapsUrl
+          : finalCoords
+            ? `https://www.google.com/maps?q=${finalCoords.lat},${finalCoords.lng}`
+            : cleanedUrl.slice(0, 500);
 
-    try {
-      const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}&accept-language=es&addressdetails=1`;
-      const nomRes = await fetch(nomUrl, {
-        headers: {
-          'User-Agent': 'Kortea-GDL/1.0',
-          Accept: 'application/json'
-        },
-        signal: AbortSignal.timeout(8000)
-      });
+    const nominatimHeaders = {
+      'User-Agent': 'Kortea-GDL/1.0 (https://kortea.adgg.uk)',
+      Accept: 'application/json'
+    };
 
-      if (!nomRes.ok) {
-        return c.json({
-          name: placeName || '',
-          address: '',
-          neighborhood: '',
-          municipality: null,
-          lat: coords.lat,
-          lng: coords.lng,
-          mapsUrl,
-          warning:
-            'Detectamos las coordenadas del mapa, pero no pudimos autocompletar la calle. Llénala manualmente.'
-        });
-      }
-
-      const data = (await nomRes.json()) as {
-        name?: string;
-        display_name?: string;
-        address?: {
-          road?: string;
-          pedestrian?: string;
-          footway?: string;
-          path?: string;
-          house_number?: string;
-          neighbourhood?: string;
-          suburb?: string;
-          quarter?: string;
-          residential?: string;
-          hamlet?: string;
-          municipality?: string;
-          city?: string;
-          town?: string;
-          county?: string;
-          city_district?: string;
-          village?: string;
-        };
-      };
-
+    const buildLocationFromNominatim = (
+      data: NominatimResponse,
+      fallbackName: string | null,
+      fallbackContext: Array<string | null | undefined>
+    ) => {
       const addr = data.address || {};
       const streetPart = [
         addr.road || addr.pedestrian || addr.footway || addr.path,
@@ -262,9 +497,10 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         .trim();
 
       const fallbackDisplayFirst = (data.display_name || '').split(',')[0]?.trim() || '';
-      const isOnlyGeo = /^(guadalajara|zapopan|tlaquepaque|tonal[aá]|tlajomulco|el salto|jalisco|m[eé]xico)$/i.test(
-        fallbackDisplayFirst
-      );
+      const isOnlyGeo =
+        /^(guadalajara|zapopan|tlaquepaque|tonal[aá]|tlajomulco|el salto|jalisco|m[eé]xico)$/i.test(
+          fallbackDisplayFirst
+        );
       const address = streetPart || (!isOnlyGeo ? fallbackDisplayFirst : '');
 
       const neighborhood = (
@@ -283,42 +519,158 @@ export function registerPublicRoutes(app: Hono<{ Bindings: Env }>): void {
         addr.county,
         addr.city_district,
         addr.village,
-        data.display_name
+        data.display_name,
+        ...fallbackContext
       ]);
 
       const name =
-        placeName ||
+        fallbackName ||
         (data.name && data.name !== addr.road && !/^\d+$/.test(data.name.trim())
           ? data.name.trim().slice(0, 100)
           : '');
 
-      const warning = !municipality
-        ? 'Ubicación detectada fuera de la ZMG. Verifica el municipio y la colonia manualmente.'
-        : undefined;
+      return { name, address, neighborhood, municipality };
+    };
 
-      return c.json({
-        name,
-        address,
-        neighborhood,
-        municipality,
-        lat: coords.lat,
-        lng: coords.lng,
-        mapsUrl,
-        ...(warning ? { warning } : {})
-      });
-    } catch {
-      return c.json({
-        name: placeName || '',
-        address: '',
-        neighborhood: '',
-        municipality: null,
-        lat: coords.lat,
-        lng: coords.lng,
-        mapsUrl,
-        warning:
-          'Detectamos las coordenadas del mapa, pero no pudimos autocompletar la calle. Llénala manualmente.'
-      });
+    if (finalCoords) {
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${finalCoords.lat}&lon=${finalCoords.lng}&accept-language=es&addressdetails=1`;
+        const nomRes = await fetch(nomUrl, {
+          headers: nominatimHeaders,
+          signal: AbortSignal.timeout(8000)
+        });
+
+        if (!nomRes.ok) {
+          return c.json({
+            ok: true,
+            name: placeName || '',
+            address: '',
+            neighborhood: '',
+            municipality: mapToZmgMunicipality([ogAddressText, ogDescriptionText, placeQuery]),
+            lat: finalCoords.lat,
+            lng: finalCoords.lng,
+            mapsUrl,
+            warning:
+              'Detectamos las coordenadas del mapa, pero no pudimos autocompletar la calle. Llénala manualmente.'
+          });
+        }
+
+        const data = (await nomRes.json()) as NominatimResponse;
+        const { name, address, neighborhood, municipality } = buildLocationFromNominatim(
+          data,
+          placeName,
+          [ogAddressText, ogDescriptionText, placeQuery]
+        );
+
+        const warning = !municipality
+          ? 'Ubicación detectada fuera de la ZMG. Verifica el municipio y la colonia manualmente.'
+          : undefined;
+
+        return c.json({
+          ok: true,
+          name,
+          address,
+          neighborhood,
+          municipality,
+          lat: finalCoords.lat,
+          lng: finalCoords.lng,
+          mapsUrl,
+          ...(warning ? { warning } : {})
+        });
+      } catch {
+        return c.json({
+          ok: true,
+          name: placeName || '',
+          address: '',
+          neighborhood: '',
+          municipality: mapToZmgMunicipality([ogAddressText, ogDescriptionText, placeQuery]),
+          lat: finalCoords.lat,
+          lng: finalCoords.lng,
+          mapsUrl,
+          warning:
+            'Detectamos las coordenadas del mapa, pero no pudimos autocompletar la calle. Llénala manualmente.'
+        });
+      }
     }
+
+    // Forward-geocoding fallback when no lat/lng could be extracted from redirects/HTML
+    const rawCandidates = [ogAddressText, placeQuery, ogDescriptionText, placeName]
+      .map((s) => (s || '').replace(/\s+/g, ' ').trim())
+      .filter((s) => s.length >= 3 && !isGenericMapsText(s));
+
+    const searchQueries: string[] = [];
+    const seen = new Set<string>();
+    const addCandidate = (q: string) => {
+      const norm = q.toLowerCase();
+      if (!q || seen.has(norm) || searchQueries.length >= 2) return;
+      seen.add(norm);
+      searchQueries.push(q);
+    };
+
+    if (rawCandidates.length > 0) {
+      const first = rawCandidates[0];
+      addCandidate(first);
+      if (first.includes(',')) {
+        const stripped = first.split(',').slice(1).join(', ').trim();
+        if (stripped.length >= 5) {
+          addCandidate(stripped);
+        }
+      }
+      for (const next of rawCandidates.slice(1)) {
+        addCandidate(next);
+      }
+    }
+
+    for (const q of searchQueries) {
+      try {
+        const searchUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&countrycodes=mx&limit=1&addressdetails=1&accept-language=es`;
+        const searchRes = await fetch(searchUrl, {
+          headers: nominatimHeaders,
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!searchRes.ok) continue;
+
+        const results = (await searchRes.json()) as NominatimResponse[];
+        const hit = Array.isArray(results) ? results[0] : undefined;
+        if (!hit || !hit.lat || !hit.lon) continue;
+
+        const lat = Number(Number(hit.lat).toFixed(6));
+        const lng = Number(Number(hit.lon).toFixed(6));
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
+
+        const { name, address, neighborhood, municipality } = buildLocationFromNominatim(
+          hit,
+          placeName,
+          [ogAddressText, ogDescriptionText, placeQuery, q]
+        );
+        const warning = !municipality
+          ? 'Ubicación detectada fuera de la ZMG. Verifica el municipio y la colonia manualmente.'
+          : undefined;
+
+        return c.json({
+          ok: true,
+          name,
+          address,
+          neighborhood,
+          municipality,
+          lat,
+          lng,
+          mapsUrl,
+          ...(warning ? { warning } : {})
+        });
+      } catch {
+        // try next fallback query
+      }
+    }
+
+    return c.json(
+      {
+        ok: false,
+        error:
+          'No pudimos obtener la ubicación desde ese enlace de Google Maps. Intenta copiar el link directamente o llena tu dirección manualmente.'
+      },
+      422
+    );
   });
 
   app.get('/api/public/banners/:id/click', async (c) => {

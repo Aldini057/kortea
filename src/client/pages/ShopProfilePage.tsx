@@ -94,17 +94,17 @@ interface PromotionItem {
 const KORTEA_PROMO_SLIDES = [
   {
     id: 'pro',
-    badge: 'KORTEA PRO • $150 MXN/MES',
-    title: 'Kortea Pro ($150 MXN/mes)',
-    body: 'Sillas ilimitadas, tienda de productos, combos automáticos, galería sin anuncios y corte de caja por barbero.',
+    badge: 'KORTEA PRO · $150 MXN/MES',
+    title: 'Kortea Pro · $150/mes',
+    body: 'Sillas ilimitadas, tienda, combos automáticos, galería sin anuncios y caja por barbero.',
     cta: 'Activar Kortea Pro',
     icon: 'pro' as const
   },
   {
     id: 'whatsapp',
-    badge: 'BOT DE WHATSAPP KORTEA • 24/7',
+    badge: 'BOT DE WHATSAPP KORTEA · 24/7',
     title: 'Bot de WhatsApp Kortea',
-    body: "Atiende y agenda citas 24/7 directo en WhatsApp conectado en vivo a tu disponibilidad real — deja de contestar '¿a qué hora tienes?' todo el día.",
+    body: 'Citas 24/7 directo en WhatsApp conectado a tu agenda real — deja de contestar mensajes todo el día.',
     cta: 'Quiero el Bot',
     icon: 'whatsapp' as const
   }
@@ -256,17 +256,21 @@ export function ShopProfilePage() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [promotions, setPromotions] = useState<PromotionItem[]>([]);
   const [promoSlideIdx, setPromoSlideIdx] = useState(0);
+  const [promoTimerReset, setPromoTimerReset] = useState(0);
   const [staff, setStaff] = useState<StaffItem[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [todayGdl, setTodayGdl] = useState('');
 
+  const effectivePlanTier = (shop?.planTier || 'FREE').trim().toUpperCase();
+  const showKorteaPromoBanner = Boolean(shop) && effectivePlanTier !== 'PRO';
+
   useEffect(() => {
-    if (!shop || shop.planTier === 'PRO') return;
+    if (!showKorteaPromoBanner) return;
     const timer = window.setInterval(() => {
       setPromoSlideIdx((prev) => (prev + 1) % KORTEA_PROMO_SLIDES.length);
-    }, 8000);
+    }, 7500);
     return () => window.clearInterval(timer);
-  }, [shop?.planTier, promoSlideIdx]);
+  }, [showKorteaPromoBanner, promoTimerReset]);
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedPromoId, setSelectedPromoId] = useState('');
@@ -537,6 +541,7 @@ export function ShopProfilePage() {
     autoAdvancePendingRef.current = true;
     prefetchedSlotsRef.current = null;
     setSelectedPromoId('');
+    setPromoSlideIdx(0);
     setProductCart({});
     setComboAutoProducts(new Set());
     apiRequest<{
@@ -1267,17 +1272,24 @@ export function ShopProfilePage() {
       )}
 
       {/* Rotating Kortea Promo Banner on FREE / BASIC shops */}
-      {shop.planTier !== 'PRO' &&
+      {showKorteaPromoBanner &&
         (() => {
-          const slide = KORTEA_PROMO_SLIDES[promoSlideIdx % KORTEA_PROMO_SLIDES.length];
+          const activeIdx = promoSlideIdx % KORTEA_PROMO_SLIDES.length;
+          const slide = KORTEA_PROMO_SLIDES[activeIdx];
           return (
             <div
               role="region"
               aria-label="Beneficios de Kortea para barberías"
-              onClick={() => setPromoSlideIdx((prev) => (prev + 1) % KORTEA_PROMO_SLIDES.length)}
+              onClick={() => {
+                setPromoSlideIdx((prev) => (prev + 1) % KORTEA_PROMO_SLIDES.length);
+                setPromoTimerReset((n) => n + 1);
+              }}
               className="rounded-2xl bg-[#141417] border border-white/[0.08] hover:border-white/20 p-4 sm:p-5 transition cursor-pointer select-none space-y-3"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+              <div
+                key={slide.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+              >
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.08] text-[#FAFAFA] flex items-center justify-center shrink-0">
                     {slide.icon === 'pro' ? (
@@ -1304,30 +1316,40 @@ export function ShopProfilePage() {
                   {slide.cta} →
                 </Link>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06]">
                 <span className="text-[10px] text-neutral-500">
                   ¿Tienes barbería? Haz clic para ver más
                 </span>
-                <div className="flex items-center gap-1.5" role="tablist" aria-label="Mensajes de Kortea">
-                  {KORTEA_PROMO_SLIDES.map((item, idx) => {
-                    const active = idx === promoSlideIdx % KORTEA_PROMO_SLIDES.length;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        aria-label={`Ver mensaje ${idx + 1}: ${item.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPromoSlideIdx(idx);
-                        }}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          active ? 'w-4 bg-white' : 'w-1.5 bg-white/25 hover:bg-white/50'
-                        }`}
-                      />
-                    );
-                  })}
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-neutral-500 tabular-nums">
+                    {activeIdx + 1}/{KORTEA_PROMO_SLIDES.length}
+                  </span>
+                  <div className="flex items-center" role="tablist" aria-label="Mensajes de Kortea">
+                    {KORTEA_PROMO_SLIDES.map((item, idx) => {
+                      const active = idx === activeIdx;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          aria-label={`Ver mensaje ${idx + 1}: ${item.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPromoSlideIdx(idx);
+                            setPromoTimerReset((n) => n + 1);
+                          }}
+                          className="p-1.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/50 rounded-full"
+                        >
+                          <span
+                            className={`block h-1.5 rounded-full transition-all ${
+                              active ? 'w-5 bg-white' : 'w-1.5 bg-white/30 hover:bg-white/60'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>

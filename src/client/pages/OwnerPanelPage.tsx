@@ -54,7 +54,7 @@ import {
   subscribeBrowserToPush,
   unsubscribeBrowserFromPush
 } from '../pwa.js';
-import { extractCoordsFromMapsUrl, isAllowedGoogleMapsUrl } from '../../shared/geo.js';
+import { extractCoordsFromMapsUrl, extractFirstUrl, isAllowedGoogleMapsUrl } from '../../shared/geo.js';
 import { DAY_NAMES_ES, matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { DeleteShopModal } from '../../components/DeleteShopModal.js';
@@ -1612,7 +1612,8 @@ export function OwnerPanelPage() {
   async function resolveProfileMapsLink(overrideUrl?: string) {
     const target = (overrideUrl ?? profMapsUrl).trim();
     if (!target || mapsResolving) return;
-    if (!isAllowedGoogleMapsUrl(target)) {
+    const extractedUrl = extractFirstUrl(target);
+    if (!extractedUrl || !isAllowedGoogleMapsUrl(extractedUrl)) {
       setMapsStatus({
         type: 'warn',
         text: 'Pega un enlace válido de Google Maps (maps.app.goo.gl, goo.gl/maps o google.com/maps).'
@@ -1624,6 +1625,7 @@ export function OwnerPanelPage() {
     setMapsStatus(null);
     try {
       const res = await apiRequest<{
+        ok?: boolean;
         name?: string;
         address?: string;
         neighborhood?: string;
@@ -5739,13 +5741,16 @@ export function OwnerPanelPage() {
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   value={profMapsUrl}
                   onChange={(e) => handleMapsUrlChange(e.target.value)}
                   onPaste={(e) => {
                     const pasted = e.clipboardData.getData('text').trim();
-                    if (isAllowedGoogleMapsUrl(pasted)) {
-                      setProfMapsUrl(pasted);
+                    const extracted = extractFirstUrl(pasted);
+                    if (extracted && isAllowedGoogleMapsUrl(extracted)) {
+                      e.preventDefault();
+                      setProfMapsUrl(extracted);
                       void resolveProfileMapsLink(pasted);
                     }
                   }}

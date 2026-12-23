@@ -31,9 +31,20 @@ const MAPS_PATH_REQUIRED_HOSTS = new Set([
   'goo.gl',
   'google.com',
   'www.google.com',
+  'm.google.com',
   'google.com.mx',
-  'www.google.com.mx'
+  'www.google.com.mx',
+  'm.google.com.mx'
 ]);
+
+export function extractFirstUrl(raw?: string | null): string | null {
+  const input = (raw || '').trim();
+  if (!input) return null;
+  const match = input.match(/https?:\/\/\S+/i);
+  if (!match) return null;
+  const cleaned = match[0].replace(/[),.;"'<>]+$/g, '');
+  return cleaned || null;
+}
 
 export function isAllowedGoogleMapsUrl(raw?: string | null): boolean {
   const trimmed = (raw || '').trim();
@@ -53,16 +64,22 @@ export function isAllowedGoogleMapsUrl(raw?: string | null): boolean {
   return false;
 }
 
-function extractCoordsFromString(input: string): GeoCoords | null {
-  // 1. Exact Google Maps place pin (!3dLAT!4dLNG)
+function extractPinCoordsFromString(input: string): GeoCoords | null {
+  // Exact Google Maps place pin (!3dLAT!4dLNG)
   const pinMatch = input.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
   if (pinMatch) {
-    const coords = normalizeCoords(pinMatch[1], pinMatch[2]);
-    if (coords) return coords;
+    return normalizeCoords(pinMatch[1], pinMatch[2]);
   }
+  return null;
+}
+
+function extractCoordsFromString(input: string): GeoCoords | null {
+  // 1. Exact Google Maps place pin (!3dLAT!4dLNG)
+  const pinCoords = extractPinCoordsFromString(input);
+  if (pinCoords) return pinCoords;
 
   // 2. Google Maps viewport coordinates (/@LAT,LNG)
-  const atMatch = input.match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/);
+  const atMatch = input.match(/@(-?\d{1,2}\.\d+),(?:\s|\+)*(-?\d{1,3}\.\d+)/);
   if (atMatch) {
     const coords = normalizeCoords(atMatch[1], atMatch[2]);
     if (coords) return coords;
@@ -70,7 +87,7 @@ function extractCoordsFromString(input: string): GeoCoords | null {
 
   // 3. Query string coords (?q=LAT,LNG, ?query=LAT%2CLNG, ?ll=LAT,LNG, ?center=..., ?destination=...)
   const qMatch = input.match(
-    /[?&](?:q|query|ll|center|destination|sll)=(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i
+    /[?&](?:q|query|ll|center|destination|sll)=(-?\d{1,2}\.\d+)(?:,|%2C)(?:\s|\+)*(-?\d{1,3}\.\d+)/i
   );
   if (qMatch) {
     const coords = normalizeCoords(qMatch[1], qMatch[2]);
@@ -78,10 +95,32 @@ function extractCoordsFromString(input: string): GeoCoords | null {
   }
 
   // 4. Raw "LAT, LNG" or /place/LAT,LNG path segment
-  const rawMatch = input.match(/(?:^|\/|\s)(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})(?:$|\/|\?|\s)/);
+  const rawMatch = input.match(/(?:^|\/|\s)(-?\d{1,2}\.\d{3,}),(?:\s|\+)*(-?\d{1,3}\.\d{3,})(?:$|\/|\?|\s)/);
   if (rawMatch) {
     const coords = normalizeCoords(rawMatch[1], rawMatch[2]);
     if (coords) return coords;
+  }
+
+  return null;
+}
+
+export function extractPinCoordsFromMapsUrl(raw?: string | null): GeoCoords | null {
+  const input = (raw || '').trim();
+  if (!input) return null;
+
+  const direct = extractPinCoordsFromString(input);
+  if (direct) return direct;
+
+  try {
+    const decoded = decodeURIComponent(input);
+    if (decoded !== input) {
+      return extractPinCoordsFromString(decoded);
+    }
+  } catch {
+    const normalized = input.replace(/%21/gi, '!');
+    if (normalized !== input) {
+      return extractPinCoordsFromString(normalized);
+    }
   }
 
   return null;
@@ -111,6 +150,29 @@ export function extractCoordsFromMapsUrl(raw?: string | null): GeoCoords | null 
   }
 
   return null;
+}
+
+export function extractPlaceQueryFromMapsUrl(raw?: string | null): string | null {
+  const input = (raw || '').trim();
+  if (!input) return null;
+
+  const placeMatch = input.match(/\/place\/([^/?#]+)/i);
+  const queryMatch = input.match(/[?&](?:q|query)=([^&#]+)/i);
+  const rawSegment = placeMatch ? placeMatch[1] : queryMatch ? queryMatch[1] : null;
+  if (!rawSegment) return null;
+
+  let text = rawSegment.replace(/\+/g, ' ');
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    // keep raw with + replaced
+  }
+  text = text.replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  if (/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/.test(text)) return null;
+  if (/^-?\d+(?:\.\d+)?°/.test(text)) return null;
+  if (/^(?:place_id|cid|ftid):/i.test(text)) return null;
+  return text.slice(0, 200);
 }
 
 export function extractPlaceNameFromMapsUrl(raw?: string | null): string | null {
