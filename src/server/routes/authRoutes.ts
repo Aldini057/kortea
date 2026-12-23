@@ -549,6 +549,101 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     });
   });
 
+  app.post('/api/auth/client/send-code', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      email?: string;
+      purpose?: string;
+    };
+
+    const purposeRaw = (body.purpose || 'reset_client_password').trim();
+    if (purposeRaw !== 'reset_client_password') {
+      return c.json({ error: 'Propósito de verificación inválido.' }, 400);
+    }
+
+    const email = (body.email || '').trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      return c.json({ error: 'Ingresa un correo electrónico válido.' }, 400);
+    }
+
+    const clientGenericMessage =
+      'Si el correo está registrado en una cuenta de cliente, recibirás un código de 6 dígitos en unos momentos.';
+
+    const clientRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM users WHERE LOWER(email) = ? AND role = 'CLIENT' LIMIT 1`,
+      [email]
+    );
+    if (clientRes.rows.length === 0) {
+      return c.json({
+        ok: true,
+        message: clientGenericMessage,
+        cooldownSeconds: 60
+      });
+    }
+
+    const issued = await issueOwnerOtpCode(c, email, 'reset_client_password');
+    if (!issued.ok) return issued.res;
+
+    return c.json({
+      ok: true,
+      message: clientGenericMessage,
+      cooldownSeconds: issued.cooldownSeconds
+    });
+  });
+
+  app.post('/api/auth/client/reset-password', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      email?: string;
+      code?: string;
+      newPassword?: string;
+    };
+
+    const email = (body.email || '').trim().toLowerCase();
+    const code = (body.code || '').trim();
+    const newPassword = body.newPassword || '';
+
+    if (!isValidEmail(email)) {
+      return c.json({ error: 'Ingresa un correo electrónico válido.' }, 400);
+    }
+    if (!SIX_DIGIT_REGEX.test(code)) {
+      return c.json({ error: 'Ingresa el código numérico de 6 dígitos.' }, 400);
+    }
+    if (!isStrongPassword(newPassword)) {
+      return c.json({ error: PASSWORD_POLICY_ERROR }, 400);
+    }
+
+    const clientRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM users WHERE LOWER(email) = ? AND role = 'CLIENT' LIMIT 1`,
+      [email]
+    );
+    const client = clientRes.rows[0];
+    if (!client) {
+      return c.json({ error: 'Código inválido o expirado. Solicita un nuevo código.' }, 400);
+    }
+
+    const verification = await verifyOwnerOtp(c.env.DB, {
+      email,
+      purpose: 'reset_client_password',
+      code
+    });
+    if (!verification.ok) {
+      return c.json({ error: verification.error }, verification.status);
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    await query(
+      c.env.DB,
+      `UPDATE users SET password_hash = ? WHERE id = ? AND role = 'CLIENT'`,
+      [passwordHash, client.id]
+    );
+
+    return c.json({
+      ok: true,
+      message: 'Tu contraseña se actualizó correctamente. Ya puedes iniciar sesión.'
+    });
+  });
+
   app.post('/api/auth/register', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       fullName?: string;

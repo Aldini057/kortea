@@ -297,7 +297,7 @@ function AppHeader({
                 aria-current={isBusinessAuthActive ? 'page' : undefined}
                 className="inline-flex items-center justify-center whitespace-nowrap px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-semibold tracking-tight transition shrink-0"
               >
-                Soy barbería
+                Soy negocio
               </Link>
             </>
           )}

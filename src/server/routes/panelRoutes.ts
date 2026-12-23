@@ -869,7 +869,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
     const [svcRes, schedRes] = await Promise.all([
       query<{ count: number }>(
         c.env.DB,
-        `SELECT COUNT(*) AS count FROM services WHERE shop_id = ? AND is_active = 1`,
+        `SELECT COUNT(*) AS count FROM services WHERE shop_id = ? AND is_active = 1 AND price_mxn > 0`,
         [auth.shopId]
       ),
       query<{ count: number }>(
@@ -881,7 +881,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
 
     if (Number(svcRes.rows[0]?.count || 0) < 1) {
       return c.json(
-        { error: 'Agrega al menos 1 servicio activo antes de publicar tu negocio.' },
+        { error: 'Agrega al menos 1 servicio activo con precio mayor a $0 antes de publicar tu negocio.' },
         400
       );
     }

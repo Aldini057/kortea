@@ -878,11 +878,17 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-[#9A9AA3] mb-1.5">
+            <label
+              htmlFor="owner-login-identifier"
+              className="block text-xs font-medium text-[#9A9AA3] mb-1.5"
+            >
               Correo o Celular (10 dígitos)
             </label>
             <input
+              id="owner-login-identifier"
+              name="identifier"
               type="text"
+              autoComplete="email"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
@@ -893,7 +899,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="text-xs font-medium text-[#9A9AA3]">Contraseña</label>
+              <label
+                htmlFor="owner-login-password"
+                className="text-xs font-medium text-[#9A9AA3]"
+              >
+                Contraseña
+              </label>
               <button
                 type="button"
                 onClick={() => {
@@ -910,7 +921,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             </div>
             <div className="relative">
               <input
+                id="owner-login-password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -1537,7 +1551,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                 void resolveMapsLink(pasted);
               }
             }}
-            placeholder="https://maps.app.goo.gl/... o google.com/maps/..."
+            placeholder="Pega el link de tu negocio (maps.app.goo.gl/...)"
             className={`${INPUT_CLASS} bg-[#141417] flex-1 min-w-0`}
           />
           <button

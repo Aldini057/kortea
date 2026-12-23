@@ -185,7 +185,11 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
             aria-hidden="true"
             className="w-full h-full bg-gradient-to-br from-[#1C1C21] via-[#141417] to-[#0B0B0D] group-hover:scale-105 transition duration-500 ease-out motion-reduce:transform-none motion-reduce:transition-none flex items-center justify-center"
           >
-            <span className="font-display font-extrabold text-5xl tracking-tighter text-white/[0.06] select-none">
+            <span
+              className={`font-display font-extrabold text-5xl tracking-tighter select-none ${
+                shop.logoUrl ? 'text-white/[0.06]' : 'text-white/15'
+              }`}
+            >
               {getShopInitials(shop.name)}
             </span>
           </div>
@@ -203,20 +207,22 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
           </span>
         )}
 
-        <div className="absolute bottom-3 left-3 w-12 h-12 rounded-xl bg-[#0B0B0D]/90 border border-white/15 shadow-lg overflow-hidden flex items-center justify-center backdrop-blur-sm">
-          {shop.logoUrl ? (
-            <img
-              src={shop.logoUrl}
-              alt={`Logo de ${shop.name}`}
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <span className="font-display font-extrabold text-sm tracking-tight text-[#FAFAFA]">
-              {getShopInitials(shop.name)}
-            </span>
-          )}
-        </div>
+        {(shop.logoUrl || photos.length > 0) && (
+          <div className="absolute bottom-3 left-3 w-12 h-12 rounded-xl bg-[#0B0B0D]/90 border border-white/15 shadow-lg overflow-hidden flex items-center justify-center backdrop-blur-sm">
+            {shop.logoUrl ? (
+              <img
+                src={shop.logoUrl}
+                alt={`Logo de ${shop.name}`}
+                loading="lazy"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="font-display font-extrabold text-sm tracking-tight text-[#FAFAFA]">
+                {getShopInitials(shop.name)}
+              </span>
+            )}
+          </div>
+        )}
 
         {photos.length > 1 && (
           <div
@@ -509,11 +515,16 @@ export function HomeSearchPage() {
           <div className="rounded-2xl bg-[#141417] border border-white/[0.08] p-5 sm:p-6 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2">
+                <label
+                  htmlFor="filter-municipality"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2"
+                >
                   Municipio
                 </label>
                 <div className="relative">
                   <select
+                    id="filter-municipality"
+                    name="municipality"
                     value={municipality}
                     onChange={(e) => {
                       setMunicipality(e.target.value);
@@ -536,11 +547,16 @@ export function HomeSearchPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2">
+                <label
+                  htmlFor="filter-neighborhood"
+                  className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A9AA3] mb-2"
+                >
                   Colonia
                 </label>
                 <div className="relative">
                   <select
+                    id="filter-neighborhood"
+                    name="neighborhood"
                     value={neighborhood}
                     onChange={(e) => setNeighborhood(e.target.value)}
                     className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-sm text-[#FAFAFA] focus:outline-none focus:border-white/25 transition appearance-none cursor-pointer"
@@ -780,12 +796,12 @@ export function HomeSearchPage() {
                   ? `No encontramos negocios para '${trimmedQuery}' — intenta con otro nombre o colonia`
                   : isCombinedSearch
                     ? `No encontramos negocios para '${trimmedQuery}' con esos filtros`
-                    : 'No encontramos locales con esos filtros';
+                    : 'No encontramos negocios con estos filtros.';
                 const emptySubtitle = isTextOnlySearch
                   ? 'Revisa la ortografía o explora todos los locales disponibles en la ZMG.'
                   : isCombinedSearch
                     ? 'Prueba quitando algunos filtros o buscando otro nombre o colonia.'
-                    : 'Prueba cambiando la colonia o quitando el filtro de lugares hoy.';
+                    : 'Prueba limpiando los filtros o cambiando de colonia.';
                 const emptyActionLabel = isTextOnlySearch
                   ? 'Limpiar búsqueda'
                   : isCombinedSearch

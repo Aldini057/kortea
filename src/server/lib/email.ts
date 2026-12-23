@@ -1,6 +1,10 @@
 import type { Env } from '../db.js';
 
-export type OwnerOtpPurpose = 'register' | 'reset_password' | 'delete_shop';
+export type OwnerOtpPurpose =
+  | 'register'
+  | 'reset_password'
+  | 'delete_shop'
+  | 'reset_client_password';
 
 export type SendEmailResult =
   | { ok: true; id: string | null }
@@ -47,6 +51,13 @@ function buildOtpEmailContent(purpose: OwnerOtpPurpose, code: string): {
     heading = 'Restablece tu contraseña';
     intro =
       'Recibimos una solicitud para cambiar la contraseña de tu cuenta de negocio en Kortea. Usa este código de 6 dígitos:';
+    footerNote =
+      'Si no solicitaste restablecer tu contraseña, ignora este mensaje; tu cuenta seguirá protegida.';
+  } else if (purpose === 'reset_client_password') {
+    subject = 'Recupera tu contraseña en Kortea';
+    heading = 'Restablece tu contraseña';
+    intro =
+      'Recibimos una solicitud para cambiar la contraseña de tu cuenta de cliente en Kortea. Usa este código de 6 dígitos:';
     footerNote =
       'Si no solicitaste restablecer tu contraseña, ignora este mensaje; tu cuenta seguirá protegida.';
   } else {
