@@ -720,7 +720,7 @@ export function AdminPanelPage() {
                 required
                 value={banSponsor}
                 onChange={(e) => setBanSponsor(e.target.value)}
-                placeholder="Patrocinador (ej. Barber Supply)"
+                placeholder="Nombre del patrocinador"
                 className="px-3 py-2 rounded-xl bg-[#1C1C21] border border-white/[0.10] text-xs text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none focus:border-white/30"
               />
               <input

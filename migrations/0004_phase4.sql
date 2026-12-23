@@ -211,32 +211,3 @@ INSERT OR IGNORE INTO promotions (
     '2027-12-31',
     1
   );
-
--- Seed 2 Local Guadalajara Sponsored Banners (Shown ONLY on FREE accounts)
-INSERT OR IGNORE INTO ad_banners (
-  id, placement, sponsor_name, headline, subtext, cta_label, image_url, target_url, municipality_filter, is_active
-) VALUES
-  (
-    '99999999-9999-4999-8999-999999999901',
-    'OWNER_FREE_DASHBOARD',
-    'Distribuidora Tapatía Barber Supply',
-    'Surte navajas, ceras y capas con envío mismo día en ZMG',
-    '10% de descuento por mayoreo en tu primer pedido desde Guadalajara Centro.',
-    'Cotizar por WhatsApp',
-    NULL,
-    'https://wa.me/5213314001122?text=Hola%20vi%20el%20anuncio%20en%20Kortea%20GDL%20para%20insumos',
-    NULL,
-    1
-  ),
-  (
-    '99999999-9999-4999-8999-999999999902',
-    'PUBLIC_FREE_SHOP',
-    'Academia Jalisco Barber & Styling',
-    'Cuidado capilar profesional y kits de regalo en Providencia',
-    'Pregunta por kits de styling y tratamientos recomendados en Guadalajara.',
-    'Ver catálogo',
-    NULL,
-    'https://wa.me/5213319882233?text=Hola%20vi%20el%20banner%20en%20Kortea%20GDL',
-    NULL,
-    1
-  );

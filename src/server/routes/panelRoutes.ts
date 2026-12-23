@@ -281,60 +281,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       }
     }
 
-    // Sponsored banner ONLY on FREE tier
-    let adBanner: {
-      id: string;
-      sponsorName: string;
-      headline: string;
-      subtext: string | null;
-      ctaLabel: string;
-      imageUrl: string | null;
-      clickUrl: string;
-    } | null = null;
-
-    if (planInfo.capabilities.showAds) {
-      const bannerRes = await query<{
-        id: string;
-        sponsor_name: string;
-        headline: string;
-        subtext: string | null;
-        cta_label: string;
-        image_url: string | null;
-      }>(
-        c.env.DB,
-        `SELECT id, sponsor_name, headline, subtext, cta_label, image_url
-         FROM ad_banners
-         WHERE placement = 'OWNER_FREE_DASHBOARD'
-           AND is_active = 1
-           AND (active_until IS NULL OR active_until >= ?)
-           AND (municipality_filter IS NULL OR municipality_filter = ?)
-         ORDER BY CASE WHEN municipality_filter = ? THEN 0 ELSE 1 END, impressions_count ASC
-         LIMIT 1`,
-        [nowGdl.date, shop.municipality, shop.municipality]
-      );
-      const b = bannerRes.rows[0];
-      if (b) {
-        adBanner = {
-          id: b.id,
-          sponsorName: b.sponsor_name,
-          headline: b.headline,
-          subtext: b.subtext,
-          ctaLabel: b.cta_label,
-          imageUrl: b.image_url,
-          clickUrl: `/api/public/banners/${b.id}/click`
-        };
-        const impPromise = query(
-          c.env.DB,
-          `UPDATE ad_banners SET impressions_count = impressions_count + 1 WHERE id = ?`,
-          [b.id]
-        );
-        try {
-          c.executionCtx.waitUntil(impPromise);
-        } catch {
-          void impPromise;
-        }
-      }
-    }
+    const adBanner = null;
 
     const qrRow = qrRes.rows[0] || null;
     const reqUrl = new URL(c.req.url);

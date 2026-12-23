@@ -19,7 +19,6 @@ import {
   Loader2,
   Lock,
   MapPin,
-  Megaphone,
   MessageCircle,
   Minus,
   Pencil,
@@ -58,6 +57,7 @@ import { extractCoordsFromMapsUrl, extractFirstUrl, isAllowedGoogleMapsUrl } fro
 import { DAY_NAMES_ES, matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { DeleteShopModal } from '../../components/DeleteShopModal.js';
+import { KorteaPromoBanner } from '../../components/KorteaPromoBanner.js';
 
 function getShopInitials(name: string): string {
   const words = name
@@ -120,16 +120,6 @@ interface ApptRow {
   isPhoneBlocked?: boolean;
 }
 
-interface AdBannerData {
-  id: string;
-  sponsorName: string;
-  headline: string;
-  subtext: string | null;
-  ctaLabel: string;
-  imageUrl: string | null;
-  clickUrl: string;
-}
-
 interface OverviewData {
   todayGdl: string;
   selectedDate: string;
@@ -167,7 +157,6 @@ interface OverviewData {
     onboardingCompleted?: boolean;
     onboarding_completed?: number;
   };
-  adBanner: AdBannerData | null;
   qr: {
     code: string | null;
     scansCount: number;
@@ -2213,33 +2202,12 @@ export function OwnerPanelPage() {
         </button>
       )}
 
-      {/* Sponsored Owner Banner ONLY on FREE Tier */}
-      {caps.showAds && overview.adBanner && (
-        <a
-          href={overview.adBanner.clickUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="block rounded-2xl bg-[#141417] border border-white/[0.08] hover:border-white/[0.20] p-3.5 transition"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-amber-950/50 text-amber-300 flex items-center justify-center shrink-0">
-                <Megaphone className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  Patrocinado GDL ({overview.adBanner.sponsorName}) • Se quita en Básico/Pro
-                </div>
-                <div className="text-xs font-bold text-[#FAFAFA] truncate">
-                  {overview.adBanner.headline}
-                </div>
-              </div>
-            </div>
-            <span className="min-h-[36px] inline-flex items-center px-3.5 rounded-full bg-[#FFFFFF] text-[#0B0B0D] text-xs font-bold shrink-0">
-              {overview.adBanner.ctaLabel} →
-            </span>
-          </div>
-        </a>
+      {/* Rotating Kortea Promo Banner on FREE / BASIC accounts (hidden on PRO) */}
+      {(overview.shop.planTier || 'FREE').trim().toUpperCase() !== 'PRO' && (
+        <KorteaPromoBanner
+          variant="panel"
+          onCtaClick={() => setSettingsTab('TEAM')}
+        />
       )}
 
       {tgPendingLink && !overview.shop.telegramConnected && (
