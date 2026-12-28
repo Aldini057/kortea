@@ -9,13 +9,15 @@ import {
   ArrowUpRight,
   ChevronDown,
   Loader2,
-  Scissors
+  Scissors,
+  CheckCircle2
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import { filterDemoCatalogCards } from '../data/demoShops.js';
 import { formatDistanceKm } from '../../shared/geo.js';
 import { CATEGORY_LABELS, ZMG_ZONES } from '../../shared/zmgZones.js';
 
-interface ShopCard {
+export interface ShopCard {
   id: string;
   slug: string;
   name: string;
@@ -34,6 +36,7 @@ interface ShopCard {
   slotsToday: number;
   closedReason: string;
   todayHours: string | null;
+  demoBadge?: string;
 }
 
 function getShopInitials(name: string): string {
@@ -68,7 +71,21 @@ function usePrefersReducedMotion(): boolean {
   return prefersReduced;
 }
 
-function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotion: boolean }) {
+export function ShopCatalogCard({
+  shop,
+  reducedMotion,
+  href,
+  demoBadge,
+  showVerifiedBadge = false,
+  showAddressAndHours = false
+}: {
+  shop: ShopCard;
+  reducedMotion: boolean;
+  href?: string;
+  demoBadge?: string;
+  showVerifiedBadge?: boolean;
+  showAddressAndHours?: boolean;
+}) {
   const photos = Array.isArray(shop.galleryUrls)
     ? shop.galleryUrls.filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
     : [];
@@ -138,7 +155,7 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
 
   return (
     <Link
-      to={`/${shop.slug}`}
+      to={href ?? `/${shop.slug}`}
       onPointerEnter={(e) => {
         if (e.pointerType === 'mouse') setIsPaused(true);
       }}
@@ -200,6 +217,12 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0B0D]/70 via-transparent to-transparent"
         />
 
+        {demoBadge && (
+          <span className="absolute top-3 left-3 inline-flex items-center bg-[#0B0B0D]/80 backdrop-blur-md border border-white/[0.12] rounded-full px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA]">
+            {demoBadge}
+          </span>
+        )}
+
         {distanceLabel && (
           <span className="absolute top-3 right-3 inline-flex items-center gap-1 bg-[#0B0B0D]/75 backdrop-blur-md border border-white/10 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA]">
             <MapPin className="w-3 h-3 text-[#9A9AA3]" />
@@ -244,12 +267,25 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
       <div className="pt-3.5 space-y-1.5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug line-clamp-2 group-hover:text-white transition">
-              {shop.name}
-            </h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-display font-bold text-lg text-[#FAFAFA] leading-snug line-clamp-2 group-hover:text-white transition">
+                {shop.name}
+              </h3>
+              {showVerifiedBadge && shop.isVerified && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] border border-white/[0.08] px-2 py-0.5 text-[10px] font-medium text-neutral-200 shrink-0">
+                  <CheckCircle2 className="w-3 h-3 text-white/80" />
+                  Verificado
+                </span>
+              )}
+            </div>
             <p className="text-sm text-[#9A9AA3] truncate">
               {CATEGORY_LABELS[shop.category] || 'Barbería'} · {shop.neighborhood}
             </p>
+            {showAddressAndHours && shop.addressLine && (
+              <p className="text-xs text-[#9A9AA3]/80 truncate">
+                {shop.addressLine}, {shop.municipality}
+              </p>
+            )}
           </div>
           <span className="text-sm font-semibold text-[#FAFAFA] whitespace-nowrap pt-0.5">
             Desde ${shop.minPriceMxn}
@@ -258,22 +294,31 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
 
         <div className="pt-1 flex items-center justify-between gap-2 text-xs">
           {shop.slotsToday > 0 ? (
-            <span className="inline-flex items-center gap-2 font-medium text-[#D4D4D8]">
+            <span className="inline-flex items-center gap-2 font-medium text-[#D4D4D8] min-w-0">
               <span
                 className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0"
                 aria-hidden="true"
               />
-              {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} hoy
+              <span className="truncate">
+                {shop.slotsToday} horario{shop.slotsToday === 1 ? '' : 's'} hoy
+                {showAddressAndHours && shop.todayHours ? ` · ${shop.todayHours}` : ''}
+              </span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-2 font-medium text-[#9A9AA3]">
+            <span className="inline-flex items-center gap-2 font-medium text-[#9A9AA3] min-w-0">
               <span
                 className="w-2 h-2 rounded-full bg-white/25 shrink-0"
                 aria-hidden="true"
               />
-              {shop.closedReason === 'CLOSED_TODAY_OVERRIDE'
-                ? 'Cerrado hoy · Agenda mañana'
-                : 'Sin lugares hoy · Próximos días'}
+              <span className="truncate">
+                {shop.closedReason === 'CLOSED_TODAY_OVERRIDE'
+                  ? 'Cerrado hoy · Agenda mañana'
+                  : shop.closedReason === 'WEEKLY_CLOSED'
+                    ? 'Cerrado hoy · Próximos días'
+                    : showAddressAndHours && shop.todayHours
+                      ? `Sin lugares hoy · ${shop.todayHours}`
+                      : 'Sin lugares hoy · Próximos días'}
+              </span>
             </span>
           )}
 
@@ -287,7 +332,7 @@ function ShopCatalogCard({ shop, reducedMotion }: { shop: ShopCard; reducedMotio
   );
 }
 
-export function HomeSearchPage() {
+export function HomeSearchPage({ demoMode = false }: { demoMode?: boolean }) {
   const reducedMotion = usePrefersReducedMotion();
   const [q, setQ] = useState('');
   const [municipality, setMunicipality] = useState('');
@@ -301,8 +346,22 @@ export function HomeSearchPage() {
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoMessage, setGeoMessage] = useState('');
-  const [shops, setShops] = useState<ShopCard[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [shops, setShops] = useState<ShopCard[]>(() =>
+    demoMode
+      ? filterDemoCatalogCards({
+          q: '',
+          municipality: '',
+          neighborhood: '',
+          category: 'ALL',
+          openToday: false,
+          openSunday: false,
+          hasStore: false,
+          hasPromos: false,
+          userCoords: null
+        })
+      : []
+  );
+  const [loading, setLoading] = useState(!demoMode);
   const [error, setError] = useState('');
   const [heroSrc, setHeroSrc] = useState<string | null>('/images/hero-barber.webp');
 
@@ -333,6 +392,7 @@ export function HomeSearchPage() {
   const requestIdRef = useRef(0);
 
   async function loadShops(requestId: number) {
+    if (demoMode) return;
     setError('');
     try {
       const params = new URLSearchParams();
@@ -363,19 +423,38 @@ export function HomeSearchPage() {
   }
 
   function retryLoadShops() {
+    if (demoMode) return;
     const requestId = ++requestIdRef.current;
     setLoading(true);
     void loadShops(requestId);
   }
 
   useEffect(() => {
+    if (demoMode) {
+      setError('');
+      setLoading(false);
+      setShops(
+        filterDemoCatalogCards({
+          q,
+          municipality,
+          neighborhood,
+          category,
+          openToday,
+          openSunday,
+          hasStore,
+          hasPromos,
+          userCoords
+        })
+      );
+      return;
+    }
     const requestId = ++requestIdRef.current;
     setLoading(true);
     const timer = setTimeout(() => {
       void loadShops(requestId);
     }, 180);
     return () => clearTimeout(timer);
-  }, [q, municipality, neighborhood, category, openToday, openSunday, hasStore, hasPromos, userCoords]);
+  }, [demoMode, q, municipality, neighborhood, category, openToday, openSunday, hasStore, hasPromos, userCoords]);
 
   function handleNearMeClick() {
     if (userCoords) {
@@ -411,6 +490,15 @@ export function HomeSearchPage() {
 
   return (
     <div className="space-y-10 sm:space-y-12">
+      {demoMode && (
+        <div className="rounded-2xl bg-[#141417] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-[#D4D4D8]">
+            <span className="w-1.5 h-1.5 rounded-full bg-white/75 shrink-0" aria-hidden="true" />
+            <span>Vista previa de Explorar · Así encuentran y eligen tu barbería los clientes</span>
+          </div>
+        </div>
+      )}
+
       {/* Photographic Editorial Hero */}
       <section className="space-y-4">
         <div className="rounded-3xl overflow-hidden relative bg-[#141417] border border-white/[0.08] min-h-[380px] sm:min-h-[440px] flex flex-col justify-end">
@@ -449,7 +537,11 @@ export function HomeSearchPage() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   aria-label="Buscar barbería, estética o colonia"
-                  placeholder="Busca barbería, estética o colonia..."
+                  placeholder={
+                    demoMode
+                      ? 'Busca barbería, colonia o servicio...'
+                      : 'Busca barbería, estética o colonia...'
+                  }
                   className="w-full pl-11 pr-9 py-2.5 bg-transparent text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3] focus:outline-none"
                 />
                 {q && (
@@ -857,7 +949,15 @@ export function HomeSearchPage() {
             }`}
           >
             {shops.map((shop) => (
-              <ShopCatalogCard key={shop.id} shop={shop} reducedMotion={reducedMotion} />
+              <ShopCatalogCard
+                key={shop.id}
+                shop={shop}
+                reducedMotion={reducedMotion}
+                href={demoMode ? `/demos/${shop.slug}` : undefined}
+                demoBadge={demoMode ? shop.demoBadge : undefined}
+                showVerifiedBadge={demoMode}
+                showAddressAndHours={demoMode}
+              />
             ))}
           </div>
         )}

@@ -247,7 +247,9 @@ function AppHeader({
     };
   }, [ownerMenuOpen]);
 
-  const isExplorarActive = pathname === '/';
+  const isDemoRoute = pathname === '/demos' || pathname.startsWith('/demos/');
+  const explorarHref = isDemoRoute ? '/demos' : '/';
+  const isExplorarActive = isDemoRoute ? pathname === '/demos' : pathname === '/';
   const isClientAuthActive = pathname === '/cliente' || pathname === '/mis-citas';
   const isBusinessAuthActive = pathname === '/acceso' || pathname === '/registro';
   const isMisCitasActive = pathname === '/mis-citas' || pathname.startsWith('/c/');
@@ -264,7 +266,7 @@ function AppHeader({
     >
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-2 sm:gap-4">
         <Link
-          to="/"
+          to={explorarHref}
           className="flex items-center gap-2.5 shrink-0 focus:outline-none"
         >
           <span className="font-display text-base sm:text-xl font-extrabold tracking-tighter text-[#FAFAFA]">
@@ -277,7 +279,7 @@ function AppHeader({
 
         <nav className="flex items-center gap-1.5 sm:gap-5 shrink-0">
           <Link
-            to="/"
+            to={explorarHref}
             aria-current={isExplorarActive ? 'page' : undefined}
             className={navLinkClass(isExplorarActive)}
           >

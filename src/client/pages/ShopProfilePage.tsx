@@ -1282,10 +1282,10 @@ export function ShopProfilePage({ demoMode = false }: { demoMode?: boolean }) {
             Reintentar
           </button>
           <Link
-            to="/"
+            to={isDemoMode ? '/demos' : '/'}
             className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#1C1C21] hover:bg-[#27272E] border border-white/[0.08] text-[#FAFAFA] text-sm font-semibold transition"
           >
-            Ir al buscador
+            {isDemoMode ? 'Volver a Explorar' : 'Ir al buscador'}
           </Link>
         </div>
       </div>
@@ -1328,7 +1328,7 @@ export function ShopProfilePage({ demoMode = false }: { demoMode?: boolean }) {
             to="/demos"
             className="inline-flex items-center gap-1 text-xs font-semibold text-white hover:text-neutral-300 transition shrink-0"
           >
-            ← Ver todos los demos
+            ← Volver a Explorar
           </Link>
         </div>
       ) : (
@@ -2822,7 +2822,7 @@ export function ShopProfilePage({ demoMode = false }: { demoMode?: boolean }) {
                   to="/demos"
                   className="flex-1 inline-flex items-center justify-center rounded-full bg-[#0B0B0D] hover:bg-[#1C1C21] border border-white/[0.12] text-white px-5 py-2.5 text-sm font-medium transition"
                 >
-                  ← Ver todos los demos
+                  ← Volver a Explorar
                 </Link>
               </div>
             </div>

@@ -1,4 +1,12 @@
 import { formatTime12 } from '../api.js';
+import { haversineDistanceKm } from '../../shared/geo.js';
+
+export type DemoVariantBadge =
+  | 'Pro · Verificado'
+  | 'Básico · Verificado'
+  | 'Gratis · Verificado'
+  | 'Sin verificar'
+  | 'Sin fotos';
 
 export interface DemoShopDetail {
   id: string;
@@ -11,6 +19,8 @@ export interface DemoShopDetail {
   municipality: string;
   neighborhood: string;
   addressLine: string;
+  latitude: number;
+  longitude: number;
   mapsUrl: string | null;
   phoneWhatsapp: string;
   description: string | null;
@@ -82,6 +92,7 @@ export interface DemoSlotItem {
 export interface DemoShopProfile {
   cardTitle: string;
   planLabel: 'Plan Pro' | 'Plan Básico' | 'Plan Gratis';
+  variantBadge: DemoVariantBadge;
   cardSummary: string;
   shop: DemoShopDetail;
   services: DemoServiceItem[];
@@ -89,6 +100,40 @@ export interface DemoShopProfile {
   promotions: DemoPromotionItem[];
   staff: DemoStaffItem[];
   schedules: DemoScheduleItem[];
+}
+
+export interface DemoCatalogFilters {
+  q: string;
+  municipality: string;
+  neighborhood: string;
+  category: string;
+  openToday: boolean;
+  openSunday: boolean;
+  hasStore: boolean;
+  hasPromos: boolean;
+  userCoords: { lat: number; lng: number } | null;
+}
+
+export interface DemoCatalogCardItem {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  planTier: string;
+  isVerified: boolean;
+  municipality: string;
+  neighborhood: string;
+  addressLine: string;
+  latitude: number;
+  longitude: number;
+  distanceKm: number | null;
+  logoUrl: string | null;
+  galleryUrls: string[];
+  minPriceMxn: number;
+  slotsToday: number;
+  closedReason: string;
+  todayHours: string | null;
+  demoBadge: DemoVariantBadge;
 }
 
 export const DEMO_SCHEDULES: DemoScheduleItem[] = [
@@ -154,6 +199,7 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
   {
     cardTitle: 'Demo 1',
     planLabel: 'Plan Pro',
+    variantBadge: 'Pro · Verificado',
     cardSummary: 'Galería de 4 fotos, 3 barberos, promo activa, tienda y redes.',
     shop: {
       id: 'demo-shop-1',
@@ -166,6 +212,8 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
       municipality: 'Guadalajara',
       neighborhood: 'Providencia',
       addressLine: 'Av. Rubén Darío 1120',
+      latitude: 20.6996,
+      longitude: -103.3852,
       mapsUrl: 'https://maps.google.com/?q=Providencia+Guadalajara',
       phoneWhatsapp: '3310002026',
       description:
@@ -275,6 +323,7 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
   {
     cardTitle: 'Demo 2',
     planLabel: 'Plan Básico',
+    variantBadge: 'Básico · Verificado',
     cardSummary: 'Galería de 2 fotos, 2 barberos y 3 servicios, sin tienda ni promos.',
     shop: {
       id: 'demo-shop-2',
@@ -285,8 +334,10 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
       isVerified: true,
       isClaimed: true,
       municipality: 'Guadalajara',
-      neighborhood: 'Chapalita',
+      neighborhood: 'Minerva / Chapalita',
       addressLine: 'Av. Guadalupe 1450',
+      latitude: 20.6656,
+      longitude: -103.4005,
       mapsUrl: 'https://maps.google.com/?q=Chapalita+Guadalajara',
       phoneWhatsapp: '3310002027',
       description:
@@ -333,6 +384,7 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
   {
     cardTitle: 'Demo 3',
     planLabel: 'Plan Gratis',
+    variantBadge: 'Gratis · Verificado',
     cardSummary: 'Portada única, 1 barbero y 3 servicios con insignia Verificado.',
     shop: {
       id: 'demo-shop-3',
@@ -343,8 +395,10 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
       isVerified: true,
       isClaimed: true,
       municipality: 'Guadalajara',
-      neighborhood: 'Americana',
+      neighborhood: 'Chapultepec / Americana',
       addressLine: 'Calle Libertad 1780',
+      latitude: 20.6736,
+      longitude: -103.3698,
       mapsUrl: null,
       phoneWhatsapp: '3310002028',
       description:
@@ -388,6 +442,7 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
   {
     cardTitle: 'Demo 4',
     planLabel: 'Plan Gratis',
+    variantBadge: 'Sin verificar',
     cardSummary: 'Portada única, 1 barbero y 3 servicios, sin insignia de verificación.',
     shop: {
       id: 'demo-shop-4',
@@ -398,8 +453,10 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
       isVerified: false,
       isClaimed: true,
       municipality: 'Zapopan',
-      neighborhood: 'Arcos Vallarta',
-      addressLine: 'Av. Ignacio L. Vallarta 2410',
+      neighborhood: 'Zapopan Centro / Basílica',
+      addressLine: 'Av. Hidalgo 380',
+      latitude: 20.7213,
+      longitude: -103.3917,
       mapsUrl: null,
       phoneWhatsapp: '3310002029',
       description:
@@ -443,6 +500,7 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
   {
     cardTitle: 'Demo 5',
     planLabel: 'Plan Gratis',
+    variantBadge: 'Sin fotos',
     cardSummary: 'Perfil recién creado sin portada ni galería, 1 barbero y 3 servicios.',
     shop: {
       id: 'demo-shop-5',
@@ -453,8 +511,10 @@ export const DEMO_SHOPS: DemoShopProfile[] = [
       isVerified: false,
       isClaimed: true,
       municipality: 'Guadalajara',
-      neighborhood: 'Ladrón de Guevara',
-      addressLine: 'Calle Justo Sierra 2190',
+      neighborhood: 'Santa Tere',
+      addressLine: 'Calle Juan Álvarez 1640',
+      latitude: 20.6845,
+      longitude: -103.3688,
       mapsUrl: null,
       phoneWhatsapp: '',
       description: null,
@@ -614,4 +674,123 @@ export function generateDemoSlots(
     slots: filtered.length > 0 ? filtered : candidates,
     closedReason: 'NONE'
   };
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function filterDemoCatalogCards(filters: DemoCatalogFilters): DemoCatalogCardItem[] {
+  const todayGdl = getDemoTodayGdl();
+  const [ty, tm, td] = todayGdl.split('-').map(Number);
+  const todayDow = new Date(Date.UTC(ty, tm - 1, td)).getUTCDay();
+
+  const normalizedQuery = normalizeSearchText(filters.q);
+  const normalizedMunicipality = normalizeSearchText(filters.municipality);
+  const normalizedNeighborhood = normalizeSearchText(filters.neighborhood);
+
+  const cards = DEMO_SHOPS.map((demo) => {
+    const { shop, services, products, promotions, staff, schedules } = demo;
+    const coverPhoto = (shop.coverUrl || '').trim();
+    const galleryPhotos = shop.galleryUrls.filter((url) => Boolean(url && url.trim()));
+    const cardPhotos = coverPhoto
+      ? [coverPhoto, ...galleryPhotos.filter((url) => url !== coverPhoto)]
+      : galleryPhotos;
+
+    const minPriceMxn =
+      services.length > 0 ? Math.min(...services.map((s) => s.priceMxn)) : 150;
+    const minDurationMin =
+      services.length > 0 ? Math.min(...services.map((s) => s.durationMin)) : 30;
+    const primaryStaffId = staff[0]?.id || 'default';
+    const slotsRes = generateDemoSlots(
+      shop.slug,
+      todayGdl,
+      minDurationMin,
+      primaryStaffId,
+      schedules,
+      todayGdl
+    );
+
+    const todaySched = schedules.find((sc) => sc.day_of_week === todayDow);
+    const todayHours =
+      todaySched && !todaySched.is_closed
+        ? `${formatTime12(todaySched.open_time)} – ${formatTime12(todaySched.close_time)}`
+        : null;
+
+    const distanceKm = filters.userCoords
+      ? haversineDistanceKm(
+          filters.userCoords.lat,
+          filters.userCoords.lng,
+          shop.latitude,
+          shop.longitude
+        )
+      : null;
+
+    const searchHaystack = normalizeSearchText(
+      [
+        demo.cardTitle,
+        demo.variantBadge,
+        shop.name,
+        shop.neighborhood,
+        shop.municipality,
+        shop.addressLine,
+        shop.description || '',
+        ...services.flatMap((s) => [s.name, s.description || '']),
+        ...products.map((p) => p.name),
+        ...promotions.map((pr) => pr.title)
+      ].join(' ')
+    );
+
+    const openOnSunday = schedules.some((sc) => sc.day_of_week === 0 && !sc.is_closed);
+
+    const card: DemoCatalogCardItem = {
+      id: shop.id,
+      slug: shop.slug,
+      name: shop.name,
+      category: shop.category,
+      planTier: shop.planTier,
+      isVerified: shop.isVerified,
+      municipality: shop.municipality,
+      neighborhood: shop.neighborhood,
+      addressLine: shop.addressLine,
+      latitude: shop.latitude,
+      longitude: shop.longitude,
+      distanceKm,
+      logoUrl: shop.logoUrl,
+      galleryUrls: cardPhotos,
+      minPriceMxn,
+      slotsToday: slotsRes.slots.length,
+      closedReason: slotsRes.closedReason,
+      todayHours,
+      demoBadge: demo.variantBadge
+    };
+
+    return {
+      card,
+      matches:
+        (!normalizedQuery || searchHaystack.includes(normalizedQuery)) &&
+        (!normalizedMunicipality ||
+          normalizeSearchText(shop.municipality) === normalizedMunicipality) &&
+        (!normalizedNeighborhood ||
+          normalizeSearchText(shop.neighborhood).includes(normalizedNeighborhood) ||
+          normalizedNeighborhood.includes(normalizeSearchText(shop.neighborhood))) &&
+        (filters.category === 'ALL' || shop.category === filters.category) &&
+        (!filters.openToday || slotsRes.slots.length > 0) &&
+        (!filters.openSunday || openOnSunday) &&
+        (!filters.hasStore || products.length > 0) &&
+        (!filters.hasPromos || promotions.length > 0)
+    };
+  })
+    .filter((item) => item.matches)
+    .map((item) => item.card);
+
+  if (filters.userCoords) {
+    cards.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+  }
+
+  return cards;
 }
