@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import {
   MapPin,
   Phone,
@@ -29,6 +29,11 @@ import {
   getUpcomingDates,
   setClientToken
 } from '../api.js';
+import {
+  generateDemoSlots,
+  getDemoShopBySlug,
+  getDemoTodayGdl
+} from '../data/demoShops.js';
 import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
 import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
 import { isLaunchProPromoActive } from '../../shared/promo.js';
@@ -52,6 +57,7 @@ interface ShopDetail {
   description: string | null;
   isClosedRestOfToday: boolean;
   closedTodayOverride?: string | null;
+  coverUrl?: string | null;
   galleryUrls?: string[];
   logoUrl?: string | null;
   instagramUrl?: string | null;
@@ -256,8 +262,20 @@ function usePrefersReducedMotion(): boolean {
   return prefersReduced;
 }
 
-export function ShopProfilePage() {
+interface DemoConfirmedBooking {
+  shopName: string;
+  serviceLabel: string;
+  productsLabel: string | null;
+  staffLabel: string;
+  dateTimeLabel: string;
+  totalMxn: number;
+  clientName: string | null;
+}
+
+export function ShopProfilePage({ demoMode = false }: { demoMode?: boolean }) {
   const { slug } = useParams<{ slug: string }>();
+  const { pathname } = useLocation();
+  const isDemoMode = demoMode || pathname.startsWith('/demos/');
   const navigate = useNavigate();
   const dateCarouselRef = useRef<HTMLDivElement | null>(null);
 
@@ -344,6 +362,7 @@ export function ShopProfilePage() {
   }, [hasFixedBottomBar]);
   const [submitting, setSubmitting] = useState(false);
   const [confirmBookOpen, setConfirmBookOpen] = useState(false);
+  const [demoConfirmedBooking, setDemoConfirmedBooking] = useState<DemoConfirmedBooking | null>(null);
   const [error, setError] = useState('');
   const [loadErrorType, setLoadErrorType] = useState<'none' | 'not_found' | 'server'>('none');
   const [reloadTick, setReloadTick] = useState(0);
@@ -357,8 +376,56 @@ export function ShopProfilePage() {
   const lightboxSwipedRef = useRef(false);
   const lightboxLastSwipeAtRef = useRef(0);
 
+  useEffect(() => {
+    if (!isDemoMode) return;
+    const prevTitle = document.title;
+    document.title = shop ? `${shop.name} · Kortea Demo` : 'Kortea · Demo';
+
+    const existing = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    let createdMeta: HTMLMetaElement | null = null;
+    const prevContent = existing?.getAttribute('content') ?? null;
+
+    if (existing) {
+      existing.setAttribute('content', 'noindex, nofollow');
+    } else {
+      createdMeta = document.createElement('meta');
+      createdMeta.setAttribute('name', 'robots');
+      createdMeta.setAttribute('content', 'noindex, nofollow');
+      document.head.appendChild(createdMeta);
+    }
+
+    return () => {
+      document.title = prevTitle;
+      if (existing) {
+        if (prevContent === null) existing.removeAttribute('content');
+        else existing.setAttribute('content', prevContent);
+      } else if (createdMeta && createdMeta.parentNode) {
+        createdMeta.parentNode.removeChild(createdMeta);
+      }
+    };
+  }, [isDemoMode, shop]);
+
+  useEffect(() => {
+    if (!demoConfirmedBooking) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDemoConfirmedBooking(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [demoConfirmedBooking]);
+
   const galleryPhotos = (shop?.galleryUrls || []).filter((url) => Boolean(url && url.trim()));
   const galleryKey = galleryPhotos.join('|');
+  const coverPhoto = (shop?.coverUrl || '').trim();
+  const heroPhotos = coverPhoto
+    ? [coverPhoto, ...galleryPhotos.filter((u) => u !== coverPhoto)]
+    : galleryPhotos;
+  const heroKey = heroPhotos.join('|');
   const activeLightboxIdx =
     lightboxIdx !== null && galleryPhotos.length > 0
       ? ((lightboxIdx % galleryPhotos.length) + galleryPhotos.length) % galleryPhotos.length
@@ -398,7 +465,7 @@ export function ShopProfilePage() {
     setHeroPaused(false);
     const start = heroTouchStartRef.current;
     heroTouchStartRef.current = null;
-    if (!start || galleryPhotos.length <= 1 || e.changedTouches.length === 0) return;
+    if (!start || heroPhotos.length <= 1 || e.changedTouches.length === 0) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
     if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
@@ -406,8 +473,8 @@ export function ShopProfilePage() {
       heroLastSwipeAtRef.current = Date.now();
       setHeroSlideIdx((prev) =>
         dx < 0
-          ? (prev + 1) % galleryPhotos.length
-          : (prev - 1 + galleryPhotos.length) % galleryPhotos.length
+          ? (prev + 1) % heroPhotos.length
+          : (prev - 1 + heroPhotos.length) % heroPhotos.length
       );
     }
   }
@@ -424,7 +491,7 @@ export function ShopProfilePage() {
         return;
       }
     }
-    setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length);
+    setHeroSlideIdx((prev) => (prev + 1) % heroPhotos.length);
   }
 
   function handleLightboxTouchStart(e: TouchEvent<HTMLDivElement>) {
@@ -488,15 +555,15 @@ export function ShopProfilePage() {
     setLightboxIdx(null);
     setLightboxDragX(0);
     setLightboxDragging(false);
-  }, [slug, galleryKey]);
+  }, [slug, heroKey, galleryKey]);
 
   useEffect(() => {
-    if (galleryPhotos.length <= 1 || heroPaused || prefersReducedMotion || isLightboxOpen) return;
+    if (heroPhotos.length <= 1 || heroPaused || prefersReducedMotion || isLightboxOpen) return;
     const timer = window.setTimeout(() => {
-      setHeroSlideIdx((prev) => (prev + 1) % galleryPhotos.length);
+      setHeroSlideIdx((prev) => (prev + 1) % heroPhotos.length);
     }, 2800);
     return () => window.clearTimeout(timer);
-  }, [heroSlideIdx, galleryPhotos.length, heroPaused, prefersReducedMotion, isLightboxOpen]);
+  }, [heroSlideIdx, heroPhotos.length, heroPaused, prefersReducedMotion, isLightboxOpen]);
 
   useEffect(() => {
     if (!isLightboxOpen) return;
@@ -538,11 +605,15 @@ export function ShopProfilePage() {
   }
 
   useEffect(() => {
+    if (isDemoMode) {
+      setClientMe(null);
+      return;
+    }
     void refreshClientSession();
     const handler = () => void refreshClientSession();
     window.addEventListener('kortea-auth-change', handler);
     return () => window.removeEventListener('kortea-auth-change', handler);
-  }, []);
+  }, [isDemoMode]);
 
   useEffect(() => {
     if (!slug) return;
@@ -551,6 +622,8 @@ export function ShopProfilePage() {
     setShop(null);
     setError('');
     setLoadErrorType('none');
+    setDemoConfirmedBooking(null);
+    setConfirmBookOpen(false);
     setSelectedServiceId('');
     setSelectedStaffId('');
     setSelectedDate('');
@@ -562,6 +635,36 @@ export function ShopProfilePage() {
     setSelectedPromoId('');
     setProductCart({});
     setComboAutoProducts(new Set());
+
+    if (isDemoMode) {
+      const demo = getDemoShopBySlug(slug);
+      if (!demo) {
+        setLoadErrorType('not_found');
+        setError('Este ejemplo de demostración no existe.');
+        setLoading(false);
+        return;
+      }
+      const today = getDemoTodayGdl();
+      setShop(demo.shop);
+      setLoadErrorType('none');
+      setServices(demo.services);
+      setProducts(demo.products);
+      setPromotions(demo.promotions);
+      setStaff(demo.staff);
+      setSchedules(demo.schedules);
+      setTodayGdl(today);
+      if (demo.services[0]) setSelectedServiceId(demo.services[0].id);
+      if (demo.staff[0]) setSelectedStaffId(demo.staff[0].id);
+
+      const upcoming = getUpcomingDates(today, 7);
+      const firstOpen = upcoming.find(
+        (d) => !isShopClosedOnDate(d.date, today, demo.schedules, demo.shop)
+      );
+      setSelectedDate(firstOpen ? firstOpen.date : today);
+      setLoading(false);
+      return;
+    }
+
     apiRequest<{
       shop: ShopDetail;
       services: ServiceItem[];
@@ -611,7 +714,7 @@ export function ShopProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [slug, reloadTick]);
+  }, [slug, reloadTick, isDemoMode]);
 
   useEffect(() => {
     if (!slug || !selectedDate || !selectedServiceId) return;
@@ -626,6 +729,78 @@ export function ShopProfilePage() {
       setSlots(cached.slots);
       setClosedReason(cached.closedReason);
       setSelectedTime('');
+      setSlotsLoading(false);
+      return;
+    }
+
+    if (isDemoMode) {
+      const demo = getDemoShopBySlug(currentSlug);
+      if (!demo) {
+        setSlots([]);
+        setClosedReason('NONE');
+        setSelectedTime('');
+        setSlotsLoading(false);
+        return;
+      }
+      const svcDuration =
+        demo.services.find((s) => s.id === currentServiceId)?.durationMin ?? 40;
+      const { todayGdl: currentToday, schedules: currentSchedules, shop: currentShop } =
+        shopContextRef.current;
+      const baseToday = currentToday || getDemoTodayGdl();
+      const res = generateDemoSlots(
+        demo.shop.slug,
+        selectedDate,
+        svcDuration,
+        currentStaffId,
+        demo.schedules,
+        baseToday
+      );
+      setSelectedTime('');
+
+      if (res.slots.length > 0) {
+        autoAdvancePendingRef.current = false;
+        setSlots(res.slots);
+        setClosedReason(res.closedReason);
+        setSlotsLoading(false);
+        return;
+      }
+
+      if (autoAdvancePendingRef.current) {
+        autoAdvancePendingRef.current = false;
+        const candidates = getUpcomingDates(baseToday, 7).filter(
+          (d) =>
+            d.date > selectedDate &&
+            !isShopClosedOnDate(d.date, baseToday, currentSchedules, currentShop)
+        );
+        for (const cand of candidates) {
+          const candRes = generateDemoSlots(
+            demo.shop.slug,
+            cand.date,
+            svcDuration,
+            currentStaffId,
+            demo.schedules,
+            baseToday
+          );
+          if (candRes.slots.length > 0) {
+            prefetchedSlotsRef.current = {
+              key: `${currentSlug}|${cand.date}|${currentServiceId}|${currentStaffId}`,
+              slots: candRes.slots,
+              closedReason: candRes.closedReason
+            };
+            setSlots(candRes.slots);
+            setClosedReason(candRes.closedReason);
+            if (selectedDate === baseToday) {
+              setAutoSkippedToday(true);
+            }
+            setSelectedDate(cand.date);
+            setSlotsLoading(false);
+            return;
+          }
+        }
+      }
+
+      setSlots(res.slots);
+      setClosedReason(res.closedReason);
       setSlotsLoading(false);
       return;
     }
@@ -712,11 +887,11 @@ export function ShopProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [slug, selectedDate, selectedServiceId, selectedStaffId]);
+  }, [slug, selectedDate, selectedServiceId, selectedStaffId, isDemoMode]);
 
   const selectedService = services.find((s) => s.id === selectedServiceId);
   const dateChips = todayGdl
-    ? getUpcomingDates(todayGdl, 14).map((dc) => ({
+    ? getUpcomingDates(todayGdl, isDemoMode ? 7 : 14).map((dc) => ({
         ...dc,
         dayOfWeek: getDayOfWeekUtc(dc.date),
         isClosed: isShopClosedOnDate(dc.date, todayGdl, schedules, shop)
@@ -956,7 +1131,7 @@ export function ShopProfilePage() {
     e.preventDefault();
     if (shop?.isClaimed === false) return;
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
-    if (!clientMe && authTab === 'register' && !isStrongPassword(clientPassword)) {
+    if (!isDemoMode && !clientMe && authTab === 'register' && !isStrongPassword(clientPassword)) {
       setError(PASSWORD_POLICY_ERROR);
       return;
     }
@@ -967,6 +1142,27 @@ export function ShopProfilePage() {
   async function executeBooking() {
     if (shop?.isClaimed === false) return;
     if (!slug || !selectedServiceId || !selectedDate || !selectedTime) return;
+    if (isDemoMode) {
+      setConfirmBookOpen(false);
+      setDemoConfirmedBooking({
+        shopName: shop?.name || 'Barbería demo',
+        serviceLabel: effectivePromo
+          ? `${effectivePromo.title} (Combo)`
+          : selectedService?.name || '',
+        productsLabel:
+          cartItems.length > 0
+            ? cartItems.map((i) => `${i.product.name} ×${i.qty}`).join(', ')
+            : null,
+        staffLabel:
+          staff.find((s) => s.id === selectedStaffId)?.displayName ||
+          staff[0]?.displayName ||
+          'Barbero disponible',
+        dateTimeLabel: `${formatDateFriendly(selectedDate, todayGdl)} · ${formatTime12(selectedTime)}`,
+        totalMxn: totalQuotedMxn,
+        clientName: clientName.trim() || null
+      });
+      return;
+    }
     setSubmitting(true);
     setError('');
 
@@ -1034,6 +1230,30 @@ export function ShopProfilePage() {
 
   if (!shop) {
     if (loadErrorType === 'not_found') {
+      if (isDemoMode) {
+        return (
+          <div
+            className="max-w-md mx-auto mt-10 bg-[#141417] border border-white/[0.08] rounded-2xl p-8 sm:p-10 text-center space-y-4 antialiased"
+            style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
+          >
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9A9AA3]">
+              404
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-[#FAFAFA]">Demo no encontrado</h1>
+            <p className="text-sm text-[#9A9AA3] leading-relaxed">
+              El perfil de demostración que abriste no existe. Explora los 5 ejemplos disponibles.
+            </p>
+            <div className="pt-1">
+              <Link
+                to="/demos"
+                className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] text-sm font-semibold tracking-tight transition"
+              >
+                Ver todos los demos
+              </Link>
+            </div>
+          </div>
+        );
+      }
       return (
         <NotFoundPage
           title="Página no encontrada"
@@ -1073,7 +1293,7 @@ export function ShopProfilePage() {
   }
 
   const isSalon = shop.category === 'SALON' || shop.category === 'UNISEX';
-  const activeHeroIdx = galleryPhotos.length > 0 ? heroSlideIdx % galleryPhotos.length : 0;
+  const activeHeroIdx = heroPhotos.length > 0 ? heroSlideIdx % heroPhotos.length : 0;
   const formattedLocation = formatShopLocation(shop);
   const formattedPhone = formatPhoneMx(shop.phoneWhatsapp || '');
   const whatsappUrl = buildWhatsAppUrl(shop.phoneWhatsapp || '');
@@ -1098,12 +1318,27 @@ export function ShopProfilePage() {
       style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
       data-shop-theme={shop.category}
     >
-      <Link
-        to="/"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400 hover:text-white transition"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
-      </Link>
+      {isDemoMode ? (
+        <div className="rounded-2xl bg-[#141417] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-neutral-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-white/70 shrink-0" />
+            <span>Modo demostración · Ejemplo visual de Kortea</span>
+          </div>
+          <Link
+            to="/demos"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-white hover:text-neutral-300 transition shrink-0"
+          >
+            ← Ver todos los demos
+          </Link>
+        </div>
+      ) : (
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400 hover:text-white transition"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Volver al buscador de Guadalajara
+        </Link>
+      )}
 
       {/* Claim Invite Banner (visible only while shop.isClaimed === false) */}
       {shop.isClaimed === false && (
@@ -1132,9 +1367,9 @@ export function ShopProfilePage() {
 
       {/* Editorial Shop Hero */}
       <header className="relative overflow-hidden rounded-3xl bg-[#141417] border border-white/[0.08]">
-        {galleryPhotos.length > 0 && (
+        {heroPhotos.length > 0 && (
           <div
-            onClick={galleryPhotos.length > 1 ? handleHeroClick : undefined}
+            onClick={heroPhotos.length > 1 ? handleHeroClick : undefined}
             onPointerEnter={(e) => {
               if (e.pointerType === 'mouse') setHeroPaused(true);
             }}
@@ -1144,17 +1379,17 @@ export function ShopProfilePage() {
             onTouchStart={handleHeroTouchStart}
             onTouchEnd={handleHeroTouchEnd}
             onTouchCancel={handleHeroTouchCancel}
-            title={galleryPhotos.length > 1 ? 'Toca para ver la siguiente foto' : undefined}
+            title={heroPhotos.length > 1 ? 'Toca para ver la siguiente foto' : undefined}
             className={`relative h-36 sm:h-48 w-full overflow-hidden ${
-              galleryPhotos.length > 1 ? 'cursor-pointer select-none touch-pan-y' : ''
+              heroPhotos.length > 1 ? 'cursor-pointer select-none touch-pan-y' : ''
             }`}
           >
-            {galleryPhotos.map((url, idx) => (
+            {heroPhotos.map((url, idx) => (
               <img
                 key={`${url}-${idx}`}
                 src={url}
                 alt={
-                  galleryPhotos.length > 1
+                  heroPhotos.length > 1
                     ? `Portada ${idx + 1} de ${shop.name}`
                     : `Portada de ${shop.name}`
                 }
@@ -1171,19 +1406,19 @@ export function ShopProfilePage() {
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141417] via-[#141417]/55 to-[#0B0B0D]/25"
             />
-            {galleryPhotos.length > 1 && (
+            {heroPhotos.length > 1 && (
               <div
                 className="absolute bottom-12 sm:bottom-14 right-4 sm:right-6 z-20 flex items-center gap-1.5"
                 role="tablist"
                 aria-label={`Fotos de portada de ${shop.name}`}
               >
-                {galleryPhotos.map((url, idx) => (
+                {heroPhotos.map((url, idx) => (
                   <button
                     key={`${url}-${idx}`}
                     type="button"
                     role="tab"
                     aria-selected={idx === activeHeroIdx}
-                    aria-label={`Ver foto ${idx + 1} de ${galleryPhotos.length}`}
+                    aria-label={`Ver foto ${idx + 1} de ${heroPhotos.length}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       setHeroSlideIdx(idx);
@@ -1206,7 +1441,7 @@ export function ShopProfilePage() {
 
         <div
           className={`relative px-5 sm:px-8 pb-6 sm:pb-8 space-y-4 ${
-            galleryPhotos.length > 0 ? '-mt-10 sm:-mt-12' : 'pt-6 sm:pt-8'
+            heroPhotos.length > 0 ? '-mt-10 sm:-mt-12' : 'pt-6 sm:pt-8'
           }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -1843,15 +2078,43 @@ export function ShopProfilePage() {
         <section className="space-y-4 pt-8 border-t border-white/[0.08]">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-base font-bold tracking-tight text-white">
-              {accountStepNum}. Tu cuenta de cliente
+              {isDemoMode ? `${accountStepNum}. Cliente de prueba` : `${accountStepNum}. Tu cuenta de cliente`}
             </h2>
             <span className="text-xs text-neutral-500">
-              Para confirmaciones y sumar visitas
+              {isDemoMode ? 'Simulación sin registro' : 'Para confirmaciones y sumar visitas'}
             </span>
           </div>
 
           <div className="p-4 sm:p-5 rounded-2xl bg-[#141417] border border-white/[0.08] space-y-4">
-            {clientMe ? (
+            {isDemoMode ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 text-xs text-neutral-300">
+                  <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0">
+                    <UserCheck className="w-4 h-4 text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white">
+                      Cliente de prueba · Modo demostración
+                    </div>
+                    <p className="text-neutral-400">
+                      No necesitas crear cuenta para probar la reserva.
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                    Tu nombre (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    placeholder="Ej. Carlos Pérez"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/[0.08] bg-[#0B0B0D] text-white placeholder:text-neutral-600 focus:outline-none focus:border-white/30 text-sm transition"
+                  />
+                </div>
+              </div>
+            ) : clientMe ? (
               <div className="flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-3 text-neutral-300 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0">
@@ -2454,11 +2717,118 @@ export function ShopProfilePage() {
           });
           return items;
         })()}
-        confirmLabel="Confirmar cita"
+        confirmLabel={isDemoMode ? 'Confirmar cita demo' : 'Confirmar cita'}
         loading={submitting}
         onConfirm={executeBooking}
         onCancel={() => setConfirmBookOpen(false)}
       />
+      {demoConfirmedBooking && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+            onClick={() => setDemoConfirmedBooking(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="demo-booking-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-[#141417] border border-white/[0.12] shadow-2xl p-6 space-y-5 text-white relative"
+            >
+              <button
+                type="button"
+                onClick={() => setDemoConfirmedBooking(null)}
+                aria-label="Cerrar confirmación de demostración"
+                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-neutral-300 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-start gap-3 pr-8">
+                <div className="w-10 h-10 rounded-xl bg-white/[0.08] border border-white/[0.12] text-white flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h2
+                    id="demo-booking-title"
+                    className="text-lg font-bold tracking-tight text-white leading-snug"
+                  >
+                    Cita de demostración
+                  </h2>
+                  <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
+                    Cita de demostración · En tu página real esta reserva llega directo a tu Agenda
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] divide-y divide-white/[0.06] text-xs sm:text-sm">
+                <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <span className="text-[#9A9AA3] shrink-0">Barbería</span>
+                  <span className="text-right font-semibold text-white">
+                    {demoConfirmedBooking.shopName}
+                  </span>
+                </div>
+                {demoConfirmedBooking.clientName && (
+                  <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                    <span className="text-[#9A9AA3] shrink-0">Cliente</span>
+                    <span className="text-right font-semibold text-white">
+                      {demoConfirmedBooking.clientName}
+                    </span>
+                  </div>
+                )}
+                <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <span className="text-[#9A9AA3] shrink-0">Servicio</span>
+                  <span className="text-right font-semibold text-white">
+                    {demoConfirmedBooking.serviceLabel}
+                  </span>
+                </div>
+                {demoConfirmedBooking.productsLabel && (
+                  <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                    <span className="text-[#9A9AA3] shrink-0">Productos</span>
+                    <span className="text-right font-semibold text-white">
+                      {demoConfirmedBooking.productsLabel}
+                    </span>
+                  </div>
+                )}
+                <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <span className="text-[#9A9AA3] shrink-0">Barbero</span>
+                  <span className="text-right font-semibold text-white">
+                    {demoConfirmedBooking.staffLabel}
+                  </span>
+                </div>
+                <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <span className="text-[#9A9AA3] shrink-0">Fecha y hora</span>
+                  <span className="text-right font-semibold text-white tabular-nums">
+                    {demoConfirmedBooking.dateTimeLabel}
+                  </span>
+                </div>
+                <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <span className="font-bold text-white shrink-0">Total</span>
+                  <span className="text-right font-bold text-white tabular-nums">
+                    ${demoConfirmedBooking.totalMxn} MXN
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDemoConfirmedBooking(null)}
+                  className="flex-1 inline-flex items-center justify-center rounded-full bg-[#FFFFFF] hover:bg-neutral-200 text-[#0B0B0D] px-5 py-2.5 text-sm font-semibold transition"
+                >
+                  Seguir probando
+                </button>
+                <Link
+                  to="/demos"
+                  className="flex-1 inline-flex items-center justify-center rounded-full bg-[#0B0B0D] hover:bg-[#1C1C21] border border-white/[0.12] text-white px-5 py-2.5 text-sm font-medium transition"
+                >
+                  ← Ver todos los demos
+                </Link>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
