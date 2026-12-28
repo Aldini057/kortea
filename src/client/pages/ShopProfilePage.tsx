@@ -332,6 +332,16 @@ export function ShopProfilePage() {
   const [clientNotes, setClientNotes] = useState('');
 
   const [loading, setLoading] = useState(true);
+  const hasFixedBottomBar = !loading && Boolean(shop);
+  useEffect(() => {
+    if (!hasFixedBottomBar) return;
+    const footer = document.querySelector('footer');
+    if (!footer) return;
+    footer.classList.add('pb-36', 'sm:pb-28');
+    return () => {
+      footer.classList.remove('pb-36', 'sm:pb-28');
+    };
+  }, [hasFixedBottomBar]);
   const [submitting, setSubmitting] = useState(false);
   const [confirmBookOpen, setConfirmBookOpen] = useState(false);
   const [error, setError] = useState('');
@@ -1084,7 +1094,7 @@ export function ShopProfilePage() {
 
   return (
     <div
-      className="max-w-3xl mx-auto space-y-9 pb-28 sm:pb-32 text-white antialiased"
+      className="max-w-3xl mx-auto space-y-9 pb-36 sm:pb-28 text-white antialiased"
       style={{ fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif" }}
       data-shop-theme={shop.category}
     >
@@ -2006,71 +2016,96 @@ export function ShopProfilePage() {
         )}
 
         {/* Fixed Floating Bottom Action Bar */}
-        <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0B0B0D]/90 backdrop-blur-md border-t border-white/10">
-          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              {selectedService ? (
-                <>
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <span className="text-base sm:text-lg font-extrabold tracking-tight text-white tabular-nums">
+        {shop.isClaimed === false ? (
+          <div className="fixed bottom-0 inset-x-0 z-40 backdrop-blur-md bg-[#0B0B0D]/95 border-t border-white/[0.08] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                  <span className="inline-flex items-center bg-white/[0.08] text-white/80 text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0">
+                    Vista previa
+                  </span>
+                  {selectedService && (
+                    <span className="text-sm font-bold tracking-tight text-white tabular-nums truncate">
                       ${totalQuotedMxn} MXN
                     </span>
-                    {effectivePromo && comboSavingsMxn > 0 && (
-                      <span className="text-xs line-through text-neutral-500 tabular-nums">
-                        ${regularTotalMxn}
-                      </span>
-                    )}
-                    <span className="text-[11px] text-neutral-400">Pagas en el local</span>
-                  </div>
-                  <div className="text-[11px] text-neutral-400 flex items-center gap-2 flex-wrap">
-                    <span className="truncate">
-                      {effectivePromo ? effectivePromo.title : selectedService.name}
-                      {selectedTime ? ` · ${formatTime12(selectedTime)}` : ' · Elige un horario'}
-                      {extraProductsQty > 0 ? ` · +${extraProductsQty} prod. extra` : ''}
-                    </span>
-                    {effectivePromo && comboSavingsMxn > 0 ? (
-                      <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold shrink-0 tabular-nums">
-                        Ahorras ${comboSavingsMxn} con combo
-                      </span>
-                    ) : suggestedPromo ? (
-                      <button
-                        type="button"
-                        onClick={() => applyPromotion(suggestedPromo)}
-                        className="rounded-full border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 text-[10px] font-semibold shrink-0 transition cursor-pointer tabular-nums"
-                      >
-                        Aplicar combo · ahorra $
-                        {Math.max(
-                          0,
-                          Number((suggestedPromo.regularPriceMxn - suggestedPromo.promoPriceMxn).toFixed(2))
-                        )}
-                      </button>
-                    ) : null}
-                  </div>
-                </>
-              ) : (
-                <div className="text-xs text-neutral-400">Selecciona un servicio</div>
-              )}
-            </div>
+                  )}
+                </div>
+                <p className="truncate text-xs text-white/60">
+                  Citas en línea listas al activar tu página
+                </p>
+              </div>
 
-            <button
-              type="submit"
-              disabled={shop.isClaimed === false || submitting || !selectedTime}
-              className={
-                shop.isClaimed === false
-                  ? 'rounded-full bg-[#222228] text-[#E5E5EA] border border-white/15 px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
-                  : submitting || !selectedTime
-                    ? 'rounded-full bg-white/10 text-neutral-500 border border-white/[0.08] px-6 py-3 text-sm font-semibold shrink-0 cursor-not-allowed'
-                    : 'rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-6 py-3 text-sm font-bold transition shrink-0 cursor-pointer'
-              }
-            >
-              {shop.isClaimed === false
-                ? 'Vista previa · Próximamente disponible para citas'
-                : submitting
-                  ? 'Enviando...'
-                  : 'Solicitar cita'}
-            </button>
+              <div className="w-full sm:w-auto shrink-0">
+                <Link
+                  to={`/registro?claim=${encodeURIComponent(shop.slug)}`}
+                  className="inline-flex items-center justify-center min-h-[44px] w-full sm:w-auto px-5 rounded-full bg-white hover:bg-neutral-200 text-[#0B0B0D] font-semibold text-sm transition"
+                >
+                  Activar mi página
+                </Link>
+              </div>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0B0B0D]/95 backdrop-blur-md border-t border-white/[0.08] pb-[env(safe-area-inset-bottom)]">
+            <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 sm:gap-4">
+              <div className="min-w-0 flex-1">
+                {selectedService ? (
+                  <>
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-base sm:text-lg font-extrabold tracking-tight text-white tabular-nums">
+                        ${totalQuotedMxn} MXN
+                      </span>
+                      {effectivePromo && comboSavingsMxn > 0 && (
+                        <span className="text-xs line-through text-neutral-500 tabular-nums">
+                          ${regularTotalMxn}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-neutral-400">Pagas en el local</span>
+                    </div>
+                    <div className="text-[11px] text-neutral-400 flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="truncate min-w-0">
+                        {effectivePromo ? effectivePromo.title : selectedService.name}
+                        {selectedTime ? ` · ${formatTime12(selectedTime)}` : ' · Elige un horario'}
+                        {extraProductsQty > 0 ? ` · +${extraProductsQty} prod. extra` : ''}
+                      </span>
+                      {effectivePromo && comboSavingsMxn > 0 ? (
+                        <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold shrink-0 tabular-nums">
+                          Ahorras ${comboSavingsMxn} con combo
+                        </span>
+                      ) : suggestedPromo ? (
+                        <button
+                          type="button"
+                          onClick={() => applyPromotion(suggestedPromo)}
+                          className="rounded-full border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 text-[10px] font-semibold shrink-0 transition cursor-pointer tabular-nums"
+                        >
+                          Aplicar combo · ahorra $
+                          {Math.max(
+                            0,
+                            Number((suggestedPromo.regularPriceMxn - suggestedPromo.promoPriceMxn).toFixed(2))
+                          )}
+                        </button>
+                      ) : null}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-neutral-400">Selecciona un servicio</div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || !selectedTime}
+                className={
+                  submitting || !selectedTime
+                    ? 'rounded-full bg-white/10 text-neutral-500 border border-white/[0.08] px-5 sm:px-6 py-3 min-h-[44px] text-sm font-semibold shrink-0 cursor-not-allowed whitespace-nowrap'
+                    : 'rounded-full bg-[#FFFFFF] text-[#0B0B0D] hover:bg-neutral-200 px-5 sm:px-6 py-3 min-h-[44px] text-sm font-bold transition shrink-0 cursor-pointer whitespace-nowrap'
+                }
+              >
+                {submitting ? 'Enviando...' : 'Solicitar cita'}
+              </button>
+            </div>
+          </div>
+        )}
       </form>
 
       {/* Weekly Hours Summary */}
