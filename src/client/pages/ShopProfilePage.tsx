@@ -206,7 +206,10 @@ function formatShopLocation(shop: ShopDetail): string {
   return parts.join(', ');
 }
 
-function formatPhoneMx(raw: string): string {
+const WHATSAPP_PREFILL_TEXT =
+  'Hola, vi su página en Kortea y quisiera información';
+
+function extractPhoneMx10(raw: string): string | null {
   const digits = (raw || '').replace(/\D/g, '');
   const local10 =
     digits.length === 12 && digits.startsWith('52')
@@ -214,10 +217,21 @@ function formatPhoneMx(raw: string): string {
       : digits.length === 13 && digits.startsWith('521')
         ? digits.slice(3)
         : digits;
-  if (local10.length === 10) {
+  return local10.length === 10 ? local10 : null;
+}
+
+function formatPhoneMx(raw: string): string {
+  const local10 = extractPhoneMx10(raw);
+  if (local10) {
     return `${local10.slice(0, 2)} ${local10.slice(2, 6)} ${local10.slice(6)}`;
   }
   return (raw || '').trim();
+}
+
+function buildWhatsAppUrl(raw: string): string | null {
+  const local10 = extractPhoneMx10(raw);
+  if (!local10) return null;
+  return `https://wa.me/52${local10}?text=${encodeURIComponent(WHATSAPP_PREFILL_TEXT)}`;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -1052,6 +1066,7 @@ export function ShopProfilePage() {
   const activeHeroIdx = galleryPhotos.length > 0 ? heroSlideIdx % galleryPhotos.length : 0;
   const formattedLocation = formatShopLocation(shop);
   const formattedPhone = formatPhoneMx(shop.phoneWhatsapp || '');
+  const whatsappUrl = buildWhatsAppUrl(shop.phoneWhatsapp || '');
   const galleryGridClass =
     galleryPhotos.length === 1
       ? 'grid-cols-1 max-w-xs'
@@ -1249,6 +1264,7 @@ export function ShopProfilePage() {
 
           {(formattedLocation ||
             formattedPhone ||
+            whatsappUrl ||
             shop.mapsUrl ||
             shop.instagramUrl ||
             shop.tiktokUrl) && (
@@ -1278,8 +1294,28 @@ export function ShopProfilePage() {
                   Abrir mapa <ExternalLink className="w-3 h-3" />
                 </a>
               )}
-              {(shop.instagramUrl || shop.tiktokUrl) && (
+              {(whatsappUrl || shop.instagramUrl || shop.tiktokUrl) && (
                 <div className="inline-flex flex-wrap items-center gap-2">
+                  {whatsappUrl && (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`WhatsApp de ${shop.name}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0B0B0D] hover:bg-[#1C1C21] border border-white/[0.14] text-neutral-100 hover:text-white font-medium transition"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        fillRule="evenodd"
+                        className="w-3.5 h-3.5 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2ZM17.84 15.97c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.37-.14-.2-1.18-1.57-1.18-2.99 0-1.42.74-2.12 1.01-2.41.26-.29.58-.36.77-.36h.56c.18 0 .42-.07.66.5.24.58.82 2.01.9 2.16.07.14.12.31.02.5-.1.2-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.74 1.22 1.59 1.98 1.1.98 2.02 1.28 2.31 1.43.29.14.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.38-.24.65-.14.26.1 1.68.79 1.97.94.29.14.48.22.55.34.07.12.07.7-.17 1.37Z" />
+                      </svg>
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
                   {shop.instagramUrl && (
                     <a
                       href={shop.instagramUrl}
