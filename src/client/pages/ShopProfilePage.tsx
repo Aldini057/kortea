@@ -31,6 +31,7 @@ import {
 } from '../api.js';
 import { CATEGORY_LABELS, DAY_NAMES_ES } from '../../shared/zmgZones.js';
 import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
+import { isLaunchProPromoActive } from '../../shared/promo.js';
 import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { NotFoundPage } from '../../components/NotFoundPage.js';
@@ -264,6 +265,7 @@ export function ShopProfilePage() {
   const effectivePlanTier = (shop?.planTier || 'FREE').trim().toUpperCase();
   const showDiscreetKorteaSignature =
     Boolean(shop) && shop?.isClaimed === true && effectivePlanTier === 'FREE';
+  const showLaunchProPromo = isLaunchProPromoActive();
 
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedPromoId, setSelectedPromoId] = useState('');
@@ -1088,6 +1090,11 @@ export function ShopProfilePage() {
             <p className="text-sm sm:text-[15px] font-semibold text-white leading-snug">
               ¿Eres el dueño de {shop.name}? Ya preparamos tu página en Kortea.
             </p>
+            {showLaunchProPromo && (
+              <p className="text-xs text-[#D4D4D8]">
+                Plan Pro gratis hasta el 28 de febrero · Sin tarjeta ni compromisos
+              </p>
+            )}
           </div>
           <Link
             to={`/registro?claim=${encodeURIComponent(shop.slug)}`}

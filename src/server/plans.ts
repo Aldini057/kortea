@@ -1,4 +1,11 @@
 import { addDaysToDateStr, getGdlNow } from './slots.js';
+import {
+  LAUNCH_PRO_PROMO_END,
+  LAUNCH_PRO_PROMO_END_DATE,
+  isLaunchProPromoActive
+} from '../shared/promo.js';
+
+export { LAUNCH_PRO_PROMO_END, LAUNCH_PRO_PROMO_END_DATE, isLaunchProPromoActive };
 
 export type PlanTier = 'FREE' | 'BASIC' | 'PRO';
 export type CashPeriod = 'today' | 'week' | 'month' | 'year';
@@ -24,6 +31,7 @@ export interface EffectivePlanInfo {
   graceEndsAt: string | null;
   inGracePeriod: boolean;
   isExpiredDowngrade: boolean;
+  isLaunchPromo: boolean;
   capabilities: PlanCapabilities;
 }
 
@@ -81,18 +89,33 @@ export function resolveEffectivePlan(
   const storedTier = normalizePlanTier(shop.plan_tier);
   const rawExp = shop.plan_expires_at?.trim() || null;
   const expDate = rawExp ? rawExp.slice(0, 10) : null;
+  const todayDate = todayGdl.slice(0, 10);
+  const hasTodayTime = todayGdl.length > 10;
+  const isLaunchPromoRecord = storedTier === 'PRO' && rawExp === LAUNCH_PRO_PROMO_END;
 
   let effectiveTier: PlanTier = storedTier;
   let graceEndsAt: string | null = null;
   let inGracePeriod = false;
   let isExpiredDowngrade = false;
+  let isLaunchPromo = false;
 
-  if (storedTier !== 'FREE' && expDate) {
-    graceEndsAt = addDaysToDateStr(expDate, GRACE_DAYS);
-    if (todayGdl > graceEndsAt) {
+  if (isLaunchPromoRecord) {
+    const isPromoExpired =
+      (hasTodayTime && todayGdl > LAUNCH_PRO_PROMO_END) ||
+      todayDate > LAUNCH_PRO_PROMO_END_DATE;
+    if (isPromoExpired) {
       effectiveTier = 'FREE';
       isExpiredDowngrade = true;
-    } else if (todayGdl > expDate) {
+    } else {
+      effectiveTier = 'PRO';
+      isLaunchPromo = true;
+    }
+  } else if (storedTier !== 'FREE' && expDate) {
+    graceEndsAt = addDaysToDateStr(expDate, GRACE_DAYS);
+    if (todayDate > graceEndsAt) {
+      effectiveTier = 'FREE';
+      isExpiredDowngrade = true;
+    } else if (todayDate > expDate) {
       inGracePeriod = true;
     }
   }
@@ -104,6 +127,7 @@ export function resolveEffectivePlan(
     graceEndsAt,
     inGracePeriod,
     isExpiredDowngrade,
+    isLaunchPromo,
     capabilities: getCapabilitiesForTier(effectiveTier)
   };
 }

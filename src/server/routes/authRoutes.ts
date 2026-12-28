@@ -11,6 +11,14 @@ import {
 import { sendOwnerOtpEmail, type OwnerOtpPurpose } from '../lib/email.js';
 import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
 import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
+import {
+  LAUNCH_PRO_PROMO_END,
+  LAUNCH_PRO_PROMO_END_DATE,
+  isLaunchProPromoActive,
+  normalizePlanTier,
+  resolveEffectivePlan,
+  type PlanTier
+} from '../plans.js';
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
@@ -755,6 +763,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const shopId = crypto.randomUUID();
     const staffId = crypto.randomUUID();
     const passwordHash = await hashPassword(password);
+    const launchPromoActive = isLaunchProPromoActive();
+    const initialPlanTier: PlanTier = launchPromoActive ? 'PRO' : 'FREE';
+    const initialPlanExpiresAt: string | null = launchPromoActive ? LAUNCH_PRO_PROMO_END : null;
 
     const statements: Array<{ sql: string; params?: unknown[] }> = [
       {
@@ -763,14 +774,16 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         params: [userId, fullName, phone, email, passwordHash]
       },
       {
-        sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, municipality, neighborhood, address_line, maps_url, latitude, longitude, phone_whatsapp, description, onboarding_completed)
-              VALUES (?, ?, ?, ?, ?, 'FREE', ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        sql: `INSERT INTO shops (id, owner_id, slug, name, category, plan_tier, plan_expires_at, municipality, neighborhood, address_line, maps_url, latitude, longitude, phone_whatsapp, description, onboarding_completed)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         params: [
           shopId,
           userId,
           slug,
           shopName,
           category,
+          initialPlanTier,
+          initialPlanExpiresAt,
           municipality,
           neighborhood,
           addressLine,
@@ -830,7 +843,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           id: shopId,
           slug,
           name: shopName,
-          planTier: 'FREE',
+          planTier: initialPlanTier,
+          planExpiresAt: initialPlanExpiresAt,
           onboardingCompleted: false,
           onboarding_completed: 0
         },
@@ -1008,12 +1022,13 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           slug: string;
           name: string;
           plan_tier: string;
+          plan_expires_at: string | null;
           phone_whatsapp: string;
           is_claimed: number;
           claim_code: string | null;
         }>(
           c.env.DB,
-          `SELECT id, slug, name, plan_tier, phone_whatsapp, is_claimed, claim_code
+          `SELECT id, slug, name, plan_tier, plan_expires_at, phone_whatsapp, is_claimed, claim_code
            FROM shops
            WHERE slug = ?
            LIMIT 1`,
@@ -1024,12 +1039,13 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           slug: string;
           name: string;
           plan_tier: string;
+          plan_expires_at: string | null;
           phone_whatsapp: string;
           is_claimed: number;
           claim_code: string | null;
         }>(
           c.env.DB,
-          `SELECT id, slug, name, plan_tier, phone_whatsapp, is_claimed, claim_code
+          `SELECT id, slug, name, plan_tier, plan_expires_at, phone_whatsapp, is_claimed, claim_code
            FROM shops
            WHERE is_claimed = 0 AND UPPER(claim_code) = ?
            LIMIT 1`,
@@ -1097,6 +1113,21 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const passwordHash = await hashPassword(password);
     const ownerChairLabel = `${fullName.split(' ')[0]} (Dueño)`;
 
+    const launchPromoActive = isLaunchProPromoActive();
+    const existingTier = normalizePlanTier(shop.plan_tier);
+    const existingExpDate = shop.plan_expires_at?.trim().slice(0, 10) || null;
+    const shouldGrantLaunchPromo =
+      launchPromoActive &&
+      !(
+        existingTier === 'PRO' &&
+        existingExpDate !== null &&
+        existingExpDate > LAUNCH_PRO_PROMO_END_DATE
+      );
+    const nextPlanTier: PlanTier = shouldGrantLaunchPromo ? 'PRO' : existingTier;
+    const nextPlanExpiresAt: string | null = shouldGrantLaunchPromo
+      ? LAUNCH_PRO_PROMO_END
+      : shop.plan_expires_at;
+
     const statements: Array<{ sql: string; params?: unknown[] }> = [
       {
         sql: `INSERT INTO users (id, role, full_name, phone, email, password_hash)
@@ -1105,9 +1136,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       },
       {
         sql: `UPDATE shops
-              SET owner_id = ?, is_claimed = 1, claim_code = NULL, is_published = 1
+              SET owner_id = ?, is_claimed = 1, claim_code = NULL, is_published = 1, plan_tier = ?, plan_expires_at = ?
               WHERE id = ? AND is_claimed = 0`,
-        params: [userId, shop.id]
+        params: [userId, nextPlanTier, nextPlanExpiresAt, shop.id]
       }
     ];
 
@@ -1138,6 +1169,10 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       );
     }
 
+    const resolvedPlan = resolveEffectivePlan({
+      plan_tier: nextPlanTier,
+      plan_expires_at: nextPlanExpiresAt
+    });
     const token = await signToken({ userId, role: 'OWNER', shopId: shop.id }, getJwtSecret(c.env));
     return c.json({
       token,
@@ -1146,7 +1181,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         id: shop.id,
         slug: shop.slug,
         name: shop.name,
-        planTier: shop.plan_tier,
+        planTier: resolvedPlan.effectiveTier,
+        planExpiresAt: nextPlanExpiresAt,
         onboardingCompleted: false,
         onboarding_completed: 0
       }
@@ -1192,10 +1228,11 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       slug: string;
       name: string;
       plan_tier: string;
+      plan_expires_at: string | null;
       onboarding_completed: number;
     }>(
       c.env.DB,
-      `SELECT id, slug, name, plan_tier, onboarding_completed FROM shops WHERE owner_id = ? LIMIT 1`,
+      `SELECT id, slug, name, plan_tier, plan_expires_at, onboarding_completed FROM shops WHERE owner_id = ? LIMIT 1`,
       [user.id]
     );
     const shop = shopRes.rows[0];
@@ -1203,6 +1240,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'No se encontró una barbería asociada a esta cuenta.' }, 404);
     }
 
+    const resolvedPlan = resolveEffectivePlan(shop);
     const token = await signToken(
       { userId: user.id, role: user.role, shopId: shop.id },
       getJwtSecret(c.env)
@@ -1220,7 +1258,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         id: shop.id,
         slug: shop.slug,
         name: shop.name,
-        planTier: shop.plan_tier,
+        planTier: resolvedPlan.effectiveTier,
+        planExpiresAt: resolvedPlan.planExpiresAt,
         onboardingCompleted: Number(shop.onboarding_completed ?? 1) !== 0,
         onboarding_completed: Number(shop.onboarding_completed ?? 1) === 0 ? 0 : 1
       }
@@ -1243,10 +1282,11 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         slug: string;
         name: string;
         plan_tier: string;
+        plan_expires_at: string | null;
         onboarding_completed: number;
       }>(
         c.env.DB,
-        `SELECT id, slug, name, plan_tier, onboarding_completed FROM shops WHERE id = ?`,
+        `SELECT id, slug, name, plan_tier, plan_expires_at, onboarding_completed FROM shops WHERE id = ?`,
         [auth.shopId]
       ),
       query<{ code: string; scans_count: number }>(
@@ -1257,6 +1297,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     ]);
 
     const shopRow = shopRes.rows[0];
+    const resolvedPlan = shopRow ? resolveEffectivePlan(shopRow) : null;
     const onboardingVal = shopRow
       ? Number(shopRow.onboarding_completed ?? 1) === 0
         ? 0
@@ -1267,6 +1308,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       shop: shopRow
         ? {
             ...shopRow,
+            plan_tier: resolvedPlan!.effectiveTier,
+            planTier: resolvedPlan!.effectiveTier,
+            planExpiresAt: resolvedPlan!.planExpiresAt,
             onboarding_completed: onboardingVal,
             onboardingCompleted: onboardingVal === 1
           }

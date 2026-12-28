@@ -20,6 +20,7 @@ import { ApiError, apiRequest, setAuthToken } from '../api.js';
 import { matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
 import { extractFirstUrl, isAllowedGoogleMapsUrl } from '../../shared/geo.js';
 import { isStrongPassword, PASSWORD_POLICY_ERROR } from '../../shared/password.js';
+import { isLaunchProPromoActive } from '../../shared/promo.js';
 import { PasswordChecklist } from '../../components/PasswordChecklist.js';
 
 interface AuthResponse {
@@ -100,6 +101,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [searchParams] = useSearchParams();
   const qrFromUrl = searchParams.get('qr') || '';
   const claimFromUrl = (searchParams.get('claim') || '').trim();
+  const showLaunchProPromo = isLaunchProPromoActive();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -1117,6 +1119,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           <p className="text-xs text-[#9A9AA3]">
             Ya preparamos tu perfil y tu QR permanente. Valida tu código de invitación, crea tu cuenta y personaliza tus precios en minutos.
           </p>
+          {showLaunchProPromo && (
+            <p className="text-xs font-medium text-[#D4D4D8] pt-0.5">
+              Plan Pro gratis hasta el 28 de febrero · Sin tarjeta ni compromisos
+            </p>
+          )}
         </div>
 
         {claimLookingUp && !claimShop && (
@@ -1428,6 +1435,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         <p className="text-xs text-[#9A9AA3]">
           Plan Gratis permanente ($0 MXN/mes): recibe solicitudes con tu aprobación manual, link directo y QR para tu espejo.
         </p>
+        {showLaunchProPromo && (
+          <p className="text-xs font-medium text-[#D4D4D8] pt-0.5">
+            Plan Pro gratis hasta el 28 de febrero · Sin tarjeta ni compromisos
+          </p>
+        )}
       </div>
 
       {qrCode && (

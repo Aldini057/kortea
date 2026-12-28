@@ -327,6 +327,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         graceEndsAt: planInfo.graceEndsAt,
         inGracePeriod: planInfo.inGracePeriod,
         isExpiredDowngrade: planInfo.isExpiredDowngrade,
+        isLaunchPromo: planInfo.isLaunchPromo,
         capabilities: planInfo.capabilities,
         isVerified: planInfo.isExpiredDowngrade ? false : Boolean(shop.is_verified),
         municipality: shop.municipality,

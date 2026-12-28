@@ -55,6 +55,7 @@ import {
 } from '../pwa.js';
 import { extractCoordsFromMapsUrl, extractFirstUrl, isAllowedGoogleMapsUrl } from '../../shared/geo.js';
 import { DAY_NAMES_ES, matchZmgNeighborhood, ZMG_ZONES } from '../../shared/zmgZones.js';
+import { isLaunchProPromoDate } from '../../shared/promo.js';
 import { ConfirmModal, type ConfirmSummaryItem } from '../../components/ConfirmModal.js';
 import { DeleteShopModal } from '../../components/DeleteShopModal.js';
 import { KorteaPromoBanner } from '../../components/KorteaPromoBanner.js';
@@ -134,6 +135,7 @@ interface OverviewData {
     graceEndsAt?: string | null;
     inGracePeriod?: boolean;
     isExpiredDowngrade?: boolean;
+    isLaunchPromo?: boolean;
     capabilities: PlanCapabilities;
     isVerified: boolean;
     municipality: string;
@@ -2187,6 +2189,10 @@ export function OwnerPanelPage() {
   const neighborhoods =
     ZMG_ZONES.find((z) => z.municipality === profMunicipality)?.neighborhoods || [];
 
+  const isLaunchProPromo =
+    overview.shop.planTier === 'PRO' &&
+    (Boolean(overview.shop.isLaunchPromo) || isLaunchProPromoDate(overview.shop.planExpiresAt));
+
   return (
     <div className="space-y-5">
 
@@ -2208,6 +2214,24 @@ export function OwnerPanelPage() {
           </span>
           <span className="underline shrink-0">Ver plan</span>
         </button>
+      )}
+
+      {isLaunchProPromo && isMainRoute && (
+        <div className="px-4 py-2.5 rounded-2xl bg-[#141417] border border-white/[0.10] text-xs text-[#D4D4D8] flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-[#FAFAFA] shrink-0" />
+            <span>
+              Plan Pro de lanzamiento · Gratis hasta el 28 de feb. Después eliges Gratis ($0), Básico ($50) o Pro ($150)
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => openSettings('TEAM')}
+            className="text-[11px] font-semibold text-[#FAFAFA] hover:text-white underline underline-offset-4 shrink-0 cursor-pointer"
+          >
+            Ver planes
+          </button>
+        </div>
       )}
 
       {/* Rotating Kortea Promo Banner on FREE / BASIC accounts (hidden on PRO) */}
@@ -5217,6 +5241,15 @@ export function OwnerPanelPage() {
                 </span>
               )}
             </div>
+
+            {isLaunchProPromo && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/[0.10] text-xs text-[#D4D4D8] flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-[#FAFAFA] shrink-0" />
+                <span>
+                  Plan Pro de lanzamiento · Gratis hasta el 28 de feb. Después eliges Gratis ($0), Básico ($50) o Pro ($150)
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               {(
