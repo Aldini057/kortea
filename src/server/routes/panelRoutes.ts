@@ -1,10 +1,19 @@
 import type { Hono } from 'hono';
 import { notifyClientAppointmentDecisionPush } from '../webpush.js';
 import QRCode from 'qrcode/lib/browser.js';
-import { batch, query, type Env } from '../db.js';
+import { batch, nowIso, query, type Env } from '../db.js';
 import { requireOwnerAuth } from '../auth.js';
 import { resolveEffectivePlan, type CashPeriod } from '../plans.js';
-import { getGdlNow, parseTimeToMinutes } from '../slots.js';
+import {
+  calculateAvailableSlots,
+  getDayOfWeekFromDateStr,
+  getGdlNow,
+  minutesToTime,
+  normalizeScheduleRow,
+  parseTimeToMinutes,
+  type BusyApptRow,
+  type RawScheduleRow
+} from '../slots.js';
 import { extractCoordsFromMapsUrl } from '../../shared/geo.js';
 import {
   applyAppointmentDecisionOp,
@@ -36,6 +45,9 @@ function normalizePhone10(raw: string): string {
   if (digits.length === 13 && digits.startsWith('521')) return digits.slice(3);
   return digits.slice(-10);
 }
+
+const DATE_YYYY_MM_DD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_HH_MM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 const VALID_GALLERY_URL_RE = /^\/api\/media\/[a-zA-Z0-9_./-]+$/;
 
@@ -120,6 +132,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       ),
       query<{
         id: string;
+        staff_id: string;
+        service_id: string;
         client_name: string;
         client_phone: string;
         client_notes: string | null;
@@ -140,7 +154,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       }>(
         c.env.DB,
         `SELECT
-           a.id, a.client_name, a.client_phone, a.client_notes,
+           a.id, a.staff_id, a.service_id, a.client_name, a.client_phone, a.client_notes,
            a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
            a.status, a.proposed_date, a.proposed_start_time, a.created_at,
            sv.name AS service_name, sv.duration_min AS service_duration,
@@ -150,7 +164,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            (SELECT COUNT(*) FROM appointments prev
             WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
               AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
-                   OR prev.client_phone = a.client_phone)) AS completed_visits_count
+                   OR (a.client_phone != '' AND prev.client_phone = a.client_phone))) AS completed_visits_count
          FROM appointments a
          JOIN services sv ON sv.id = a.service_id
          JOIN shop_staff st ON st.id = a.staff_id
@@ -162,6 +176,8 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       ),
       query<{
         id: string;
+        staff_id: string;
+        service_id: string;
         client_name: string;
         client_phone: string;
         client_notes: string | null;
@@ -180,7 +196,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       }>(
         c.env.DB,
         `SELECT
-           a.id, a.client_name, a.client_phone, a.client_notes,
+           a.id, a.staff_id, a.service_id, a.client_name, a.client_phone, a.client_notes,
            a.appointment_date, a.start_time, a.end_time, a.quoted_total_mxn,
            a.status, a.rejection_reason,
            sv.name AS service_name, sv.duration_min AS service_duration,
@@ -190,7 +206,7 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
            (SELECT COUNT(*) FROM appointments prev
             WHERE prev.shop_id = a.shop_id AND prev.status = 'COMPLETED'
               AND ((a.client_user_id IS NOT NULL AND prev.client_user_id = a.client_user_id)
-                   OR prev.client_phone = a.client_phone)) AS completed_visits_count
+                   OR (a.client_phone != '' AND prev.client_phone = a.client_phone))) AS completed_visits_count
          FROM appointments a
          JOIN services sv ON sv.id = a.service_id
          JOIN shop_staff st ON st.id = a.staff_id
@@ -378,6 +394,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         serviceName: r.service_name,
         serviceDuration: r.service_duration,
         staffName: r.staff_name,
+        staffId: r.staff_id,
+        serviceId: r.service_id,
+        durationMin: Math.max(15, parseTimeToMinutes(r.end_time) - parseTimeToMinutes(r.start_time)),
         promoTitle: r.promo_title,
         reservedProducts: reservedByAppt.get(r.id) || [],
         createdAt: r.created_at,
@@ -399,6 +418,9 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
         serviceName: r.service_name,
         serviceDuration: r.service_duration,
         staffName: r.staff_name,
+        staffId: r.staff_id,
+        serviceId: r.service_id,
+        durationMin: Math.max(15, parseTimeToMinutes(r.end_time) - parseTimeToMinutes(r.start_time)),
         promoTitle: r.promo_title,
         reservedProducts: reservedByAppt.get(r.id) || [],
         isRegisteredClient: Boolean(r.is_registered_client),
@@ -573,6 +595,623 @@ export function registerPanelRoutes(app: Hono<{ Bindings: Env }>): void {
       }
       throw err;
     }
+  });
+
+  app.get('/api/panel/slots', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const q = c.req.query();
+    const nowGdl = getGdlNow();
+    const targetDate = q.date?.trim() || nowGdl.date;
+    if (!DATE_YYYY_MM_DD_RE.test(targetDate)) {
+      return c.json({ error: 'Fecha inválida (usa YYYY-MM-DD).' }, 400);
+    }
+
+    const shopRes = await query<{
+      id: string;
+      plan_tier: string;
+      plan_expires_at: string | null;
+      slot_interval_min: number;
+      closed_today_override: string | null;
+    }>(
+      c.env.DB,
+      `SELECT id, plan_tier, plan_expires_at, slot_interval_min, closed_today_override
+       FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const shop = shopRes.rows[0];
+    if (!shop) {
+      return c.json({ error: 'Negocio no encontrado.' }, 404);
+    }
+
+    await expireStalePendingAppointments(c.env.DB, shop.id);
+    const planInfo = resolveEffectivePlan(shop, nowGdl.date);
+
+    let durationMin = 30;
+    const rawDuration = q.durationMin?.trim();
+    if (rawDuration !== undefined && rawDuration !== '' && Number.isFinite(Number(rawDuration))) {
+      durationMin = Math.max(15, Math.min(240, Math.round(Number(rawDuration))));
+    } else if (q.serviceId?.trim()) {
+      const svcRes = await query<{ duration_min: number }>(
+        c.env.DB,
+        `SELECT duration_min FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [q.serviceId.trim(), shop.id]
+      );
+      if (svcRes.rows[0]) durationMin = svcRes.rows[0].duration_min;
+    } else {
+      const firstSvcRes = await query<{ duration_min: number }>(
+        c.env.DB,
+        `SELECT duration_min FROM services
+         WHERE shop_id = ? AND is_active = 1
+         ORDER BY sort_order ASC, price_mxn ASC, id ASC
+         LIMIT 1`,
+        [shop.id]
+      );
+      if (firstSvcRes.rows[0]) durationMin = firstSvcRes.rows[0].duration_min;
+    }
+
+    const stRes = await query<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM shop_staff
+       WHERE shop_id = ? AND is_active = 1
+       ORDER BY is_owner_chair DESC, created_at ASC, id ASC`,
+      [shop.id]
+    );
+    const allowedStaffIds = stRes.rows
+      .slice(0, planInfo.capabilities.maxStaff)
+      .map((r) => r.id);
+
+    if (allowedStaffIds.length === 0) {
+      return c.json({
+        date: targetDate,
+        staffId: null,
+        durationMin,
+        slots: [],
+        closedReason: 'NONE' as const
+      });
+    }
+
+    const requestedStaffId = q.staffId?.trim();
+    const explicitStaffId =
+      requestedStaffId && allowedStaffIds.includes(requestedStaffId)
+        ? requestedStaffId
+        : undefined;
+    const excludeAppointmentId = q.excludeAppointmentId?.trim() || '';
+
+    const dow = getDayOfWeekFromDateStr(targetDate);
+    const apptConditions = [
+      'shop_id = ?',
+      '(appointment_date = ? OR proposed_date = ?)',
+      `status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`
+    ];
+    const apptParams: unknown[] = [shop.id, targetDate, targetDate];
+    if (explicitStaffId) {
+      apptConditions.push('(staff_id = ? OR staff_id IS NULL)');
+      apptParams.push(explicitStaffId);
+    }
+    if (excludeAppointmentId) {
+      apptConditions.push('id != ?');
+      apptParams.push(excludeAppointmentId);
+    }
+
+    const [schedRes, apptsRes] = await Promise.all([
+      query<RawScheduleRow>(
+        c.env.DB,
+        `SELECT day_of_week, open_time, close_time, break_start, break_end, is_closed
+         FROM shop_schedules WHERE shop_id = ? AND day_of_week = ? LIMIT 1`,
+        [shop.id, dow]
+      ),
+      query<BusyApptRow>(
+        c.env.DB,
+        `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+         FROM appointments
+         WHERE ${apptConditions.join(' AND ')}`,
+        apptParams
+      )
+    ]);
+
+    const result = calculateAvailableSlots({
+      targetDate,
+      durationMin,
+      intervalMin: shop.slot_interval_min,
+      closedTodayOverride: shop.closed_today_override,
+      schedule: normalizeScheduleRow(schedRes.rows[0]),
+      appointments: apptsRes.rows,
+      staffId: explicitStaffId,
+      staffIds: explicitStaffId ? undefined : allowedStaffIds,
+      nowGdl
+    });
+
+    return c.json({
+      date: targetDate,
+      staffId: explicitStaffId ?? null,
+      durationMin,
+      slots: result.slots,
+      closedReason: result.closedReason
+    });
+  });
+
+  app.post('/api/panel/appointments/manual', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      clientName?: string;
+      date?: string;
+      time?: string;
+      staffId?: string;
+      serviceId?: string;
+      durationMin?: number;
+      clientPhone?: string;
+      note?: string;
+    };
+
+    const clientName = String(body.clientName || '').trim().slice(0, 80);
+    const date = String(body.date || '').trim();
+    const time = String(body.time || '').trim();
+    const rawPhone = String(body.clientPhone || '').trim();
+    const clientPhone = rawPhone
+      ? normalizePhone10(rawPhone) || rawPhone.replace(/\D/g, '').slice(0, 15)
+      : '';
+    const note = String(body.note || '').trim().slice(0, 240) || null;
+
+    if (!clientName) {
+      return c.json({ error: 'Escribe el nombre de quien apartó o el motivo del bloqueo.' }, 400);
+    }
+    if (!DATE_YYYY_MM_DD_RE.test(date)) {
+      return c.json({ error: 'Fecha inválida (usa YYYY-MM-DD).' }, 400);
+    }
+    if (!TIME_HH_MM_RE.test(time)) {
+      return c.json({ error: 'Hora inválida (usa HH:MM).' }, 400);
+    }
+
+    const nowGdl = getGdlNow();
+    const shopRes = await query<{
+      id: string;
+      plan_tier: string;
+      plan_expires_at: string | null;
+      slot_interval_min: number;
+      closed_today_override: string | null;
+    }>(
+      c.env.DB,
+      `SELECT id, plan_tier, plan_expires_at, slot_interval_min, closed_today_override
+       FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const shop = shopRes.rows[0];
+    if (!shop) {
+      return c.json({ error: 'Negocio no encontrado.' }, 404);
+    }
+
+    await expireStalePendingAppointments(c.env.DB, shop.id);
+    const planInfo = resolveEffectivePlan(shop, nowGdl.date);
+
+    const stRes = await query<{ id: string; display_name: string }>(
+      c.env.DB,
+      `SELECT id, display_name FROM shop_staff
+       WHERE shop_id = ? AND is_active = 1
+       ORDER BY is_owner_chair DESC, created_at ASC, id ASC`,
+      [shop.id]
+    );
+    const allowedStaff = stRes.rows.slice(0, planInfo.capabilities.maxStaff);
+    if (allowedStaff.length === 0) {
+      return c.json({ error: 'No hay sillas activas en tu negocio.' }, 400);
+    }
+
+    const reqServiceId = String(body.serviceId || '').trim();
+    const isBlockOnly = !reqServiceId || reqServiceId === '__BLOCK__';
+    let service:
+      | { id: string; name: string; duration_min: number; price_mxn: number }
+      | undefined;
+    let durationMin = 30;
+    let quotedTotalMxn = 0;
+
+    if (!isBlockOnly) {
+      const svcRes = await query<{
+        id: string;
+        name: string;
+        duration_min: number;
+        price_mxn: number;
+      }>(
+        c.env.DB,
+        `SELECT id, name, duration_min, price_mxn
+         FROM services WHERE id = ? AND shop_id = ? LIMIT 1`,
+        [reqServiceId, shop.id]
+      );
+      service = svcRes.rows[0];
+      if (!service) {
+        return c.json({ error: 'Servicio no encontrado en tu negocio.' }, 404);
+      }
+      durationMin =
+        body.durationMin !== undefined && Number.isFinite(Number(body.durationMin))
+          ? Math.max(15, Math.min(240, Math.round(Number(body.durationMin))))
+          : service.duration_min;
+      quotedTotalMxn = Number(service.price_mxn);
+    } else {
+      const fallbackSvcRes = await query<{
+        id: string;
+        name: string;
+        duration_min: number;
+        price_mxn: number;
+      }>(
+        c.env.DB,
+        `SELECT id, name, duration_min, price_mxn
+         FROM services WHERE shop_id = ?
+         ORDER BY is_active DESC, sort_order ASC, price_mxn ASC, id ASC
+         LIMIT 1`,
+        [shop.id]
+      );
+      service = fallbackSvcRes.rows[0];
+      if (!service) {
+        return c.json({ error: 'Crea al menos un servicio antes de apartar horarios.' }, 400);
+      }
+      durationMin =
+        body.durationMin !== undefined && Number.isFinite(Number(body.durationMin))
+          ? Math.max(15, Math.min(240, Math.round(Number(body.durationMin))))
+          : 30;
+      quotedTotalMxn = 0;
+    }
+
+    const dow = getDayOfWeekFromDateStr(date);
+    const [schedRes, apptsRes] = await Promise.all([
+      query<RawScheduleRow>(
+        c.env.DB,
+        `SELECT day_of_week, open_time, close_time, break_start, break_end, is_closed
+         FROM shop_schedules WHERE shop_id = ? AND day_of_week = ? LIMIT 1`,
+        [shop.id, dow]
+      ),
+      query<BusyApptRow>(
+        c.env.DB,
+        `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+         FROM appointments
+         WHERE shop_id = ?
+           AND (appointment_date = ? OR proposed_date = ?)
+           AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')`,
+        [shop.id, date, date]
+      )
+    ]);
+
+    const schedule = normalizeScheduleRow(schedRes.rows[0]);
+    const requestedStaffId = String(body.staffId || '').trim();
+    let chosenStaff: { id: string; display_name: string } | undefined;
+    let chosenSlot: { startTime: string; endTime: string; label: string } | undefined;
+    let closedReason: 'NONE' | 'SCHEDULE_CLOSED' | 'CLOSED_TODAY_OVERRIDE' | 'PAST_DATE' = 'NONE';
+
+    if (requestedStaffId) {
+      chosenStaff = allowedStaff.find((s) => s.id === requestedStaffId);
+      if (!chosenStaff) {
+        return c.json({ error: 'Silla o barbero no válido o inactivo.' }, 400);
+      }
+      const check = calculateAvailableSlots({
+        targetDate: date,
+        durationMin,
+        intervalMin: shop.slot_interval_min,
+        closedTodayOverride: shop.closed_today_override,
+        schedule,
+        appointments: apptsRes.rows,
+        staffId: chosenStaff.id,
+        nowGdl
+      });
+      closedReason = check.closedReason;
+      chosenSlot = check.slots.find((s) => s.startTime === time);
+    } else {
+      for (const cand of allowedStaff) {
+        const check = calculateAvailableSlots({
+          targetDate: date,
+          durationMin,
+          intervalMin: shop.slot_interval_min,
+          closedTodayOverride: shop.closed_today_override,
+          schedule,
+          appointments: apptsRes.rows,
+          staffId: cand.id,
+          nowGdl
+        });
+        closedReason = check.closedReason;
+        const match = check.slots.find((s) => s.startTime === time);
+        if (match) {
+          chosenStaff = cand;
+          chosenSlot = match;
+          break;
+        }
+      }
+    }
+
+    if (!chosenSlot || !chosenStaff) {
+      const msg =
+        closedReason === 'PAST_DATE'
+          ? 'No puedes apartar un horario en una fecha pasada.'
+          : closedReason === 'CLOSED_TODAY_OVERRIDE'
+            ? 'Tu agenda está cerrada por el resto de hoy.'
+            : closedReason === 'SCHEDULE_CLOSED'
+              ? 'Tu negocio está cerrado ese día.'
+              : 'Ese horario ya está ocupado o fuera de tu horario de atención. Elige otro disponible.';
+      return c.json({ error: msg }, 409);
+    }
+
+    const apptId = crypto.randomUUID();
+    const respondedAt = nowIso();
+    await query(
+      c.env.DB,
+      `INSERT INTO appointments (
+         id, shop_id, staff_id, service_id, promotion_id, client_user_id,
+         client_name, client_phone, client_notes, appointment_date,
+         start_time, end_time, quoted_total_mxn, status, client_ack_status, responded_at
+       ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', 'CONFIRMED', ?)`,
+      [
+        apptId,
+        shop.id,
+        chosenStaff.id,
+        service.id,
+        clientName,
+        clientPhone,
+        note,
+        date,
+        chosenSlot.startTime,
+        chosenSlot.endTime,
+        quotedTotalMxn,
+        respondedAt
+      ]
+    );
+
+    return c.json(
+      {
+        appointment: {
+          id: apptId,
+          clientName,
+          clientPhone,
+          clientNotes: note,
+          date,
+          startTime: chosenSlot.startTime,
+          endTime: chosenSlot.endTime,
+          quotedTotalMxn,
+          status: 'CONFIRMED',
+          serviceId: service.id,
+          serviceName: service.name,
+          serviceDuration: service.duration_min,
+          durationMin,
+          staffId: chosenStaff.id,
+          staffName: chosenStaff.display_name,
+          isBlockOnly
+        }
+      },
+      201
+    );
+  });
+
+  app.patch('/api/panel/appointments/:id/reschedule', async (c) => {
+    const authRes = await requireOwnerAuth(c);
+    if (!authRes.ok) return authRes.res;
+    const auth = authRes.auth;
+
+    const id = c.req.param('id');
+    const body = (await c.req.json().catch(() => ({}))) as {
+      date?: string;
+      time?: string;
+      staffId?: string;
+    };
+
+    const date = String(body.date || '').trim();
+    const time = String(body.time || '').trim();
+    if (!DATE_YYYY_MM_DD_RE.test(date)) {
+      return c.json({ error: 'Fecha inválida (usa YYYY-MM-DD).' }, 400);
+    }
+    if (!TIME_HH_MM_RE.test(time)) {
+      return c.json({ error: 'Hora inválida (usa HH:MM).' }, 400);
+    }
+
+    const apptRes = await query<{
+      id: string;
+      shop_id: string;
+      staff_id: string;
+      service_id: string;
+      client_name: string;
+      client_phone: string;
+      client_notes: string | null;
+      appointment_date: string;
+      start_time: string;
+      end_time: string;
+      quoted_total_mxn: number;
+      status: string;
+      service_name: string;
+      service_duration: number;
+    }>(
+      c.env.DB,
+      `SELECT a.id, a.shop_id, a.staff_id, a.service_id,
+              a.client_name, a.client_phone, a.client_notes,
+              a.appointment_date, a.start_time, a.end_time,
+              a.quoted_total_mxn, a.status,
+              sv.name AS service_name, sv.duration_min AS service_duration
+       FROM appointments a
+       JOIN services sv ON sv.id = a.service_id
+       WHERE a.id = ? AND a.shop_id = ?
+       LIMIT 1`,
+      [id, auth.shopId]
+    );
+    const appt = apptRes.rows[0];
+    if (!appt) {
+      return c.json({ error: 'Cita no encontrada en tu negocio.' }, 404);
+    }
+    if (!['PENDING', 'CONFIRMED', 'COUNTER_PROPOSED'].includes(appt.status)) {
+      return c.json({ error: 'Solo puedes reagendar citas activas.' }, 400);
+    }
+
+    const rawDur = parseTimeToMinutes(appt.end_time) - parseTimeToMinutes(appt.start_time);
+    const durationMin =
+      rawDur >= 15 && rawDur <= 240 ? rawDur : Math.max(15, appt.service_duration || 30);
+
+    const nowGdl = getGdlNow();
+    const shopRes = await query<{
+      id: string;
+      plan_tier: string;
+      plan_expires_at: string | null;
+      slot_interval_min: number;
+      closed_today_override: string | null;
+    }>(
+      c.env.DB,
+      `SELECT id, plan_tier, plan_expires_at, slot_interval_min, closed_today_override
+       FROM shops WHERE id = ? LIMIT 1`,
+      [auth.shopId]
+    );
+    const shop = shopRes.rows[0];
+    if (!shop) {
+      return c.json({ error: 'Negocio no encontrado.' }, 404);
+    }
+
+    await expireStalePendingAppointments(c.env.DB, shop.id);
+    const planInfo = resolveEffectivePlan(shop, nowGdl.date);
+
+    const stRes = await query<{ id: string; display_name: string }>(
+      c.env.DB,
+      `SELECT id, display_name FROM shop_staff
+       WHERE shop_id = ? AND is_active = 1
+       ORDER BY is_owner_chair DESC, created_at ASC, id ASC`,
+      [shop.id]
+    );
+    const allowedStaff = stRes.rows.slice(0, planInfo.capabilities.maxStaff);
+    const requestedStaffId = String(body.staffId || '').trim();
+    const targetStaff = requestedStaffId
+      ? allowedStaff.find((s) => s.id === requestedStaffId)
+      : allowedStaff.find((s) => s.id === appt.staff_id) || allowedStaff[0];
+
+    if (!targetStaff) {
+      return c.json({ error: 'Silla o barbero no válido o inactivo.' }, 400);
+    }
+
+    const dow = getDayOfWeekFromDateStr(date);
+    const [schedRes, apptsRes] = await Promise.all([
+      query<RawScheduleRow>(
+        c.env.DB,
+        `SELECT day_of_week, open_time, close_time, break_start, break_end, is_closed
+         FROM shop_schedules WHERE shop_id = ? AND day_of_week = ? LIMIT 1`,
+        [shop.id, dow]
+      ),
+      query<BusyApptRow>(
+        c.env.DB,
+        `SELECT staff_id, appointment_date, start_time, end_time, status, proposed_date, proposed_start_time, proposed_end_time, created_at
+         FROM appointments
+         WHERE shop_id = ?
+           AND (staff_id = ? OR staff_id IS NULL)
+           AND (appointment_date = ? OR proposed_date = ?)
+           AND status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'COUNTER_PROPOSED')
+           AND id != ?`,
+        [shop.id, targetStaff.id, date, date, appt.id]
+      )
+    ]);
+
+    const schedule = normalizeScheduleRow(schedRes.rows[0]);
+    const check = calculateAvailableSlots({
+      targetDate: date,
+      durationMin,
+      intervalMin: shop.slot_interval_min,
+      closedTodayOverride: shop.closed_today_override,
+      schedule,
+      appointments: apptsRes.rows,
+      staffId: targetStaff.id,
+      nowGdl
+    });
+
+    let chosenSlot = check.slots.find((s) => s.startTime === time);
+
+    // Allow immediate same-time chair swap even within 15 min of start if the target chair is free
+    if (
+      !chosenSlot &&
+      date === appt.appointment_date &&
+      time === appt.start_time &&
+      targetStaff.id !== appt.staff_id &&
+      check.closedReason === 'NONE' &&
+      schedule &&
+      !schedule.is_closed
+    ) {
+      const startMin = parseTimeToMinutes(time);
+      const endMin = startMin + durationMin;
+      const openMin = parseTimeToMinutes(schedule.open_time);
+      const closeMin = parseTimeToMinutes(schedule.close_time);
+      const breakStartMin = schedule.break_start ? parseTimeToMinutes(schedule.break_start) : null;
+      const breakEndMin = schedule.break_end ? parseTimeToMinutes(schedule.break_end) : null;
+      const insideHours = startMin >= openMin && endMin <= closeMin;
+      const hitsBreak =
+        breakStartMin !== null &&
+        breakEndMin !== null &&
+        breakEndMin > breakStartMin &&
+        startMin < breakEndMin &&
+        endMin > breakStartMin;
+      const threeHoursAgoMs = Date.now() - 3 * 60 * 60 * 1000;
+      const collides = apptsRes.rows.some((other) => {
+        if (other.status === 'CONFIRMED' || other.status === 'COMPLETED') {
+          if (other.appointment_date !== date) return false;
+          const os = parseTimeToMinutes(other.start_time);
+          const oe = parseTimeToMinutes(other.end_time);
+          return startMin < oe && endMin > os;
+        }
+        if (other.status === 'COUNTER_PROPOSED') {
+          const effDate = other.proposed_date || other.appointment_date;
+          if (effDate !== date) return false;
+          const os = parseTimeToMinutes(other.proposed_start_time || other.start_time);
+          const oe = parseTimeToMinutes(other.proposed_end_time || other.end_time);
+          return startMin < oe && endMin > os;
+        }
+        if (other.status === 'PENDING') {
+          const createdMs = new Date(other.created_at).getTime();
+          if (other.appointment_date !== date || Number.isNaN(createdMs) || createdMs < threeHoursAgoMs) {
+            return false;
+          }
+          const os = parseTimeToMinutes(other.start_time);
+          const oe = parseTimeToMinutes(other.end_time);
+          return startMin < oe && endMin > os;
+        }
+        return false;
+      });
+      if (insideHours && !hitsBreak && !collides) {
+        chosenSlot = { startTime: time, endTime: minutesToTime(endMin), label: '' };
+      }
+    }
+
+    if (!chosenSlot) {
+      const msg =
+        check.closedReason === 'PAST_DATE'
+          ? 'No puedes reagendar a una fecha pasada.'
+          : check.closedReason === 'CLOSED_TODAY_OVERRIDE'
+            ? 'Tu agenda está cerrada por el resto de hoy.'
+            : check.closedReason === 'SCHEDULE_CLOSED'
+              ? 'Tu negocio está cerrado ese día.'
+              : 'Ese horario o silla ya está ocupado. Elige otro horario libre.';
+      return c.json({ error: msg }, 409);
+    }
+
+    const respondedAt = nowIso();
+    await query(
+      c.env.DB,
+      `UPDATE appointments
+       SET appointment_date = ?, start_time = ?, end_time = ?, staff_id = ?,
+           status = 'CONFIRMED', client_ack_status = 'CONFIRMED',
+           proposed_date = NULL, proposed_start_time = NULL, proposed_end_time = NULL,
+           responded_at = ?
+       WHERE id = ? AND shop_id = ?`,
+      [date, chosenSlot.startTime, chosenSlot.endTime, targetStaff.id, respondedAt, appt.id, shop.id]
+    );
+
+    return c.json({
+      appointment: {
+        id: appt.id,
+        clientName: appt.client_name,
+        clientPhone: appt.client_phone,
+        clientNotes: appt.client_notes,
+        date,
+        startTime: chosenSlot.startTime,
+        endTime: chosenSlot.endTime,
+        quotedTotalMxn: Number(appt.quoted_total_mxn),
+        status: 'CONFIRMED',
+        serviceId: appt.service_id,
+        serviceName: appt.service_name,
+        serviceDuration: appt.service_duration,
+        durationMin,
+        staffId: targetStaff.id,
+        staffName: targetStaff.display_name
+      }
+    });
   });
 
   app.get('/api/panel/close-today-summary', async (c) => {

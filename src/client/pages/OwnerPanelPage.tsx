@@ -111,6 +111,9 @@ interface ApptRow {
   serviceName: string;
   serviceDuration: number;
   staffName: string;
+  staffId?: string;
+  serviceId?: string;
+  durationMin?: number;
   promoTitle?: string | null;
   reservedProducts?: ReservedProductRow[];
   createdAt?: string;
@@ -119,6 +122,12 @@ interface ApptRow {
   noShowCount?: number;
   noShowHint?: boolean;
   isPhoneBlocked?: boolean;
+}
+
+interface PanelSlotItem {
+  startTime: string;
+  endTime: string;
+  label: string;
 }
 
 interface OverviewData {
@@ -438,6 +447,44 @@ export function OwnerPanelPage() {
     Array<{ productId: string; name: string; priceMxn: number; qty: number }>
   >([]);
 
+  // Free slots + manual booking + reschedule modals
+  const [freeSlotsOpen, setFreeSlotsOpen] = useState(true);
+  const [freeSlotsStaffId, setFreeSlotsStaffId] = useState('');
+  const [freeSlots, setFreeSlots] = useState<PanelSlotItem[]>([]);
+  const [freeSlotsClosedReason, setFreeSlotsClosedReason] = useState<
+    'NONE' | 'SCHEDULE_CLOSED' | 'CLOSED_TODAY_OVERRIDE' | 'PAST_DATE'
+  >('NONE');
+  const [freeSlotsLoading, setFreeSlotsLoading] = useState(false);
+  const [freeSlotsError, setFreeSlotsError] = useState('');
+  const [agendaSlotsTick, setAgendaSlotsTick] = useState(0);
+
+  const [manualModal, setManualModal] = useState<{
+    date: string;
+    time: string;
+    label: string;
+    serviceId: string;
+    staffId: string;
+    clientName: string;
+    clientPhone: string;
+    note: string;
+    showExtras: boolean;
+  } | null>(null);
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualError, setManualError] = useState('');
+  const manualNameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [reschedModal, setReschedModal] = useState<{
+    appointment: ApptRow;
+    date: string;
+    staffId: string;
+    time: string;
+  } | null>(null);
+  const [reschedSlots, setReschedSlots] = useState<PanelSlotItem[]>([]);
+  const [reschedClosedReason, setReschedClosedReason] = useState<string>('NONE');
+  const [reschedSlotsLoading, setReschedSlotsLoading] = useState(false);
+  const [reschedBusy, setReschedBusy] = useState(false);
+  const [reschedError, setReschedError] = useState('');
+
   // Cash register cumulative cart state
   const [walkInCategory, setWalkInCategory] = useState<'WALK_IN_SERVICE' | 'PRODUCT_SALE' | 'PROMO'>(
     'WALK_IN_SERVICE'
@@ -682,6 +729,7 @@ export function OwnerPanelPage() {
         if (defaultStaff) setWalkInStaffId(defaultStaff.id);
       }
       setBlockedPhones(blkRes.blockedPhones);
+      setAgendaSlotsTick((n) => n + 1);
       setError('');
       if (notifyHeader) {
         window.dispatchEvent(
@@ -825,6 +873,246 @@ export function OwnerPanelPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al cobrar la cita.');
+    }
+  }
+
+  const agendaPrimaryServiceId = (services.find((s) => s.isActive) || services[0])?.id || '';
+  const isManualModalOpen = Boolean(manualModal);
+  const reschedApptId = reschedModal?.appointment.id || '';
+  const reschedApptDate = reschedModal?.appointment.date || '';
+  const reschedApptStart = reschedModal?.appointment.startTime || '';
+  const reschedApptStaffId = reschedModal?.appointment.staffId || '';
+  const reschedApptDuration =
+    reschedModal?.appointment.durationMin || reschedModal?.appointment.serviceDuration || 30;
+  const reschedDate = reschedModal?.date || '';
+  const reschedStaffId = reschedModal?.staffId || '';
+
+  useEffect(() => {
+    if (!isMainRoute || tab !== 'AGENDA' || !overview?.shop.id) return;
+    const targetDate = selectedDate || overview.todayGdl;
+    if (!targetDate) return;
+    let cancelled = false;
+    setFreeSlotsLoading(true);
+    setFreeSlotsError('');
+
+    const qs = new URLSearchParams({ date: targetDate });
+    if (freeSlotsStaffId) qs.set('staffId', freeSlotsStaffId);
+    if (agendaPrimaryServiceId) qs.set('serviceId', agendaPrimaryServiceId);
+
+    apiRequest<{
+      date: string;
+      staffId: string | null;
+      durationMin: number;
+      slots: PanelSlotItem[];
+      closedReason: 'NONE' | 'SCHEDULE_CLOSED' | 'CLOSED_TODAY_OVERRIDE' | 'PAST_DATE';
+    }>(`/api/panel/slots?${qs.toString()}`, {}, true)
+      .then((res) => {
+        if (cancelled) return;
+        setFreeSlots(res.slots || []);
+        setFreeSlotsClosedReason(res.closedReason || 'NONE');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setFreeSlots([]);
+        setFreeSlotsClosedReason('NONE');
+        setFreeSlotsError(
+          err instanceof Error ? err.message : 'No pudimos cargar los horarios libres.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setFreeSlotsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isMainRoute,
+    tab,
+    overview?.shop.id,
+    overview?.todayGdl,
+    selectedDate,
+    freeSlotsStaffId,
+    agendaPrimaryServiceId,
+    agendaSlotsTick
+  ]);
+
+  useEffect(() => {
+    if (!isManualModalOpen) return;
+    const timer = window.setTimeout(() => {
+      manualNameInputRef.current?.focus();
+    }, 20);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !manualBusy) {
+        setManualModal(null);
+        setManualError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isManualModalOpen, manualBusy]);
+
+  useEffect(() => {
+    if (!reschedApptId || !reschedDate) return;
+    let cancelled = false;
+    setReschedSlotsLoading(true);
+    setReschedError('');
+
+    const qs = new URLSearchParams({
+      date: reschedDate,
+      durationMin: String(Math.max(15, reschedApptDuration)),
+      excludeAppointmentId: reschedApptId
+    });
+    if (reschedStaffId) qs.set('staffId', reschedStaffId);
+
+    apiRequest<{
+      slots: PanelSlotItem[];
+      closedReason: string;
+    }>(`/api/panel/slots?${qs.toString()}`, {}, true)
+      .then((res) => {
+        if (cancelled) return;
+        const nextSlots = res.slots || [];
+        setReschedSlots(nextSlots);
+        setReschedClosedReason(res.closedReason || 'NONE');
+        setReschedModal((prev) => {
+          if (!prev) return prev;
+          const keepCurrent =
+            prev.time &&
+            (nextSlots.some((s) => s.startTime === prev.time) ||
+              (prev.date === reschedApptDate &&
+                prev.staffId !== reschedApptStaffId &&
+                prev.time === reschedApptStart));
+          if (keepCurrent) return prev;
+          if (
+            prev.date === reschedApptDate &&
+            prev.staffId !== reschedApptStaffId &&
+            nextSlots.some((s) => s.startTime === reschedApptStart)
+          ) {
+            return { ...prev, time: reschedApptStart };
+          }
+          return { ...prev, time: '' };
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setReschedSlots([]);
+        setReschedClosedReason('NONE');
+        setReschedError(
+          err instanceof Error ? err.message : 'No pudimos cargar horarios disponibles.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setReschedSlotsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    reschedApptId,
+    reschedDate,
+    reschedStaffId,
+    reschedApptDuration,
+    reschedApptDate,
+    reschedApptStart,
+    reschedApptStaffId
+  ]);
+
+  useEffect(() => {
+    if (!reschedApptId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !reschedBusy) {
+        setReschedModal(null);
+        setReschedError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [reschedApptId, reschedBusy]);
+
+  async function handleCreateManualAppointment(e: FormEvent) {
+    e.preventDefault();
+    if (!manualModal || manualBusy) return;
+    const clientName = manualModal.clientName.trim();
+    if (!clientName) {
+      setManualError('Escribe el nombre de quien apartó o el motivo del bloqueo.');
+      manualNameInputRef.current?.focus();
+      return;
+    }
+    setManualBusy(true);
+    setManualError('');
+    try {
+      const isBlockOnly = !manualModal.serviceId || manualModal.serviceId === '__BLOCK__';
+      await apiRequest(
+        '/api/panel/appointments/manual',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            clientName,
+            date: manualModal.date,
+            time: manualModal.time,
+            staffId: manualModal.staffId || undefined,
+            serviceId: isBlockOnly ? undefined : manualModal.serviceId,
+            durationMin: isBlockOnly ? 30 : undefined,
+            clientPhone: manualModal.clientPhone.trim() || undefined,
+            note: manualModal.note.trim() || undefined
+          })
+        },
+        true
+      );
+      const bookedDate = manualModal.date;
+      const bookedLabel = manualModal.label;
+      setManualModal(null);
+      setMsg(
+        isBlockOnly
+          ? `Horario bloqueado (${bookedLabel}) para ${clientName}.`
+          : `Horario apartado (${bookedLabel}) para ${clientName}.`
+      );
+      await loadAll(bookedDate);
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : 'No se pudo apartar el horario.');
+    } finally {
+      setManualBusy(false);
+    }
+  }
+
+  async function handleSaveReschedule(e: FormEvent) {
+    e.preventDefault();
+    if (!reschedModal || reschedBusy) return;
+    if (!reschedModal.date || !reschedModal.time) {
+      setReschedError('Elige una fecha y un horario disponible.');
+      return;
+    }
+    setReschedBusy(true);
+    setReschedError('');
+    try {
+      await apiRequest(
+        `/api/panel/appointments/${reschedModal.appointment.id}/reschedule`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            date: reschedModal.date,
+            time: reschedModal.time,
+            staffId: reschedModal.staffId || undefined
+          })
+        },
+        true
+      );
+      const clientName = reschedModal.appointment.clientName;
+      const nextDate = reschedModal.date;
+      const nextTime = reschedModal.time;
+      setReschedModal(null);
+      setMsg(
+        `Cita de ${clientName} reagendada para ${formatDateFriendly(nextDate, overview?.todayGdl)} · ${formatTime12(nextTime)}.`
+      );
+      await loadAll(selectedDate || overview?.todayGdl);
+    } catch (err) {
+      setReschedError(err instanceof Error ? err.message : 'No se pudo reagendar la cita.');
+    } finally {
+      setReschedBusy(false);
     }
   }
 
@@ -2183,6 +2471,9 @@ export function OwnerPanelPage() {
   const caps = overview.shop.capabilities;
   const activeOpTab: 'AGENDA' | 'CASH' = tab === 'CASH' ? 'CASH' : 'AGENDA';
   const activeProducts = products.filter((p) => p.isActive);
+  const activeServices = services.filter((s) => s.isActive);
+  const primaryService = activeServices[0] || services[0] || null;
+  const activeStaffChairs = staffList.filter((s) => s.isActive).slice(0, caps.maxStaff);
   const activePromotions = promotions.filter(
     (pr) => pr.isActive && (!pr.validUntil || pr.validUntil >= overview.todayGdl)
   );
@@ -2447,8 +2738,8 @@ export function OwnerPanelPage() {
                               {formatTime12(a.startTime)}
                             </div>
                             <div className="text-xs text-[#9A9AA3]">
-                              {a.serviceName} ({a.serviceDuration} min) • {a.staffName} • Tel:{' '}
-                              {a.clientPhone}
+                              {a.serviceName} ({a.serviceDuration} min) • {a.staffName}
+                              {a.clientPhone ? ` • Tel: ${a.clientPhone}` : ''}
                             </div>
                             <div className="text-[11px] font-semibold text-amber-300 mt-0.5">
                               {a.isRegisteredClient ? 'Cuenta verificada' : 'Sin cuenta'} •{' '}
@@ -2495,7 +2786,7 @@ export function OwnerPanelPage() {
                             <span className="font-bold text-sm text-[#FAFAFA] block">
                               ${a.quotedTotalMxn}
                             </span>
-                            {caps.allowNoShowDetector && !a.isPhoneBlocked && (
+                            {caps.allowNoShowDetector && a.clientPhone && !a.isPhoneBlocked && (
                               <button
                                 type="button"
                                 onClick={() => void blockClientPhone(a.clientPhone)}
@@ -2742,6 +3033,131 @@ export function OwnerPanelPage() {
                 </div>
               </div>
 
+              {/* Collapsible Free Slots for quick manual booking / blocking */}
+              {(() => {
+                const activeAgendaDate = selectedDate || overview.todayGdl;
+                const friendlyAgenda = formatDateFriendly(activeAgendaDate, overview.todayGdl);
+                const freeSlotsTitle =
+                  friendlyAgenda === 'Hoy'
+                    ? 'Horarios libres hoy'
+                    : friendlyAgenda === 'Mañana'
+                      ? 'Horarios libres mañana'
+                      : `Horarios libres · ${formatAgendaDateMx(activeAgendaDate)}`;
+                return (
+                  <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setFreeSlotsOpen((prev) => !prev)}
+                      aria-expanded={freeSlotsOpen}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Clock className="w-4 h-4 text-[#9A9AA3] shrink-0" />
+                        <span className="text-xs sm:text-sm font-bold text-[#FAFAFA] truncate">
+                          {freeSlotsTitle}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-2 shrink-0">
+                        <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] text-[11px] font-semibold text-[#D4D4D8] tabular-nums">
+                          {freeSlotsLoading ? '...' : `${freeSlots.length} libres`}
+                        </span>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={`w-4 h-4 text-[#9A9AA3] transition-transform ${
+                            freeSlotsOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    {freeSlotsOpen && (
+                      <div className="px-3.5 pb-3.5 pt-2 border-t border-white/[0.06] space-y-2.5">
+                        {activeStaffChairs.length > 1 && (
+                          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setFreeSlotsStaffId('')}
+                              className={`min-h-[36px] px-3 rounded-full text-[11px] font-semibold whitespace-nowrap border transition ${
+                                freeSlotsStaffId === ''
+                                  ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                                  : 'bg-[#141417] text-[#9A9AA3] border-white/[0.10] hover:text-[#FAFAFA]'
+                              }`}
+                            >
+                              Todas
+                            </button>
+                            {activeStaffChairs.map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => setFreeSlotsStaffId(st.id)}
+                                className={`min-h-[36px] px-3 rounded-full text-[11px] font-semibold whitespace-nowrap border transition ${
+                                  freeSlotsStaffId === st.id
+                                    ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                                    : 'bg-[#141417] text-[#9A9AA3] border-white/[0.10] hover:text-[#FAFAFA]'
+                                }`}
+                              >
+                                {st.displayName}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {freeSlotsLoading ? (
+                          <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#9A9AA3]">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Cargando horarios libres...</span>
+                          </div>
+                        ) : freeSlotsError ? (
+                          <p className="py-2 text-xs text-red-300 text-center">{freeSlotsError}</p>
+                        ) : freeSlots.length === 0 ? (
+                          <p className="py-2 text-xs text-[#9A9AA3] text-center">
+                            {freeSlotsClosedReason === 'PAST_DATE'
+                              ? 'Esta fecha ya pasó.'
+                              : freeSlotsClosedReason === 'CLOSED_TODAY_OVERRIDE'
+                                ? 'Tu agenda está cerrada por el resto de hoy.'
+                                : freeSlotsClosedReason === 'SCHEDULE_CLOSED'
+                                  ? 'Tu negocio no abre este día.'
+                                  : 'Sin horarios libres para este día.'}
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] text-[#9A9AA3]">
+                              Toca un horario para apartar o bloquear en segundos:
+                            </p>
+                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                              {freeSlots.map((slot) => (
+                                <button
+                                  key={slot.startTime}
+                                  type="button"
+                                  onClick={() => {
+                                    setManualError('');
+                                    setManualModal({
+                                      date: activeAgendaDate,
+                                      time: slot.startTime,
+                                      label: slot.label,
+                                      serviceId: primaryService?.id || '__BLOCK__',
+                                      staffId:
+                                        freeSlotsStaffId || activeStaffChairs[0]?.id || '',
+                                      clientName: '',
+                                      clientPhone: '',
+                                      note: '',
+                                      showExtras: false
+                                    });
+                                  }}
+                                  className="min-h-[44px] px-2.5 rounded-xl border border-white/[0.12] bg-[#141417] hover:border-white/40 hover:bg-[#1C1C21] active:scale-[0.98] text-xs font-bold text-[#FAFAFA] tabular-nums transition"
+                                >
+                                  {slot.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {overview.dayAppointments.length === 0 ? (
                 (() => {
                   const rawLabel = formatDateFriendly(
@@ -2762,21 +3178,81 @@ export function OwnerPanelPage() {
                     const visits = a.completedVisitsCount || 0;
                     const target = overview.shop.loyaltyTargetVisits || 9;
                     const hitsReward =
-                      overview.shop.loyaltyEnabled && visits > 0 && visits % target === 0;
+                      overview.shop.loyaltyEnabled &&
+                      Boolean(a.clientPhone || a.isRegisteredClient) &&
+                      visits > 0 &&
+                      visits % target === 0;
+                    const isBlockOnly = a.quotedTotalMxn === 0;
+                    const isActiveAppt =
+                      a.status === 'CONFIRMED' ||
+                      a.status === 'PENDING' ||
+                      a.status === 'COUNTER_PROPOSED';
+                    const defaultStaffId =
+                      a.staffId ||
+                      activeStaffChairs.find((s) => s.displayName === a.staffName)?.id ||
+                      activeStaffChairs[0]?.id ||
+                      '';
+                    const openRescheduleModal = () => {
+                      setReschedError('');
+                      setReschedSlots([]);
+                      setReschedClosedReason('NONE');
+                      setReschedModal({
+                        appointment: a,
+                        date: a.date >= overview.todayGdl ? a.date : overview.todayGdl,
+                        staffId: defaultStaffId,
+                        time: ''
+                      });
+                    };
+                    const openCancelConfirm = () => {
+                      setPendingConfirm({
+                        variant: 'danger',
+                        title: '¿Cancelar esta cita?',
+                        summaryItems: [
+                          { label: 'Cliente', value: a.clientName },
+                          {
+                            label: isBlockOnly ? 'Bloqueo' : 'Servicio',
+                            value: isBlockOnly
+                              ? `Solo bloqueo (${a.durationMin || 30} min)`
+                              : a.serviceName
+                          },
+                          {
+                            label: 'Fecha y hora',
+                            value: `${formatDateFriendly(a.date, overview.todayGdl)} · ${formatTime12(a.startTime)}`
+                          },
+                          { label: 'Silla', value: a.staffName }
+                        ],
+                        warningText:
+                          'La cancelación es permanente y liberará este horario de inmediato para nuevas reservas.',
+                        confirmLabel: 'Sí, cancelar cita',
+                        action: () =>
+                          decide(
+                            a.id,
+                            { action: 'CANCEL' },
+                            `Cita de ${a.clientName} cancelada y horario liberado.`
+                          )
+                      });
+                    };
                     return (
                       <div
                         key={a.id}
                         className="p-4 rounded-xl bg-[#0B0B0D] border border-white/[0.08] space-y-2.5 text-xs"
                       >
                         <div className="flex items-center justify-between gap-3">
-                          <div>
+                          <div className="min-w-0">
                             <div className="font-bold text-sm text-[#FAFAFA]">
                               {formatTime12(a.startTime)} — {a.clientName}
                             </div>
                             <div className="text-[#9A9AA3]">
-                              {a.serviceName} • {a.staffName} • ${a.quotedTotalMxn} • Tel:{' '}
-                              {a.clientPhone}
+                              {isBlockOnly
+                                ? `Bloqueo (${a.durationMin || 30} min) • ${a.staffName}`
+                                : `${a.serviceName} • ${a.staffName} • $${a.quotedTotalMxn}`}
+                              {a.clientPhone ? ` • Tel: ${a.clientPhone}` : ''}
                             </div>
+                            {a.clientNotes && (
+                              <div className="text-[11px] text-[#9A9AA3] mt-0.5 italic">
+                                "{a.clientNotes}"
+                              </div>
+                            )}
                             {a.reservedProducts && a.reservedProducts.length > 0 && (
                               <div className="text-emerald-300 font-semibold mt-0.5">
                                 🛍️ Apartó:{' '}
@@ -2785,11 +3261,13 @@ export function OwnerPanelPage() {
                                   .join(', ')}
                               </div>
                             )}
-                            <div className="text-[11px] font-medium text-[#9A9AA3] mt-0.5">
-                              {overview.shop.loyaltyEnabled
-                                ? `${visits} / ${target} cortes (${overview.shop.loyaltyRewardText})`
-                                : `Historial: Cliente ha venido ${visits} ${visits === 1 ? 'vez' : 'veces'}`}
-                            </div>
+                            {(a.clientPhone || a.isRegisteredClient) && (
+                              <div className="text-[11px] font-medium text-[#9A9AA3] mt-0.5">
+                                {overview.shop.loyaltyEnabled
+                                  ? `${visits} / ${target} cortes (${overview.shop.loyaltyRewardText})`
+                                  : `Historial: Cliente ha venido ${visits} ${visits === 1 ? 'vez' : 'veces'}`}
+                              </div>
+                            )}
                             {hitsReward && (
                               <div className="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 text-[10px] font-bold">
                                 🎁 ¡Toca premio: {overview.shop.loyaltyRewardText}!
@@ -2806,7 +3284,9 @@ export function OwnerPanelPage() {
                                     ? 'bg-white/[0.12] text-[#FAFAFA]'
                                     : a.status === 'COUNTER_PROPOSED'
                                       ? 'bg-sky-950/60 text-sky-300'
-                                      : 'bg-white/[0.06] text-[#9A9AA3]'
+                                      : a.status === 'CANCELLED' || a.status === 'REJECTED'
+                                        ? 'bg-red-950/50 text-red-300'
+                                        : 'bg-white/[0.06] text-[#9A9AA3]'
                             }`}
                           >
                             {a.status === 'CONFIRMED'
@@ -2817,11 +3297,15 @@ export function OwnerPanelPage() {
                                   ? 'Completada ✓'
                                   : a.status === 'COUNTER_PROPOSED'
                                     ? 'Propuesta'
-                                    : a.status === 'EXPIRED'
-                                      ? 'Expirada'
-                                      : a.status === 'NO_SHOW'
-                                        ? 'No asistió'
-                                        : a.status}
+                                    : a.status === 'CANCELLED'
+                                      ? 'Cancelada'
+                                      : a.status === 'REJECTED'
+                                        ? 'Rechazada'
+                                        : a.status === 'EXPIRED'
+                                          ? 'Expirada'
+                                          : a.status === 'NO_SHOW'
+                                            ? 'No asistió'
+                                            : a.status}
                           </span>
                         </div>
 
@@ -2897,7 +3381,11 @@ export function OwnerPanelPage() {
                                         type="button"
                                         onClick={() => {
                                           setChargeExtraProducts([]);
-                                          setChargeAmount(a.quotedTotalMxn);
+                                          setChargeAmount(
+                                            a.quotedTotalMxn > 0
+                                              ? a.quotedTotalMxn
+                                              : primaryService?.priceMxn || 150
+                                          );
                                         }}
                                         className="min-h-[36px] text-red-300 underline"
                                       >
@@ -3004,14 +3492,36 @@ export function OwnerPanelPage() {
                                   type="button"
                                   onClick={() => {
                                     setChargeId(a.id);
-                                    setChargeAmount(a.quotedTotalMxn);
+                                    setChargeAmount(
+                                      a.quotedTotalMxn > 0
+                                        ? a.quotedTotalMxn
+                                        : primaryService?.priceMxn || 150
+                                    );
                                     setChargeMethod('CASH');
                                     setChargeExtra('');
                                     setChargeExtraProducts([]);
                                   }}
-                                  className="min-h-[48px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-bold transition"
+                                  className="min-h-[44px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0B0B0D] text-xs sm:text-sm font-bold transition"
                                 >
-                                  ✓ Cobrar y completar (${a.quotedTotalMxn})
+                                  {a.quotedTotalMxn > 0
+                                    ? `✓ Cobrar y completar ($${a.quotedTotalMxn})`
+                                    : '✓ Cobrar y completar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={openRescheduleModal}
+                                  className="min-h-[44px] px-3.5 rounded-full border border-white/[0.14] bg-[#141417] hover:border-white/[0.3] text-[#FAFAFA] text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                                >
+                                  <Calendar className="w-3.5 h-3.5 text-[#9A9AA3]" />
+                                  Reagendar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={openCancelConfirm}
+                                  className="min-h-[44px] px-3.5 rounded-full border border-red-700/60 bg-[#0B0B0D] hover:bg-red-950/40 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Cancelar
                                 </button>
                                 <button
                                   type="button"
@@ -3035,12 +3545,33 @@ export function OwnerPanelPage() {
                                         )
                                     })
                                   }
-                                  className="min-h-[48px] px-4 rounded-full border border-white/[0.12] bg-[#0B0B0D] text-[#9A9AA3] hover:text-red-300 text-xs sm:text-sm font-semibold transition"
+                                  className="min-h-[44px] px-3.5 rounded-full border border-white/[0.12] bg-[#0B0B0D] text-[#9A9AA3] hover:text-red-300 text-xs font-semibold transition"
                                 >
                                   No asistió
                                 </button>
                               </div>
                             )}
+                          </div>
+                        )}
+
+                        {isActiveAppt && a.status !== 'CONFIRMED' && (
+                          <div className="flex flex-wrap gap-2 pt-2 border-t border-white/[0.08]">
+                            <button
+                              type="button"
+                              onClick={openRescheduleModal}
+                              className="min-h-[44px] px-3.5 rounded-full border border-white/[0.14] bg-[#141417] hover:border-white/[0.3] text-[#FAFAFA] text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                            >
+                              <Calendar className="w-3.5 h-3.5 text-[#9A9AA3]" />
+                              Reagendar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={openCancelConfirm}
+                              className="min-h-[44px] px-3.5 rounded-full border border-red-700/60 bg-[#0B0B0D] hover:bg-red-950/40 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Cancelar
+                            </button>
                           </div>
                         )}
                       </div>
@@ -6689,6 +7220,380 @@ export function OwnerPanelPage() {
           </form>
         </div>
       )}
+
+      {/* Mini Modal: Apartado / Bloqueo rápido */}
+      {manualModal && (
+        <div
+          onClick={() => {
+            if (!manualBusy) {
+              setManualModal(null);
+              setManualError('');
+            }
+          }}
+          className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Apartar horario"
+            onSubmit={handleCreateManualAppointment}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#141417] border border-white/[0.12] p-5 pb-7 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-[#FAFAFA] kortea-mobile-sheet"
+          >
+            <div className="sm:hidden w-10 h-1 bg-white/[0.15] rounded-full mx-auto -mt-1" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-base sm:text-lg font-bold text-[#FAFAFA] tracking-tight">
+                  Apartar horario
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/[0.12] text-xs font-semibold text-[#FAFAFA] tabular-nums">
+                  <Clock className="w-3.5 h-3.5 text-[#9A9AA3]" />
+                  {formatDateFriendly(manualModal.date, overview.todayGdl)} · {manualModal.label}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={manualBusy}
+                onClick={() => {
+                  setManualModal(null);
+                  setManualError('');
+                }}
+                aria-label="Cerrar"
+                className="min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="manual-client-name"
+                className="block text-xs font-semibold text-[#D4D4D8] mb-1.5"
+              >
+                Nombre de quien apartó
+              </label>
+              <input
+                ref={manualNameInputRef}
+                id="manual-client-name"
+                type="text"
+                autoFocus
+                required
+                maxLength={80}
+                value={manualModal.clientName}
+                onChange={(e) => {
+                  setManualError('');
+                  setManualModal({ ...manualModal, clientName: e.target.value });
+                }}
+                placeholder="Ej. Juan · WhatsApp o Bloqueo rápido"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.14] focus:border-white/50 focus:outline-none bg-[#0B0B0D] text-sm font-medium text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="manual-service-select"
+                className="block text-xs font-semibold text-[#9A9AA3] mb-1.5"
+              >
+                Servicio o bloqueo
+              </label>
+              <div className="relative">
+                <select
+                  id="manual-service-select"
+                  value={manualModal.serviceId}
+                  onChange={(e) => setManualModal({ ...manualModal, serviceId: e.target.value })}
+                  className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                >
+                  {activeServices.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.durationMin} min · ${s.priceMxn})
+                    </option>
+                  ))}
+                  <option value="__BLOCK__">Solo bloquear 30 min</option>
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2"
+                />
+              </div>
+            </div>
+
+            {activeStaffChairs.length > 1 && (
+              <div>
+                <label
+                  htmlFor="manual-staff-select"
+                  className="block text-xs font-semibold text-[#9A9AA3] mb-1.5"
+                >
+                  Silla / barbero
+                </label>
+                <div className="relative">
+                  <select
+                    id="manual-staff-select"
+                    value={manualModal.staffId}
+                    onChange={(e) => setManualModal({ ...manualModal, staffId: e.target.value })}
+                    className="w-full min-h-[48px] appearance-none pl-3.5 pr-9 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA]"
+                  >
+                    {activeStaffChairs.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.displayName}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none w-4 h-4 text-[#9A9AA3] absolute right-3 top-1/2 -translate-y-1/2"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <button
+                type="button"
+                onClick={() =>
+                  setManualModal({ ...manualModal, showExtras: !manualModal.showExtras })
+                }
+                className="min-h-[36px] text-xs font-semibold text-[#9A9AA3] hover:text-[#FAFAFA] transition"
+              >
+                {manualModal.showExtras
+                  ? '− Ocultar teléfono y nota'
+                  : '+ Teléfono o nota (opcional)'}
+              </button>
+              {manualModal.showExtras && (
+                <div className="mt-2 space-y-2.5">
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={15}
+                    value={manualModal.clientPhone}
+                    onChange={(e) => setManualModal({ ...manualModal, clientPhone: e.target.value })}
+                    placeholder="Teléfono (opcional, 10 dígitos)"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+                  />
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={manualModal.note}
+                    onChange={(e) => setManualModal({ ...manualModal, note: e.target.value })}
+                    placeholder="Nota rápida (opcional)"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-white/[0.12] bg-[#0B0B0D] text-sm text-[#FAFAFA] placeholder:text-[#9A9AA3]/60"
+                  />
+                </div>
+              )}
+            </div>
+
+            {manualError && (
+              <div className="rounded-xl bg-red-950/50 border border-red-500/40 px-3.5 py-2.5 text-xs text-red-200">
+                {manualError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={manualBusy}
+              className="w-full min-h-[48px] rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] disabled:opacity-60 active:scale-[0.99] text-[#0B0B0D] text-sm font-bold inline-flex items-center justify-center gap-2 transition"
+            >
+              {manualBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+              Apartar horario
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Compact Modal: Reagendar / Reasignar */}
+      {reschedModal && (() => {
+        const appt = reschedModal.appointment;
+        const canKeepCurrentTime =
+          reschedModal.date === appt.date &&
+          Boolean(reschedModal.staffId) &&
+          reschedModal.staffId !== (appt.staffId || '') &&
+          !reschedSlots.some((s) => s.startTime === appt.startTime);
+        const unchanged =
+          reschedModal.date === appt.date &&
+          reschedModal.time === appt.startTime &&
+          (reschedModal.staffId || '') === (appt.staffId || '');
+        return (
+          <div
+            onClick={() => {
+              if (!reschedBusy) {
+                setReschedModal(null);
+                setReschedError('');
+              }
+            }}
+            className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <form
+              role="dialog"
+              aria-modal="true"
+              aria-label="Reagendar cita"
+              onSubmit={handleSaveReschedule}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#141417] border border-white/[0.12] p-5 pb-7 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-[#FAFAFA] kortea-mobile-sheet"
+            >
+              <div className="sm:hidden w-10 h-1 bg-white/[0.15] rounded-full mx-auto -mt-1" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <h2 className="text-base sm:text-lg font-bold text-[#FAFAFA] tracking-tight">
+                    Reagendar cita
+                  </h2>
+                  <p className="text-xs text-[#9A9AA3] truncate">
+                    {appt.clientName} · {formatDateFriendly(appt.date, overview.todayGdl)}{' '}
+                    {formatTime12(appt.startTime)} · {appt.staffName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={reschedBusy}
+                  onClick={() => {
+                    setReschedModal(null);
+                    setReschedError('');
+                  }}
+                  aria-label="Cerrar"
+                  className="min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center text-[#9A9AA3] hover:text-[#FAFAFA] hover:bg-white/[0.06] transition shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="resched-date"
+                  className="block text-xs font-semibold text-[#D4D4D8] mb-1.5"
+                >
+                  Nueva fecha
+                </label>
+                <input
+                  id="resched-date"
+                  type="date"
+                  min={overview.todayGdl}
+                  style={{ colorScheme: 'dark' }}
+                  value={reschedModal.date}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setReschedModal({ ...reschedModal, date: e.target.value, time: '' });
+                  }}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-white/[0.14] bg-[#0B0B0D] text-sm font-semibold text-[#FAFAFA]"
+                />
+              </div>
+
+              {activeStaffChairs.length > 1 && (
+                <div>
+                  <span className="block text-xs font-semibold text-[#D4D4D8] mb-1.5">
+                    Silla / Barbero
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {activeStaffChairs.map((st) => {
+                      const active = reschedModal.staffId === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() =>
+                            setReschedModal({ ...reschedModal, staffId: st.id, time: '' })
+                          }
+                          className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                              : 'bg-[#0B0B0D] text-[#D4D4D8] border-white/[0.12] hover:border-white/[0.3]'
+                          }`}
+                        >
+                          {st.displayName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-[#D4D4D8]">
+                  Horarios libres reales
+                </span>
+                {reschedSlotsLoading ? (
+                  <div className="py-5 rounded-xl bg-[#0B0B0D] border border-white/[0.08] flex items-center justify-center gap-2 text-xs text-[#9A9AA3]">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Buscando horarios libres...</span>
+                  </div>
+                ) : reschedSlots.length === 0 && !canKeepCurrentTime ? (
+                  <div className="py-4 px-3 rounded-xl bg-[#0B0B0D] border border-white/[0.08] text-xs text-[#9A9AA3] text-center">
+                    {reschedClosedReason === 'PAST_DATE'
+                      ? 'No puedes elegir una fecha pasada.'
+                      : reschedClosedReason === 'CLOSED_TODAY_OVERRIDE'
+                        ? 'Tu agenda está cerrada por el resto de hoy.'
+                        : reschedClosedReason === 'SCHEDULE_CLOSED'
+                          ? 'Tu negocio no abre este día.'
+                          : 'No hay horarios libres para esta fecha y silla.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-0.5">
+                    {canKeepCurrentTime && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReschedModal({ ...reschedModal, time: appt.startTime })
+                        }
+                        className={`col-span-3 min-h-[44px] px-3 rounded-xl text-xs font-bold border tabular-nums transition ${
+                          reschedModal.time === appt.startTime
+                            ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                            : 'bg-[#0B0B0D] text-[#FAFAFA] border-white/[0.18] hover:border-white/40'
+                        }`}
+                      >
+                        Mantener {formatTime12(appt.startTime)}
+                      </button>
+                    )}
+                    {reschedSlots.map((slot) => {
+                      const selected = reschedModal.time === slot.startTime;
+                      return (
+                        <button
+                          key={slot.startTime}
+                          type="button"
+                          onClick={() =>
+                            setReschedModal({ ...reschedModal, time: slot.startTime })
+                          }
+                          className={`min-h-[44px] px-2.5 rounded-xl text-xs font-bold border tabular-nums transition ${
+                            selected
+                              ? 'bg-[#FFFFFF] text-[#0B0B0D] border-[#FFFFFF]'
+                              : 'bg-[#0B0B0D] text-[#FAFAFA] border-white/[0.12] hover:border-white/40'
+                          }`}
+                        >
+                          {slot.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {reschedError && (
+                <div className="rounded-xl bg-red-950/50 border border-red-500/40 px-3.5 py-2.5 text-xs text-red-200">
+                  {reschedError}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={reschedBusy}
+                  onClick={() => {
+                    setReschedModal(null);
+                    setReschedError('');
+                  }}
+                  className="min-h-[48px] px-5 rounded-full border border-white/[0.14] text-[#D4D4D8] hover:text-[#FAFAFA] text-sm font-semibold transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={reschedBusy || !reschedModal.time || unchanged}
+                  className="flex-1 min-h-[48px] rounded-full bg-[#FFFFFF] hover:bg-[#E4E4E7] disabled:opacity-40 text-[#0B0B0D] text-sm font-bold inline-flex items-center justify-center gap-2 transition"
+                >
+                  {reschedBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Guardar cambio
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       <ConfirmModal
         open={pendingConfirm !== null}

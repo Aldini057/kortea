@@ -346,7 +346,7 @@ export async function applyAppointmentDecisionOp(params: {
       proposedEndTime: string;
       appointment: DecisionAppointmentSummary;
     }
-  | { status: 'CANCEL' | 'NO_SHOW'; appointment: DecisionAppointmentSummary }
+  | { status: 'CANCELLED' | 'NO_SHOW'; appointment: DecisionAppointmentSummary }
 > {
   if (params.action === 'COMPLETE') {
     return completeAppointmentOp({
@@ -378,7 +378,7 @@ export async function applyAppointmentDecisionOp(params: {
   }
 
   if (
-    ['ACCEPT', 'COUNTER', 'REJECT'].includes(params.action || '') &&
+    ['ACCEPT', 'COUNTER', 'REJECT', 'CANCEL', 'NO_SHOW'].includes(params.action || '') &&
     ['CANCELLED', 'REJECTED', 'COMPLETED', 'NO_SHOW', 'EXPIRED'].includes(appt.status)
   ) {
     throw new HttpError(400, 'Esta cita ya fue cerrada o procesada anteriormente.');
@@ -448,12 +448,16 @@ export async function applyAppointmentDecisionOp(params: {
   }
 
   if (params.action === 'CANCEL' || params.action === 'NO_SHOW') {
-    await query(params.db, `UPDATE appointments SET status = ?, responded_at = ? WHERE id = ?`, [
-      params.action,
-      respondedAt,
-      params.appointmentId
-    ]);
-    return { status: params.action, appointment: appt };
+    const nextStatus: 'CANCELLED' | 'NO_SHOW' =
+      params.action === 'CANCEL' ? 'CANCELLED' : 'NO_SHOW';
+    await query(
+      params.db,
+      `UPDATE appointments
+       SET status = ?, client_ack_status = ?, responded_at = ?
+       WHERE id = ?`,
+      [nextStatus, nextStatus, respondedAt, params.appointmentId]
+    );
+    return { status: nextStatus, appointment: appt };
   }
 
   throw new HttpError(400, 'Acción no válida.');

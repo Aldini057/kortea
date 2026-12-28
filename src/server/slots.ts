@@ -74,6 +74,18 @@ export interface ScheduleRow {
   is_closed: boolean;
 }
 
+export interface RawScheduleRow extends Omit<ScheduleRow, 'is_closed'> {
+  is_closed: number | boolean;
+}
+
+export function normalizeScheduleRow(row: RawScheduleRow | undefined): ScheduleRow | undefined {
+  if (!row) return undefined;
+  return {
+    ...row,
+    is_closed: Boolean(row.is_closed)
+  };
+}
+
 export interface BusyApptRow {
   staff_id?: string | null;
   appointment_date: string;
